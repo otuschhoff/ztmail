@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"time"
 )
 
@@ -43,6 +44,7 @@ type options struct {
 	serverTrust                      ServerTrust
 	authentication                   func(AuthenticationResult)
 	preparedTrust                    *preparedServerTrust
+	dial                             func(context.Context, string, string) (net.Conn, error)
 }
 
 func Deliver(ctx context.Context, c Config, recipients []string, message []byte, backend Resolver, log io.Writer) error {
@@ -57,6 +59,6 @@ func Deliver(ctx context.Context, c Config, recipients []string, message []byte,
 	return deliver(ctx, options{relay: c.Relay, hello: c.Hello, spn: c.SPN, from: c.From,
 		tlsMode: c.TLSMode, port: c.Port, timeout: c.Timeout, testMode: c.Test, testMail: c.TestMail, report: c.Report, warning: c.Warning,
 		auth: c.Auth, clientCertificate: c.ClientCertificate, serverTrust: c.ServerTrust, authentication: c.Authentication,
-		preparedTrust: c.preparedTrust},
+		preparedTrust: c.preparedTrust, dial: nil},
 		recipients, message, backend, log)
 }

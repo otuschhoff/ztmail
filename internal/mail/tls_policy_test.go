@@ -33,6 +33,36 @@ func TestServerTrustScopeAndCopy(t *testing.T) {
 	}
 }
 
+func TestPreparedServerTrustAllocationInvariants(t *testing.T) {
+	root := tlsBenchConfig(t, 0, 1).ServerTrust.Certificates
+	for _, tc := range []struct {
+		mode    RootMode
+		withCA  bool
+		wantErr bool
+	}{
+		{RootsSystem, false, false}, {RootsSystem, true, true},
+		{RootsAppend, false, true}, {RootsAppend, true, false},
+		{RootsReplace, false, true}, {RootsReplace, true, false},
+	} {
+		t.Run(string(tc.mode)+map[bool]string{false: "/no-ca", true: "/with-ca"}[tc.withCA], func(t *testing.T) {
+			var trust ServerTrust
+			trust.Mode = tc.mode
+			if tc.withCA {
+				trust.Certificates = root
+			}
+			_, prepared, err := prepareServerTrust(trust, nil)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("trust validity changed: %v", err)
+			}
+			if !tc.wantErr && tc.withCA {
+				if prepared == nil || len(prepared.certificates) != len(root) {
+					t.Fatal("validated nonempty trust did not allocate prepared certificates")
+				}
+			}
+		})
+	}
+}
+
 func TestPreparedServerTrustOwnershipAndInvalidation(t *testing.T) {
 	for _, change := range []string{"unchanged", "reorder", "remove", "replace", "append", "system", "malformed", "not-ca", "selector"} {
 		t.Run(change, func(t *testing.T) {

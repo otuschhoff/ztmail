@@ -5,6 +5,8 @@ package main
 import (
 	"bufio"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"strings"
 )
@@ -16,9 +18,17 @@ func platformDomain() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	return readPlatformDomain(f)
+}
+
+func readPlatformDomain(f io.ReadCloser) (domain string, err error) {
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil {
+			domain = ""
+			err = errors.Join(err, fmt.Errorf("close resolver configuration: %w", closeErr))
+		}
+	}()
 	scanner := bufio.NewScanner(f)
-	var domain string
 	for scanner.Scan() {
 		line := strings.SplitN(strings.SplitN(scanner.Text(), "#", 2)[0], ";", 2)[0]
 		fields := strings.Fields(line)

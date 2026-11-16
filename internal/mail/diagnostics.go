@@ -241,6 +241,8 @@ func (r *TestReport) DNSSummary(event dns.SummaryEvent) {
 		status = "OK"
 	case dns.SummaryNotFound, dns.SummaryNoData:
 		status = "INFO"
+	case dns.SummaryFailed, dns.SummaryCanceled, dns.SummaryDeadline:
+		status = "FAIL"
 	}
 	winner := "none"
 	if event.Winner.Server.IsValid() {

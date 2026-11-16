@@ -241,6 +241,9 @@ func TestPrepareMessageBytesMatchesReaderAndOwnsOutput(t *testing.T) {
 			if err != nil {
 				continue
 			}
+			if len(got) == 0 || len(gotRecipients) == 0 {
+				t.Fatal("successful preparation lost message or explicit recipients")
+			}
 			got[0] ^= 1
 			gotRecipients[0] = "changed@example.test"
 			if !bytes.Equal(raw, original) || args[0] != "explicit@example.test" {

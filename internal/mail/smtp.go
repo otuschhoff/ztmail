@@ -57,7 +57,8 @@ func smtpIOCause(ctx context.Context, err error) error {
 		return nil
 	}
 	var networkErr net.Error
-	if !errors.As(err, &networkErr) && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+	if !errors.As(err, &networkErr) && !errors.Is(err, io.EOF) &&
+		!errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.ErrClosedPipe) {
 		return err
 	}
 	if cause := ctx.Err(); cause != nil {
@@ -187,14 +188,31 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	if backend == nil {
 		return errors.New("relay resolver is required")
 	}
-	conn, err := dialRelay(ctx, o, backend)
+	raw, err := dialRelay(ctx, o, backend)
 	if err != nil {
 		return fmt.Errorf("connect to relay: %w", err)
 	}
+	var conn smtpConnection
+	conn.Conn = raw
+	var clientCloseErr, reportedCloseErr error
 	defer func() {
-		done := o.report.Measure("SMTP connection cleanup")
+		done := o.report.Measure(smtpConnectionCleanup)
 		defer done()
-		conn.Close()
+		closeErr := smtpCloseErrors(clientCloseErr, conn.Close())
+		if closeErr == nil || errors.Is(reportedCloseErr, closeErr) {
+			return
+		}
+		o.report.Step(smtpConnectionCleanup, closeErr, "")
+		if !accepted {
+			if !errors.Is(err, closeErr) {
+				err = errors.Join(err, closeErr)
+			}
+			return
+		}
+		warn(o, log, fmt.Errorf("message accepted, but SMTP connection cleanup failed: %w", closeErr))
+		if CheckOutput(log, o.report, true) != nil {
+			err = errors.Join(err, closeErr)
+		}
 	}()
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
@@ -204,11 +222,11 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 			return fmt.Errorf("set SMTP deadline: %w", err)
 		}
 	}
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	stop := context.AfterFunc(ctx, conn.close)
 	defer stop()
-	var transport net.Conn = conn
+	var transport net.Conn = &conn
 	if o.tlsMode == "implicit" {
-		secure := tls.Client(conn, tlsConfig)
+		secure := tls.Client(&conn, tlsConfig)
 		tlsDone := o.report.Measure("SMTP implicit TLS")
 		// The connection deadline and cancellation closer interrupt TLS while
 		// retaining its I/O error (HandshakeContext can replace it with ctx.Err).
@@ -235,9 +253,9 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 		return fmt.Errorf("SMTP greeting: %w", err)
 	}
 	defer func() {
-		done := o.report.Measure("SMTP connection cleanup")
+		done := o.report.Measure(smtpConnectionCleanup)
 		defer done()
-		c.Close()
+		clientCloseErr = c.Close()
 	}()
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
@@ -406,6 +424,7 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	quitDone()
 	if err := quitErr; err != nil {
 		warn(o, log, fmt.Errorf("message accepted, but SMTP QUIT failed: %w", err))
+		reportedCloseErr = err
 		if o.testMail {
 			o.report.Line("WARN", "SMTP QUIT", "testmail accepted, but disconnect failed: "+err.Error())
 		}
@@ -461,7 +480,12 @@ func certificateLifetime(notAfter, now time.Time) string {
 }
 
 func dialRelay(ctx context.Context, o options, backend Resolver) (net.Conn, error) {
-	return dialRelayWithDialer(ctx, o, backend, (&net.Dialer{}).DialContext)
+	dial := o.dial
+	if dial == nil {
+		var dialer net.Dialer
+		dial = dialer.DialContext
+	}
+	return dialRelayWithDialer(ctx, o, backend, dial)
 }
 
 const relayFallbackAttemptLimit = 750 * time.Millisecond

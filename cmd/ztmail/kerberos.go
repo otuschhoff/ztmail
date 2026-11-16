@@ -440,6 +440,8 @@ func reportCredentialSource(report *testReport, source kerberos.Source, credenti
 		path = credentials.Keytab
 	case kerberos.SourceCCache:
 		path = credentials.CCache
+	case kerberos.SourceAuto, kerberos.SourceSSPI, kerberos.SourcePassword:
+		// These sources have no selected credential file.
 	}
 	report.Value("Cred source", string(source))
 	report.Value("Cred source path", path)

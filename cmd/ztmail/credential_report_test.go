@@ -60,3 +60,26 @@ func TestCredentialSourceUnknownPathDoesNotGuess(t *testing.T) {
 		t.Fatalf("invented cache path: %v\n%s", err, &output)
 	}
 }
+
+func TestCredentialSourcesWithoutFilesClearPaths(t *testing.T) {
+	for _, source := range []kerberos.Source{
+		kerberos.SourceAuto, kerberos.SourceSSPI, kerberos.SourcePassword, kerberos.Source("future-source"),
+	} {
+		t.Run(string(source), func(t *testing.T) {
+			var output bytes.Buffer
+			report := newTestReport(&output, false)
+			var credentials kerberos.Options
+			credentials.Keytab, credentials.CCache = "/unused-sender.keytab", "/unused-sender.cache"
+			reportCredentialSource(report, kerberos.SourceKeytab, credentials)
+			reportCredentialSource(report, source, credentials)
+			var err error
+			report.Finish(&err)
+			if err != nil || strings.Contains(output.String(), "/unused-sender.") {
+				t.Fatalf("non-file source retained a credential path: %v\n%s", err, output.String())
+			}
+			if !strings.Contains(output.String(), string(source)) {
+				t.Fatalf("selected source missing: %s", output.String())
+			}
+		})
+	}
+}

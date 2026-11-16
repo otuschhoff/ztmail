@@ -56,6 +56,9 @@ func signatureStrength(algorithm x509.SignatureAlgorithm) int {
 		return 256
 	case x509.PureEd25519:
 		return 128
+	case x509.UnknownSignatureAlgorithm, x509.MD2WithRSA, x509.MD5WithRSA, x509.SHA1WithRSA,
+		x509.DSAWithSHA1, x509.DSAWithSHA256, x509.ECDSAWithSHA1:
+		return 0
 	default:
 		return 0
 	}

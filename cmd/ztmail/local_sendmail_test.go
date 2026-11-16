@@ -306,6 +306,9 @@ func TestNativeExitZeroOutputFailureIsNotUncertain(t *testing.T) {
 	}
 	cause := errors.New("child output broken")
 	err := submitLocalSendmail(context.Background(), executable, "", []string{"root"}, nil, failedReportWriter{err: cause})
+	if err == nil {
+		t.Fatal("native output failure was not returned")
+	}
 	if !errors.Is(err, cause) || errors.Is(err, mail.ErrDeliveryUncertain) {
 		t.Fatalf("known exit zero must not be uncertain: %v", err)
 	}

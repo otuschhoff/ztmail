@@ -5,6 +5,16 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+### Fixed
+
+- Close each SMTP transport once across cancellation, protocol shutdown and
+  deferred cleanup, retaining independent close errors alongside the original
+  failure. Keep confirmed DATA accepted with a cleanup warning unless required
+  warning output fails; preserve cancellation and uncertain-delivery causes
+  without retrying a submission.
+- Preserve resolver-configuration close errors on Linux/macOS, including an
+  independent scanner error, rather than returning a successfully read suffix.
+
 ## [0.3.2] - 2026-11-14
 
 Prepared patch version; no `v0.3.2` tag or GitHub Release has been published.

@@ -19,6 +19,10 @@ the [post-Phase-6 assessment](#post-phase-6-lint-adoption-assessment) records
 the measured backlog and next execution phases without rewriting those historical
 completion records.
 
+Phase 7 is now complete under the approved per-occurrence disposition policy;
+its [execution record](#phase-7-execution-record) distinguishes corrected defects
+from intentionally visible warnings. Phase 8 is the next unblocked phase.
+
 The executive assessment and finding evidence describe the review baseline,
 not an assertion that already resolved defects remain in current code.
 
@@ -1921,10 +1925,11 @@ rules; this is not a claim that every possible lint option is enabled.
 
 ### Follow-up phases executable by an LLM
 
-Historical Phases 0-6 remain complete. The following **new** work is open and
-should be executed in order, as separate cohesive changes:
+Historical Phases 0-6 remain complete. Phase 7 is complete as recorded below;
+Phases 8-11 remain open and should be executed in order as separate cohesive
+changes:
 
-1. **Phase 7 - correctness-oriented triage (L01-L03).**
+1. **Phase 7 - correctness-oriented triage (L01-L03): complete.**
    Regenerate all three reports and make a per-diagnostic disposition ledger.
    Read the exact ownership/branch invariant before editing. Add a failing
    regression for every confirmed defect, implement the smallest correction,
@@ -1975,6 +1980,149 @@ should be executed in order, as separate cohesive changes:
 For every follow-up phase, use the reusable prompt below and revalidate counts
 against the current source. A green incremental gate is an adoption control,
 not permission to declare this measured backlog resolved.
+
+### Phase 7 execution record
+
+**Reviewed source:** `dd8ecae` (the committed lint-adoption baseline).
+**Scope:** L01-L03 only, approved scoped correctness fixes and explicit enum
+policies, with intentional warnings retained visibly. Public API, report schema,
+authentication policy, module dependencies and source version are unchanged.
+No new lint exclusions, disabled analyzers or baseline advancement were used.
+The automatic gate still compares against `10f974b`.
+
+The [per-diagnostic ledger](phase7-lint-dispositions.csv) records **149 distinct
+baseline diagnostics** with source revision, analyzer, path, line, column,
+platform membership, disposition, rationale and evidence. The preliminary
+line-only grouping counted 147; preserving columns distinguishes two additional
+same-line findings. The exact inventory is 73 errcheck, 63 gosec, seven
+exhaustive and six NilAway identities across the three platforms.
+There were no applicable gochecksumtype diagnostics.
+
+All 149 have reviewed dispositions: **13 resolved with evidence** and
+**136 accepted limitations**. These are diagnostic identities, not 149 bugs or
+13 independent defects. Final reconciliation maps every accepted baseline
+identity into the current source, verifies that resolved diagnostics no longer
+appear, and accounts for all **391 remaining platform occurrences**. There is
+no unreviewed Phase 7 finding in the final reports.
+
+#### Corrected behavior and regression evidence
+
+- **SMTP transport ownership and error propagation.** The original cancellation,
+  net/smtp and deferred cleanup paths could close the transport two or three
+  times and discard independent close failures. Failing regressions reproduced
+  lost close causes after greeting rejection, cancellation and accepted delivery.
+  The private [connection owner](../internal/mail/smtp_connection.go) now closes
+  the underlying connection once; concurrent callers await the same result.
+  [Protocol regressions](../internal/mail/smtp_cleanup_test.go) cover those
+  failures, no-email checks, uncertain DATA, implicit TLS and STARTTLS.
+  [Owner/error-merge tests](../internal/mail/smtp_connection_test.go) verify
+  awaited concurrent cleanup and independent, wrapped, joined and shared causes.
+  Only TLS's bare repeated-close `net.ErrClosed` sentinel is ignored; wrapped
+  or joined independent failures remain visible.
+- **Delivery classification is preserved.** Before acceptance, cleanup failures
+  join the primary error. After confirmed acceptance, cleanup remains a warning
+  and does not authorize replay. Required warning-output failure preserves
+  both causes and `ErrAcceptedOutput`; unconfirmed DATA retains
+  `ErrDeliveryUncertain` and cancellation identity. No-email checks still return
+  cleanup errors without acquiring either delivery classification. A private
+  per-operation dial seam reuses existing numeric-dial admission; no public
+  configurability or global hook was introduced.
+- **Unix resolver-file cleanup.** Red tests showed that a valid suffix plus a
+  close failure returned success, and a scanner failure lost an independent
+  close cause. The [reader](../cmd/ztmail/host_unix.go) now joins contextual close
+  errors and clears the suffix on failure.
+  [Characterization and regressions](../cmd/ztmail/host_unix_test.go) retain
+  last-directive/search-list/comment behavior and assert exactly one close.
+- **Nil-flow evidence, not speculative rewrites.** Three test diagnostics were
+  resolved with explicit fatal error/nonempty-result guards. Remaining production
+  flows retain focused [sender-boundary tests](../internal/mail/message_nil_test.go)
+  and [trust-allocation invariants](../internal/mail/tls_policy_test.go).
+  Nil/empty sender input and leading newline boundaries do not reach the
+  guarded negative index; nonempty trust inventories allocate before use and
+  invalid empty append/replace input is rejected.
+- **Explicit enum policies.** Current non-file credential sources explicitly
+  clear file paths; failed/canceled/deadline DNS outcomes explicitly remain
+  FAIL; unsupported signature algorithms explicitly retain strength zero.
+  [Credential-source tests](../cmd/ztmail/credential_report_test.go),
+  [DNS tests](../internal/mail/diagnostics_test.go) and
+  [signature tests](../internal/mail/tls_report_test.go) also cover unknown future
+  values without changing default behavior.
+
+#### Accepted limitations remain emitted
+
+Each occurrence has its own ledger row; the following is a summary, not a
+blanket suppression:
+
+- Three production NilAway reports depend on the guarded rewrite index and
+  trust-allocation invariants above. Four exhaustive reports are intentional
+  partial predicates: the nil-able reflect-kind check must not call `IsNil`
+  on other kinds, and three DNS fixture responders reject unexpected question
+  types instead of pretending to implement every DNS record.
+- Five remaining production errcheck warnings concern writes whose failures
+  are latched by `TrackOutput` and surfaced by the existing output barriers.
+  Fixture-finalization closes, owned-worker watchdog drains and local
+  buffer-only report calls retain their explicit test-only limitations;
+  they are not represented as checked operational cleanup.
+- Caller-selected certificate/key/CA paths are intentional local-user inputs,
+  not remotely supplied sandbox-relative paths. Unix key validation retains
+  regular-file/owner-private checks and independent read/close errors.
+  This is not a Windows ACL audit.
+- Flagged test subprocesses have explicit provenance and separate arguments;
+  temporary paths, executable test scripts and intentionally insecure fixture
+  permissions have scoped purposes. Deterministic PRNG use generates synthetic
+  durations, not credentials. The ledger records the bounds/provenance of each
+  conversion, spare-capacity poisoning test and synchronous Windows syscall
+  pointer. None is silently declared safe solely because it is test code.
+
+#### Final measured reports
+
+The original post-Phase-6 table above remains historical evidence.
+
+| Analyzer / scope | Linux amd64 | Windows amd64 | Darwin amd64 |
+| --- | ---: | ---: | ---: |
+| nilaway | 3 | 3 | 3 |
+| errcheck | 69 | 68 | 68 |
+| gosec | 55 | 57 | 53 |
+| exhaustive | 4 | 4 | 4 |
+| gochecksumtype | 0 | 0 | 0 |
+| **Remaining Phase 7 occurrences** | **131** | **132** | **128** |
+| **All 23 analyzers, full backlog** | **2,546** | **2,542** | **2,541** |
+| **New gated findings** | **0** | **0** | **0** |
+
+These are complete overlapping analyzer occurrences, not confirmed
+vulnerabilities. A green gate and accepted ledger entries do not mean zero
+warnings, zero remaining maintenance debt or proof of every runtime path.
+
+#### Validation and completeness reassessment
+
+- Automatic `make test` passed: pinned full lint/gate, formatting,
+  release-note tests, shuffled full race suite and vet.
+- Final `go test -timeout=3m -race -shuffle=on -count=2 -coverprofile=... -json
+  ./...` passed, with **3,244 passing test/subtest events** across two iterations
+  and six expected helper/environment skip events. Statement coverage is
+  **91.4%** overall. The new connection owner/error merge, resolver reader,
+  credential-source reporting, DNS summary, signature policy and RewriteSender
+  each have 100% statement coverage; SMTP delivery has 94.4% and trust
+  preparation 93.5%. These figures locate tested paths, not proof of correctness.
+- Focused shuffled/race regressions, complete three-platform reports/gates,
+  and exact ledger reconciliation passed after the fixes. A final watchdog
+  hardening also drains its owned delivery worker before a timeout failure.
+- CGO-free `go vet -tags=native_smoke ./...` and CLI linking passed for
+  Linux/Windows/Darwin on amd64 and arm64. Windows amd64 and Darwin arm64
+  native-tagged CLI tests also linked. Temporary executables were removed.
+- Actual offline Linux native host/configuration/console and system/append/
+  replace trust smoke tests passed. Console absence returned an explicit error
+  without prompting. This phase did **not** execute new native Windows/macOS
+  tests, live AD/SMTP, interactive password or domain-joined SSPI pilots.
+
+Reassessment added explicit no-email and unconfirmed-DATA cleanup regressions
+rather than relying on accepted-delivery tests as a proxy. All confirmed
+Phase 7 defects have red/green evidence; all remaining selected diagnostics
+have visible reviewed dispositions. No further in-scope unreviewed finding
+remains. **Phase 7 is complete under the approved policy; Phase 8 is next.**
+The broader historical accepted/deferred boundaries and Phases 8-11 remain
+unchanged. No push, tag, release or production certification is part of this
+closeout.
 
 ## Reusable task prompt
 

@@ -20,6 +20,26 @@ func testRSAKey(bits int) *rsa.PublicKey {
 	return &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), uint(bits-1)), E: 65537}
 }
 
+func TestSignatureStrengthKnownAndUnknownAlgorithms(t *testing.T) {
+	for _, tc := range []struct {
+		algorithm x509.SignatureAlgorithm
+		want      int
+	}{
+		{x509.UnknownSignatureAlgorithm, 0}, {x509.MD2WithRSA, 0}, {x509.MD5WithRSA, 0},
+		{x509.SHA1WithRSA, 0}, {x509.DSAWithSHA1, 0}, {x509.DSAWithSHA256, 0}, {x509.ECDSAWithSHA1, 0},
+		{x509.SHA256WithRSA, 128}, {x509.SHA256WithRSAPSS, 128}, {x509.ECDSAWithSHA256, 128},
+		{x509.SHA384WithRSA, 192}, {x509.SHA384WithRSAPSS, 192}, {x509.ECDSAWithSHA384, 192},
+		{x509.SHA512WithRSA, 256}, {x509.SHA512WithRSAPSS, 256}, {x509.ECDSAWithSHA512, 256},
+		{x509.PureEd25519, 128}, {x509.SignatureAlgorithm(-1), 0},
+	} {
+		t.Run(tc.algorithm.String(), func(t *testing.T) {
+			if got := signatureStrength(tc.algorithm); got != tc.want {
+				t.Fatalf("signature strength=%d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPublicKeyEquivalentStrength(t *testing.T) {
 	for _, tc := range []struct{ size, want int }{
 		{512, 0}, {1024, 80}, {2047, 80}, {2048, 112}, {3071, 112},

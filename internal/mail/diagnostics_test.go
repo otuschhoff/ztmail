@@ -199,6 +199,7 @@ func TestDNSSummaryOutcomesWithoutWinner(t *testing.T) {
 	}{
 		{dns.SummaryNotFound, "INFO"}, {dns.SummaryNoData, "INFO"},
 		{dns.SummaryFailed, "FAIL"}, {dns.SummaryCanceled, "FAIL"}, {dns.SummaryDeadline, "FAIL"},
+		{dns.SummaryOutcome("unrecognized-outcome"), "FAIL"},
 	} {
 		t.Run(string(test.outcome), func(t *testing.T) {
 			event := dnsSummaryFixture()

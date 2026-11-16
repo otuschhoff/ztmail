@@ -149,7 +149,12 @@ before acceptance, during a no-email test or alongside a failed operation;
 inspect them even when an error is returned. A nil error with `Accepted: true`
 means the relay confirmed DATA acceptance, not ultimate mailbox delivery.
 QUIT/context-cleanup failures after acceptance are warnings, not send failures.
-Before acceptance, errors are returned normally. An error matching
+Each underlying SMTP transport is closed once; concurrent cancellation and
+protocol/deferred cleanup wait for the same close result. Before acceptance,
+independent cleanup errors are retained alongside the original failure.
+If required post-acceptance warning output fails, the error retains both
+the output and cleanup causes and matches `ErrAcceptedOutput`; acceptance
+does not become uncertain. An error matching
 `ErrDeliveryUncertain` means DATA started but acceptance could not be confirmed;
 do not blindly retry. Neither API performs automatic SMTP retries.
 Failed SMTP network operations retain both the original I/O cause and

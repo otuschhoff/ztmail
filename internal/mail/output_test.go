@@ -12,6 +12,9 @@ func TestCheckOutputSharedWriterCauseOnce(t *testing.T) {
 	report := NewTestReport(writer, true)
 	report.Line("INFO", "Synthetic output", "required")
 	err := CheckOutput(writer, report, false)
+	if err == nil {
+		t.Fatal("shared output failure was not returned")
+	}
 	if !errors.Is(err, cause) || !errors.Is(err, ErrOutputFailed) || strings.Count(err.Error(), cause.Error()) != 1 {
 		t.Fatalf("shared writer cause duplicated or lost: %v", err)
 	}
