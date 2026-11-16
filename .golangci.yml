@@ -1,0 +1,63 @@
+version: "2"
+
+run:
+  timeout: 15m
+  concurrency: 2
+  tests: true
+  build-tags:
+    - native_smoke
+
+linters:
+  default: none
+  enable:
+    - exhaustive
+    - gochecksumtype
+    - exhaustruct_v5
+    - nilaway
+    - cyclop
+    - errcheck
+    - funlen
+    - funcorder
+    - exptostd
+    - goconst
+    - gocognit
+    - gosec
+    - lll
+    - mnd
+    - modernize
+    - nilnil
+    - perfsprint
+    - prealloc
+    - unparam
+    - unused
+    - usestdlibvars
+    - sloglint
+    - interfacebloat
+  settings:
+    exhaustive:
+      check:
+        - switch
+      default-signifies-exhaustive: false
+    gochecksumtype:
+      default-signifies-exhaustive: false
+    exhaustruct_v5:
+      allow-empty: false
+      allow-empty-returns: false
+      allow-empty-declarations: false
+      explicit-mode: false
+    custom:
+      nilaway:
+        type: module
+        description: Interprocedural nil-flow analysis
+        original-url: https://github.com/uber-go/nilaway
+        settings:
+          include-pkgs: github.com/otuschhoff/ztmail
+          exclude-test-files: "false"
+  exclusions:
+    presets: []
+    warn-unused: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

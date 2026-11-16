@@ -57,10 +57,59 @@ Makefile or inject `-X main.buildTime=... -X main.commitSHA=...` yourself.
 ## Validation
 
 `make test` first fails on tracked Go files needing formatting without changing
-them, then runs release-note extraction tests, `go test -race -shuffle=on ./...`
+them, runs the lint gate described below, then runs release-note extraction tests, `go test -race -shuffle=on ./...`
 (including ordinary fuzz seeds), and `go vet ./...`. The shuffle seed is printed
 by the test runner; replay it with `make test TEST_SHUFFLE=<seed>`.
 `make fmt-check` runs only the non-mutating formatting gate.
+
+### Pinned lint tool and fixed-baseline adoption
+
+```sh
+GOMAXPROCS=2 make lint         # full report, then reject findings on new/changed lines
+GOMAXPROCS=2 make lint-report  # full report only; findings are informational here
+```
+
+The first invocation builds a host-native golangci-lint v2.15.0 custom binary
+under `dist/lint/`, using the current repository Go toolchain. The build manifest
+in [`.custom-gcl.yml`](../.custom-gcl.yml) pins NilAway to
+`v0.0.0-20261112030514-ccd005690d1e`. No tool dependencies are added to the
+application module. Go, Git, Bash, network access to public tool dependencies,
+and the usual private SDK access are needed on a cold machine. Do not substitute
+a stock/global golangci-lint binary: it does not contain the NilAway module plugin.
+Delete only `dist/lint/golangci-lint` to force a rebuild after changing Go versions.
+
+[`.golangci.yml`](../.golangci.yml) enables all 23 requested analyzers, including
+the built-in `exhaustruct_v5`, with tests and `native_smoke` sources included.
+Analysis is CGO-free, bounded to two analyzer workers and a 15-minute timeout.
+NilAway analyzes this module, not dependency internals; its experimental
+struct-initialization/anonymous-function analyses remain at upstream defaults.
+Exhaustiveness defaults do not treat a `default` switch branch as sufficient,
+and full struct initialization is not made opt-in or relaxed for empty literals.
+There are no exclusion presets or issue-count/deduplication limits.
+
+The approved adoption gate uses fixed revision
+`10f974b02c984122789c558e1ee594b49d1297cd`, **not** `HEAD~1` or a moving main.
+The [shared runner](../.github/scripts/lint.sh) first saves the entire backlog to
+`dist/lint/reports/<GOOS>/full.json` and `full.txt`, plus the actual enabled
+analyzer inventory in `linters.json`. Findings do not fail this reporting pass;
+configuration, loading and analysis failures still do. The second pass fails on
+findings on lines changed/added since that revision, including new files, and
+saves `new.json`. Full Git history is required; a missing baseline fails explicitly.
+This is a diff-line gate, not a semantic comparison of two diagnostic databases:
+diagnostics anchored on unchanged lines can remain backlog even if a nearby
+change affects them. Review full reports when modifying a complex function.
+Do not advance the baseline or add suppressions merely to make CI green.
+
+The Build workflow runs this gate automatically on Linux amd64 through
+`make test`, and cross-analyzes Windows/Darwin amd64 sources with the same
+custom **Linux-hosted** tool. Host-tool bootstrapping clears target GOOS/GOARCH.
+Each platform retains its full report and gate result as a separate `lint-*`
+artifact, never as a release asset. Existing historical source that predates
+the lint configuration retains its old build/test behavior. Cross-analysis
+does not execute native tests and is not platform certification; arm64-only
+analysis remains outside this initial lint matrix.
+Measured findings and staged remediation are in the
+[lint adoption assessment](refactoring-review.md#post-phase-6-lint-adoption-assessment).
 
 Run mutation campaigns separately from the ordinary CI suite:
 

@@ -1,4 +1,4 @@
-.PHONY: build build-one test fmt-check fuzz
+.PHONY: build build-one test fmt-check fuzz lint lint-report
 
 BUILD_TIME ?= $(shell date -u +%Y%m%d-%H%M%S)
 COMMIT_SHA ?= $(shell git rev-parse HEAD | cut -c1-7)
@@ -27,7 +27,17 @@ build-one:
 fmt-check:
 	bash .github/scripts/check-format.sh
 
-test: fmt-check
+dist/lint/golangci-lint: .custom-gcl.yml .github/scripts/lint.sh Makefile go.mod
+	mkdir -p dist/lint
+	GOOS= GOARCH= GOTOOLCHAIN=$$(go env GOVERSION) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 custom
+
+lint: dist/lint/golangci-lint
+	bash .github/scripts/lint.sh gate
+
+lint-report: dist/lint/golangci-lint
+	bash .github/scripts/lint.sh report
+
+test: fmt-check lint
 	bash .github/scripts/release-notes-test.sh
 	go test -race -shuffle=$(TEST_SHUFFLE) ./...
 	go vet ./...

@@ -14,6 +14,10 @@ changes and verification. Phase 6 prepared source 0.3.2 and verified six-target
 Build plus actual Windows/macOS offline native checks after authorized pushes.
 No tag, published release, live/interactive pilot or production certification
 was authorized. Accepted/deferred boundaries are recorded explicitly below.
+Subsequent user-authorized lint adoption reopens selected quality work;
+the [post-Phase-6 assessment](#post-phase-6-lint-adoption-assessment) records
+the measured backlog and next execution phases without rewriting those historical
+completion records.
 
 The executive assessment and finding evidence describe the review baseline,
 not an assertion that already resolved defects remain in current code.
@@ -1781,7 +1785,7 @@ phase execution records retain exact regression/measurement and commit details.
 | R12 | Resolved with exact controlled latency/ownership evidence, Phase 5 `30ea103` | [Relay regressions](../internal/mail/smtp_dial_test.go): 30 s -> 750 ms second-attempt start, under the 1 s target; total/final deadlines, context/socket closure, output/dial/close causes and no connection racing/replay |
 | R13 | Measured immutable-CA reuse resolved, Phase 4; further caching not justified | `e79d824` complete repeated loopback mTLS/EXTERNAL operations: about 50.45% allocation reduction for 32 roots/1 KiB. [Ownership and operation-local verification](../internal/mail/tls_policy_test.go) retained; one-root signer/client-certificate caching is not justified |
 | R14 | Resolved contract wording and cancellation evidence, Phase 2 | Network/operation deadline, separate awaited cancellation-detached five-second LDAP cleanup, synchronous CPU/reader/writer/signer/cleanup exclusions. No strict total-call wall-clock promise |
-| R15 | Selected quality gates resolved, Phase 5 | Shared non-mutating [format check](../.github/scripts/check-format.sh), shuffled race/vet/seed tests and reproducible seed replay. No unapproved linter/style/suppression wave, coverage threshold/service or dependency tidiness rewrite |
+| R15 | Original gates resolved, Phase 5; lint follow-up now authorized | Shared non-mutating [format check](../.github/scripts/check-format.sh), shuffled race/vet/seed tests and reproducible seed replay. Subsequent [lint adoption](#post-phase-6-lint-adoption-assessment) adds 23 analyzers, full reports and an approved fixed-baseline gate; backlog remediation remains open |
 | R16 | Resolved with evidence, Phase 1 `fd28841` | [Typed-nil and valid custom signer regressions](../internal/mail/tls_credentials_validation_test.go); no panic or unnecessary restriction on valid providers |
 | R17 | Resolved with evidence, Phase 1 `fd28841` | Strict CA-bundle malformed-entry rejection and valid LF/CRLF/whitespace behavior; [CA PEM regressions](../internal/mail/tls_credentials_validation_test.go) |
 
@@ -1801,12 +1805,176 @@ phase execution records retain exact regression/measurement and commit details.
 - System trust requests retain the standard library's loading/cache behavior.
   Additional signer/root/credential caches, pooling, new shutdown policy,
   address races and automatic SMTP replay are not introduced.
-- Optional linters, coverage uploads/percentage gates, module-tidiness rewriting,
+- Optional linters were not selected during Phase 6; the subsequent explicit
+  request now authorizes the 23-analyzer adoption below. Coverage uploads/percentage gates, module-tidiness rewriting,
   new dependency versions and distribution signing/notarization were not
   selected. Their absence is not a claim of an unmeasured defect being fixed.
 - Publication is deliberately deferred: source 0.3.2 is prepared; immutable
   published `v0.3.1` remains the rollback reference. [Rollback guidance](build.md#rollback-without-message-replay)
   preserves no-retry decisions and warns that older defects return.
+
+## Post-Phase-6 lint adoption assessment
+
+**Assessment date:** 2026-11-16. **Source baseline:** `10f974b` (prepared 0.3.2).
+The user explicitly selected a fixed-baseline gate for new findings, with full
+existing-backlog reporting and remediation phases. This supersedes the earlier
+decision not to add optional linters; it does not authorize an indiscriminate
+auto-fix, suppression wave, dependency upgrade or application-behavior change.
+
+### Tooling, scope and measured results
+
+[Configuration](../.golangci.yml) enables exactly the 23 requested names.
+[Custom build configuration](../.custom-gcl.yml) pins golangci-lint **v2.15.0**
+and NilAway **v0.0.0-20261112030514-ccd005690d1e**, importing
+`go.uber.org/nilaway/cmd/gclplugin`. `exhaustruct_v5` is the actual built-in
+v5 analyzer, not the older `exhaustruct` or an alias. NilAway is a compiled-in
+module plugin, not a declaration in an otherwise stock binary.
+
+The pinned custom binary was built with Go **1.26.9**. Full analysis and the
+fixed-baseline gate were executed serially for Linux, Windows and Darwin
+**amd64**, with CGO disabled, tests and `native_smoke` build tags enabled.
+All three actual enabled-analyzer inventories matched the configuration.
+All three new-finding gates passed with zero findings, **not** zero total debt.
+A temporary new, untracked production fixture containing a nil dereference
+made the gate fail with exit 1 and both `nilaway` and `unused` diagnostics;
+an extended probe also verified rejection of `exhaustruct_v5` and `exhaustive`
+findings through the actual `make lint` target. The fixtures were removed and
+the clean gate rerun.
+
+End-to-end `make test` passed with the lint prerequisite, format gate,
+release-note tests, shuffled full race suite and vet. `make lint-report` also
+passed independently. Invalid runner input and a missing baseline failed
+explicitly; host-tool bootstrapping with `GOOS=windows` still produced a runnable
+Linux tool. Shell/YAML syntax and patch whitespace checks passed. The updated
+GitHub workflow is wired but has not been pushed or remotely executed for this
+adoption change.
+
+NilAway is scoped to this module; dependency internals are not audited.
+Experimental struct-initialization and anonymous-function support are not
+enabled. `gochecksumtype` checks applicable annotated sum/sealed interfaces,
+not arbitrary Go interface implementations. No applicable finding is evidence
+of a current missing case; zero findings does not prove that the model covers
+every interface or runtime path. Cross-analysis loads target-specific source
+but does not run native tests or certify OS behavior. Arm64-specific analysis
+is not included in this initial lint matrix.
+
+| Analyzer | Linux | Windows | Darwin |
+| --- | ---: | ---: | ---: |
+| exhaustive | 7 | 7 | 7 |
+| gochecksumtype | 0 | 0 | 0 |
+| exhaustruct_v5 | 868 | 868 | 868 |
+| nilaway | 6 | 6 | 6 |
+| cyclop | 176 | 176 | 176 |
+| errcheck | 73 | 71 | 72 |
+| funlen | 67 | 67 | 67 |
+| funcorder | 7 | 7 | 7 |
+| exptostd | 0 | 0 | 0 |
+| goconst | 702 | 699 | 700 |
+| gocognit | 67 | 67 | 67 |
+| gosec | 58 | 60 | 56 |
+| lll | 426 | 424 | 426 |
+| mnd | 51 | 52 | 51 |
+| modernize | 24 | 23 | 24 |
+| nilnil | 9 | 9 | 9 |
+| perfsprint | 10 | 10 | 10 |
+| prealloc | 3 | 3 | 3 |
+| unparam | 0 | 0 | 0 |
+| unused | 6 | 6 | 6 |
+| usestdlibvars | 0 | 0 | 0 |
+| sloglint | 0 | 0 | 0 |
+| interfacebloat | 0 | 0 | 0 |
+| **Total diagnostic occurrences** | **2,560** | **2,555** | **2,555** |
+
+These are complete emitted diagnostics, without per-linter/same-message limits
+or same-line deduplication. They are **not independent bugs**: one construct can
+trigger several analyzers, and common source repeats across platforms.
+Linux has **449 production** and **2,111 test/benchmark/native-test**
+diagnostics by the `_test.go` filename boundary. In particular,
+`exhaustruct_v5` contributes 78 production/790 test findings and `goconst`
+55/647. The backlog is predominantly explicitness/style/test-maintenance debt,
+not evidence that the earlier correctness fixes failed.
+
+The source-of-truth full JSON/text and actual analyzer inventories are generated
+under `dist/lint/reports/<GOOS>/`; the automatic Build workflow retains separate
+`lint-linux`, `lint-windows`, and `lint-darwin` artifacts. These reports are not
+release binaries. `make lint-report` regenerates the informational full report;
+`make lint` additionally enforces the fixed baseline. Analyzer/loading/config
+errors fail both modes. See [running and interpreting lint](build.md#pinned-lint-tool-and-fixed-baseline-adoption).
+
+### Interpretation and prioritized findings
+
+| ID | Priority / classification | Evidence and remediation direction |
+| --- | --- | --- |
+| L01 | First: nil-flow triage, not six confirmed panics | Three production and three test NilAway diagnostics. Two production flows end at the guarded `message[first-1]` access in [RewriteSender](../internal/mail/message.go); another groups `prepared` accesses in [prepareServerTrust](../internal/mail/tls_policy.go). The former requires `bytes.IndexByte > 0`; the latter allocates for a nonempty certificate inventory and rejects empty append/replace input first. These appear to require path-sensitive reasoning beyond the diagnostic; reproduce before changing working ownership logic. Test diagnostics concern asserted error/nonempty-result paths in [local sendmail tests](../cmd/ztmail/local_sendmail_test.go), [message tests](../internal/mail/message_test.go) and [output tests](../internal/mail/output_test.go); prefer explicit fatal guards where assertions currently rely on fixture expectations |
+| L02 | First: error/cleanup and security-rule triage | Linux has nine production `errcheck` diagnostics: host-file Close, diagnostic writer calls, and SMTP connection/client Close paths. These overlap some of the eight production `gosec` reports; other gosec diagnostics are variable-path key/certificate/config reads. Review [SMTP ownership](../internal/mail/smtp.go), [command output](../cmd/ztmail/submission.go), [credential loading](../internal/mail/tls_credentials.go) and [sender configuration](../cmd/ztmail/default_sender.go). Caller-selected paths and test helper subprocesses are not automatically injection vulnerabilities. Establish reachable inputs and error ownership before fixing or narrowly documenting accepted behavior |
+| L03 | Next: exhaustiveness policy | Seven enum-switch diagnostics include credential-source selection, DNS outcome reporting, reflected signer kinds, certificate signature algorithms and DNS test responders. Defaults that deliberately reject/ignore a broad external enum range need an explicit policy; do not make unsupported algorithms valid or add nonsensical successful cases just to silence a check. `default-signifies-exhaustive` is false for both enum and sum-type analyzers |
+| L04 | Next: structural complexity remains | 176 cyclop, 67 funlen and 67 gocognit findings, including tests. Production examples include [openADAttempt](../cmd/ztmail/kerberos.go), [runGSSAPISubmission](../cmd/ztmail/submission.go), [prepareMessageBytes](../internal/mail/message.go), [report rendering](../internal/mail/report_table.go) and [deliver](../internal/mail/smtp.go). Representative cognitive scores are 34, 49, 76 and 100 for openADAttempt, runGSSAPISubmission, prepareMessageBytes and deliver respectively. Thresholds are cyclop 10, gocognit 30 and funlen 60 lines/40 statements. Preserve state-transition visibility; helper count is not an improvement metric |
+| L05 | Staged explicitness/readability debt | Full struct initialization, repeated strings, long lines, magic numbers and declaration order dominate volume. Small test fixtures intentionally relying on zero values still trigger strict full-field initialization. Keep `exhaustruct_v5` strict, and introduce focused fixture constructors only where they remove real repetition and expose meaningful inputs; do not create a generic options/builder framework. Constants must name a domain concept rather than merely hide the literal |
+| L06 | Dead-code/contract review | Six `unused` diagnostics name legacy command wrappers (`lookupDefaultSender`, `openADSource`, `run`, `openADPassword`) and report wrappers (`renderAuthentication`, `renderCrypto`). Confirm semantic/test/build-tag callers before deleting. Nine Linux `nilnil` reports are test doubles; some deliberately model invalid dependency returns and must retain that test meaning |
+| L07 | Last: measured simplification opportunities | 24 modernize, ten perfsprint and three prealloc findings on Linux; exptostd reports none. Apply only behavior-preserving transformations, preserving exact error/report formatting. A preallocation suggestion is not proof of a workload bottleneck or a reason to increase retained capacity. Use existing benchmarks before claiming CPU/RAM improvement |
+
+No lint result here is being presented as a verified exploitable vulnerability.
+No application code was auto-fixed, no analyzer was disabled, no exclusion
+preset was enabled, and no existing finding was hidden with a blanket nolint.
+Upstream defaults otherwise apply, including each analyzer's own applicability
+rules; this is not a claim that every possible lint option is enabled.
+
+### Follow-up phases executable by an LLM
+
+Historical Phases 0-6 remain complete. The following **new** work is open and
+should be executed in order, as separate cohesive changes:
+
+1. **Phase 7 - correctness-oriented triage (L01-L03).**
+   Regenerate all three reports and make a per-diagnostic disposition ledger.
+   Read the exact ownership/branch invariant before editing. Add a failing
+   regression for every confirmed defect, implement the smallest correction,
+   then run focused shuffled race tests and the affected platform's analysis.
+   For a false positive, preserve a focused invariant test and propose only a
+   narrowly scoped, explained annotation if the analyzer cannot express it;
+   do not add blanket exclusions. Writer/Close fixes must retain primary causes,
+   known DATA acceptance, uncertain-delivery classification and no replay.
+   Enum handling must explicitly preserve unsupported/default behavior.
+   **Exit:** every nil-flow, errcheck, gosec and exhaustive occurrence has a
+   reviewed disposition; confirmed defects have regressions and fixes; no
+   silently accepted analyzer failure or new gated finding.
+2. **Phase 8 - complexity and dead wrappers (L04/L06).**
+   Revalidate callers including native tags and OS adapters. Characterize one
+   high-complexity production boundary at a time using existing deterministic
+   seams, then extract behavior-named helpers or remove proven-unused wrappers.
+   Keep acquisition/cleanup, output barriers, cancellation, certificate
+   ownership and report schema visible. Handle test-only nilnil models
+   separately from real APIs; do not break deliberately invalid return fixtures.
+   **Exit:** targeted diagnostic reductions are recorded by function; changed
+   paths retain or improve coverage; full race/vet, native smoke where applicable
+   and all three lint gates pass. Do not promise zero complexity findings through
+   arbitrary function splitting.
+3. **Phase 9 - explicit initialization and readability (L05).**
+   Work package-by-package, production and tests separately. Initialize required
+   fields explicitly with intentional zero values, use existing fixture helpers
+   where suitable, name repeated domain values, and wrap declarations/lines
+   without changing golden text. Group each change by one shared concept, not
+   thousands of unrelated replacements.
+   **Exit:** scoped exhaustruct/goconst/lll/mnd/funcorder counts decline without
+   weaker settings, lost cases, changed output or new abstraction frameworks;
+   run focused tests, format check and full three-platform lint reports.
+4. **Phase 10 - standard-library/format/allocation cleanup (L07).**
+   Inspect suggestions individually; reuse existing helpers. Measure affected
+   hot paths with paired existing benchmarks and allocation counts before/after;
+   retain only verified improvements or clear behavior-preserving simplification.
+   **Exit:** exact output/error identity remains tested; claimed CPU/RAM gains
+   have measurements; full race/vet and three-platform lint gates pass.
+5. **Phase 11 - retire the adoption baseline.**
+   Reconcile the full report against every disposition. Once the full tree is
+   clean or individually justified under an approved narrow policy, replace the
+   diff-line gate with a strict full-report gate. Do not periodically move the
+   fixed revision forward; that would silently admit new debt.
+   **Exit:** complete reports are retained, injected nil-flow/struct/enum probes
+   are rejected, and automatic Make/CI entrypoints demonstrably enforce the same
+   tool, configuration, tags and platform scope.
+
+For every follow-up phase, use the reusable prompt below and revalidate counts
+against the current source. A green incremental gate is an adoption control,
+not permission to declare this measured backlog resolved.
 
 ## Reusable task prompt
 

@@ -97,6 +97,7 @@ jobs:
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -115,6 +116,24 @@ jobs:
       - name: Test
         if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
         run: make test
+      - name: Lint platform-specific source
+        if: matrix.goos != 'linux' && matrix.goarch == 'amd64'
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: amd64
+        run: |
+          if [ -f .custom-gcl.yml ]; then
+            make lint
+          else
+            echo "Historical source predates the lint gate."
+          fi
+      - name: Retain full lint backlog and baseline-gate results
+        if: always() && matrix.goarch == 'amd64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: lint-${{ matrix.goos }}
+          path: dist/lint/reports/
+          if-no-files-found: warn
       - name: Build CGO-free binary
         env:
           TARGET_OS: ${{ matrix.goos }}
@@ -123,7 +142,7 @@ jobs:
           COMMIT_SHA: ${{ needs.metadata.outputs.commit_sha }}
         run: |
           make build-one
-          go version -m dist/* | tee build-info.txt
+          go version -m dist/ztmail-* | tee build-info.txt
           grep -q 'CGO_ENABLED=0' build-info.txt
       - name: Verify version
         if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
@@ -136,7 +155,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ztmail-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/*
+          path: dist/ztmail-*
           if-no-files-found: error
 
   release:
