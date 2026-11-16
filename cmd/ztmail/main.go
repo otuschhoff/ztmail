@@ -243,10 +243,6 @@ func validateOptions(o operationOptions) error {
 	return err
 }
 
-func run(ctx context.Context, o operationOptions, recipients []string, in io.Reader, log io.Writer) (err error) {
-	return systemDependencies().run(ctx, o, recipients, in, log)
-}
-
 func (deps commandDependencies) run(ctx context.Context, o operationOptions, recipients []string, in io.Reader, log io.Writer) (err error) {
 	log = mail.TrackOutput(log)
 	accepted := false

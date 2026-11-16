@@ -21,7 +21,10 @@ completion records.
 
 Phase 7 is now complete under the approved per-occurrence disposition policy;
 its [execution record](#phase-7-execution-record) distinguishes corrected defects
-from intentionally visible warnings. Phase 8 is the next unblocked phase.
+from intentionally visible warnings. Phase 8 is also complete under its approved
+targeted scope; its [execution record](#phase-8-execution-record) records the
+structural reductions, preserved coverage and retained orchestration debt.
+Phase 9 is the next unblocked phase.
 
 The executive assessment and finding evidence describe the review baseline,
 not an assertion that already resolved defects remain in current code.
@@ -1925,8 +1928,8 @@ rules; this is not a claim that every possible lint option is enabled.
 
 ### Follow-up phases executable by an LLM
 
-Historical Phases 0-6 remain complete. Phase 7 is complete as recorded below;
-Phases 8-11 remain open and should be executed in order as separate cohesive
+Historical Phases 0-6 remain complete. Phases 7-8 are complete as recorded below;
+Phases 9-11 remain open and should be executed in order as separate cohesive
 changes:
 
 1. **Phase 7 - correctness-oriented triage (L01-L03): complete.**
@@ -1942,7 +1945,7 @@ changes:
    **Exit:** every nil-flow, errcheck, gosec and exhaustive occurrence has a
    reviewed disposition; confirmed defects have regressions and fixes; no
    silently accepted analyzer failure or new gated finding.
-2. **Phase 8 - complexity and dead wrappers (L04/L06).**
+2. **Phase 8 - complexity and dead wrappers (L04/L06): complete.**
    Revalidate callers including native tags and OS adapters. Characterize one
    high-complexity production boundary at a time using existing deterministic
    seams, then extract behavior-named helpers or remove proven-unused wrappers.
@@ -2119,10 +2122,175 @@ Reassessment added explicit no-email and unconfirmed-DATA cleanup regressions
 rather than relying on accepted-delivery tests as a proxy. All confirmed
 Phase 7 defects have red/green evidence; all remaining selected diagnostics
 have visible reviewed dispositions. No further in-scope unreviewed finding
-remains. **Phase 7 is complete under the approved policy; Phase 8 is next.**
-The broader historical accepted/deferred boundaries and Phases 8-11 remain
-unchanged. No push, tag, release or production certification is part of this
+remains. **Phase 7 is complete under the approved policy; Phase 8 was next at
+that closeout.** The broader historical accepted/deferred boundaries remained
+unchanged. No push, tag, release or production certification was part of that
 closeout.
+
+### Phase 8 execution record
+
+**Status: complete under the explicitly approved targeted scope.** The comparison
+baseline is the completed Phase 7 source, `7cd8d6d`, not the original review or
+lint-adoption snapshot. L04 is reduced, not eliminated across the repository.
+L06's six dead wrappers are removed; its nine test-only nilnil occurrences have
+individual accepted dispositions below. No new behavior, public API, dependency,
+report schema, lint exemption or baseline movement was authorized or introduced.
+
+#### Scope, ownership and structural changes
+
+The approved inventory was structural (S), with characterization and measurement
+(M); no behavioral (B) change was required. Five named production boundaries were
+in scope. Low coverage of SDK-dependent AD acquisition limited that extraction
+to characterized cleanup. Other complexity findings remain visible rather than
+being split mechanically to satisfy a threshold.
+
+- [AD attempts](../cmd/ztmail/kerberos.go) retain credential acquisition, identity,
+  ticket and mailbox orchestration. `closeFailedAttempt` names the existing
+  failed-owner cleanup: preserve the primary error, latched output failure,
+  detached cleanup, cleanup marker and independent close cause. The new
+  regression checks both owner-present and no-client paths without contacting
+  AD or invoking methods on the ownership-presence marker.
+- [GSSAPI submission](../cmd/ztmail/submission.go) separates normal/testmail
+  preparation and AD cleanup policy. Acquisition, output barriers, deferred
+  ownership and explicit close-before-fallback remain in the orchestrator.
+- [Message parsing](../internal/mail/message.go) names folding, field validation,
+  first resent-block selection, recipient collection and normalization.
+  Header scanning and slice growth remain local to the parser. Blind-header
+  stripping, validation order, exact errors, input ownership and body bytes are
+  unchanged. Characterization includes repeated/interrupted resent blocks,
+  resent-only messages, empty recipients and unsupported quoted local parts.
+- [Report rendering](../internal/mail/report_table.go) names alignment/config
+  selection and terminal/plain/markup renderers. Each render still owns one
+  reusable formatter/domain matcher, copies column configuration before mutation,
+  preserves all golden text and retains unwrapped rows for unknown formats.
+  Missing named columns and the unknown-format fallback have exact-output tests.
+- [SMTP delivery](../internal/mail/smtp.go) names TLS upgrade, GSSAPI/certificate
+  authentication, DATA transfer and security cleanup. The delivery owner retains
+  cancellation, deadlines, defer ordering, output barriers, test/no-email mode,
+  acceptance and post-acceptance QUIT policy. Completed TLS-handshake evidence
+  survives a subsequent EHLO failure. Provider errors remain distinct from
+  transport errors; DATA acceptance/uncertainty and no replay are unchanged.
+
+Semantic caller checks, test references and OS/native-tag validation supported
+removing exactly six private wrappers: `lookupDefaultSender`, `openADSource`,
+`run`, `openADPassword`, `renderAuthentication` and `renderCrypto`. Dependency
+methods and the actual report-table renderers remain; no exported entry point
+was removed.
+
+#### Function-level reductions and touched-path coverage
+
+Cyclomatic scores below count decisions and Boolean branches; the AST comparison
+reproduced all five baseline analyzer scores. Cognitive/statement entries show
+the actual analyzer diagnostic or its absence, not an invented below-threshold
+score.
+
+| Boundary | Cyclomatic before -> after | Cognitive before -> after | funlen statements before -> after |
+| --- | --- | --- | --- |
+| `openADAttempt` | 20 -> 17 | 34 -> not reported (<=30) | 59 -> 51 |
+| `runGSSAPISubmission` | 31 -> 18 | 49 -> not reported (<=30) | 58 -> 48 |
+| `prepareMessageBytes` | 36 -> 17 | 76 -> not reported (<=30) | 81 -> 41 |
+| `reportTable.render` | 34 -> 3 | 70 -> not reported (<=30) | 67 -> not reported |
+| `deliver` | 69 -> 46 | 110 -> 63 | 191 -> 154 |
+
+Every newly extracted helper has cyclomatic complexity <=9. The remaining four
+orchestrators still exceed cyclop/funlen thresholds, and `deliver` still exceeds
+gocognit. Keeping lifetime/state transitions visible is the accepted boundary;
+this is not a claim that the repository's complexity backlog is closed.
+
+Coverage compares the complete original function with the final orchestrator
+**plus every extracted helper**, using statement blocks inside their AST ranges.
+Comparing only a smaller orchestrator would hide moved uncovered paths.
+
+| Changed-path group | Before covered/total | After covered/total |
+| --- | --- | --- |
+| AD attempt and failed cleanup | 29/61 (47.54%) | 31/62 (50.00%) |
+| GSSAPI submission and preparation/cleanup | 65/71 (91.55%) | 79/85 (92.94%) |
+| Message parser and header/recipient helpers | 88/91 (96.70%) | 99/100 (99.00%) |
+| Report renderer and format/config helpers | 69/69 (100%) | 83/83 (100%) |
+| SMTP delivery and protocol/authentication/cleanup helpers | 202/214 (94.39%) | 219/232 (94.40%) |
+
+Final reassessment initially found SMTP's grouped percentage slightly below the
+baseline after adding helper control-flow statements. A missing characterization
+now proves that a failed security-context close after confirmed acceptance emits
+one warning, closes each owner once and does not turn success into a retryable
+error. It passes ten race iterations and also passes against the immutable
+pre-refactor implementation. New header/render characterizations likewise pass
+against both versions. Remaining SDK-dependent AD paths are an accepted coverage
+limitation, not newly certified behavior.
+
+#### Individual test-only nilnil dispositions
+
+All nine diagnostics are unreachable placeholder returns immediately after
+`t.Fatal`, not reachable successful-nil production contracts. Their source anchors
+refer to `7cd8d6d`; none of these files needed changing. Each disposition is
+**accepted limitation**: preserve the forbidden-call assertion rather than
+inventing a sentinel dependency error or weakening the analyzer.
+
+| File | Baseline line | Forbidden call checked before the unreachable return |
+| --- | --- | --- |
+| [kerberos_test.go](../cmd/ztmail/kerberos_test.go) | 248 | AD attempt after cancellation |
+| [password_test.go](../cmd/ztmail/password_test.go) | 194 | Password prompt without opt-in |
+| [password_test.go](../cmd/ztmail/password_test.go) | 241 | Unnecessary password prompt after successful credential source |
+| [password_test.go](../cmd/ztmail/password_test.go) | 254 | Password prompt after fatal credential failure |
+| [password_test.go](../cmd/ztmail/password_test.go) | 277 | Password prompt after parent cancellation |
+| [smtp_dial_test.go](../internal/mail/smtp_dial_test.go) | 164 | Invalid/canceled address reaches dialer |
+| [ztmail_test.go](../ztmail_test.go) | 494 | Invalid request acquires credentials |
+| [ztmail_validation_test.go](../ztmail_validation_test.go) | 97 | Invalid header acquires credentials |
+| [ztmail_validation_test.go](../ztmail_validation_test.go) | 133 | Invalid mailbox acquires credentials |
+
+#### Performance reassessment
+
+This phase makes no CPU/RAM improvement claim. An initial header extraction
+introduced 32 B and one allocation per prepared message. Existing benchmarks and
+compiler escape analysis caught it; retaining header slice growth in the parser
+restored the original allocation counts before closeout.
+
+Final serial, alternating-order comparisons used the same Go 1.26.9 linux/amd64
+host, GOMAXPROCS=2, ten samples per variant and 200 ms per benchmark. All 21
+message/report timing rows had no statistically significant change. Examples:
+1 KiB message 16.38 -> 16.50 us (p=.853), with 108 allocations unchanged;
+1,000 recipients 2.011 -> 2.071 ms (p=.684); colored terminal rendering with 1,000
+fragments 7.149 -> 7.233 ms (p=.481). Lack of significance is not proof of
+equivalence. No cache, pool, concurrency, preallocation policy or dependency was
+added to chase a microbenchmark.
+
+#### Final lint results and validation
+
+| Complete analyzer occurrences | Linux | Windows | Darwin |
+| --- | ---: | ---: | ---: |
+| Phase 7 baseline | 2,546 | 2,542 | 2,541 |
+| Phase 8 final | 2,524 | 2,520 | 2,519 |
+| Reduction | 22 | 22 | 22 |
+| New findings against fixed `10f974b` gate | **0** | **0** | **0** |
+
+Each platform's reduction is six unused, four exhaustruct, six long-line, four
+cognitive, one cyclomatic and one funlen occurrence. The nine nilnil findings
+remain visible. Reports overlap and are not counts of confirmed defects.
+All requested analyzers and strict settings remain enabled; no suppression,
+weaker threshold, dependency upgrade or moved baseline accounts for the result.
+
+- `make test` passed with pinned lint/gate, formatting, release-note checks,
+  full shuffled race tests and vet. After the final characterization, a fresh
+  full `-race -shuffle=on -count=2` run passed: **3,276 passing test/subtest
+  events**, six expected helper/environment skip events, **91.8%** overall
+  statement coverage. All three final full reports/gates were regenerated.
+- CGO-free native-tag vet/build passed for Linux/Windows/Darwin on amd64 and
+  arm64; Windows amd64 and Darwin arm64 native-tag CLI tests linked. Actual
+  offline Linux host/config/console and system/append/replace trust smoke
+  passed. Temporary test/cross/benchmark executables were removed.
+- Windows/macOS were cross-checked, not newly executed natively in this phase.
+  No live AD/SMTP, interactive password, domain-joined SSPI, release or production
+  certification was attempted.
+- Disk exhaustion was an environment failure, not silently accepted validation:
+  affected checks were rerun successfully using isolated task caches and a short
+  temporary path. Shared caches were not cleared and application/test behavior
+  was not changed to hide the failure.
+
+The repeated reassessment corrected an allocation regression and closed a missing
+accepted-cleanup characterization. No unreviewed finding remains within the
+approved five-boundary/six-wrapper/nine-fixture scope. Broader complexity and
+SDK/native/live coverage limitations remain explicit. **Phase 8 is complete;
+Phase 9 is next.** No push, tag or release is part of this closeout.
 
 ## Reusable task prompt
 

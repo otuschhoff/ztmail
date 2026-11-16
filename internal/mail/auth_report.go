@@ -54,10 +54,6 @@ func (r *TestReport) authenticationTable() reportTable {
 		configs: []table.ColumnConfig{{Number: 2, WidthMax: 76}}}
 }
 
-func (r *TestReport) renderAuthentication(format reportFormat) string {
-	return r.renderAuthenticationTable(format, r.authenticationTable())
-}
-
 func (r *TestReport) renderAuthenticationTable(format reportFormat, t reportTable) string {
 	if format == reportPlain {
 		t.header = nil

@@ -270,24 +270,10 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
 	}
-	if o.tlsMode == "required" {
-		if ok, _ := c.Extension("STARTTLS"); !ok {
-			o.report.Step("SMTP STARTTLS", errors.New("relay does not offer STARTTLS"), "")
-			return errors.New("relay does not offer STARTTLS; refusing an unencrypted submission")
-		}
-		tlsDone := o.report.Measure("SMTP STARTTLS")
-		err = smtpIOCause(ctx, c.StartTLS(tlsConfig))
-		if state, ok := c.TLSConnectionState(); ok && state.HandshakeComplete {
-			tlsEstablished = true
-			evidence.TLSEstablished = true
-		}
-		tlsDone()
-		o.report.Step("SMTP STARTTLS", err, "server TLS policy passed; TLS and post-TLS EHLO completed")
-		if err != nil {
-			return fmt.Errorf("SMTP STARTTLS: %w", err)
-		}
-	} else if o.tlsMode == "off" {
-		o.report.Line("SKIP", "TLS", "explicitly disabled; no confidentiality")
+	err = upgradeSMTPTransport(ctx, c, o, tlsConfig, evidence)
+	tlsEstablished = evidence.TLSEstablished
+	if err != nil {
+		return err
 	}
 	var state *tls.ConnectionState
 	if tlsState, ok := c.TLSConnectionState(); ok {
@@ -311,65 +297,15 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 			return fmt.Errorf("AD SMTP security context: %w", err)
 		}
 		defer func() {
-			done := o.report.Measure("GSSAPI cleanup")
-			defer done()
-			if closeErr := security.Close(); closeErr != nil {
-				o.report.Step("GSSAPI cleanup", closeErr, "")
-				if !accepted {
-					err = errors.Join(err, closeErr)
-				} else {
-					warn(o, log, fmt.Errorf("message accepted, but security context cleanup failed: %w", closeErr))
-					if CheckOutput(log, o.report, true) != nil {
-						err = errors.Join(err, closeErr)
-					}
-				}
-			} else {
-				o.report.Step("GSSAPI cleanup", nil, "security context closed")
-			}
+			err = closeSMTPSecurity(security, o, log, accepted, err)
 		}()
-		if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
-			return outputErr
-		}
-		auth := &gssAuth{security: security, report: o.report}
-		authDone := o.report.Measure("SMTP GSSAPI authentication")
-		err = c.Auth(auth)
-		// Token providers can return EOF or timeout errors unrelated to SMTP I/O.
-		if !auth.localFailure {
-			err = smtpIOCause(ctx, err)
-		}
-		authDone()
-		if provider, ok := security.(kerberos.TicketMetadataProvider); ok {
-			o.report.KerberosTicket(provider.TicketMetadata())
-		} else {
-			o.report.KerberosTicket(kerberos.Ticket{}.Metadata())
-		}
-		if err == nil && !auth.confirmed {
-			err = errors.New("relay did not confirm SMTP authentication")
-		}
-		o.report.Step("SMTP AUTH GSSAPI", err, "relay accepted authentication")
-		if err != nil {
-			return fmt.Errorf("SMTP AUTH GSSAPI: %w", err)
+		if err := authenticateSMTPGSSAPI(ctx, c, o, security, log); err != nil {
+			return err
 		}
 		evidence.SMTPAuthConfirmed = true
 	} else {
-		if !tlsEstablished || !evidence.ClientCertificateRequested || !evidence.ClientCertificatePresented {
-			return errors.New("mTLS requires a completed TLS handshake and a requested/presented client certificate")
-		}
-		o.report.Step("TLS client certificate presentation", nil, "requested client certificate presented; relay policy is not independently observable")
-		if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
-			return outputErr
-		}
-		if evidence.Method == AuthMTLSExternal {
-			done := o.report.Measure("SMTP EXTERNAL authentication")
-			err = smtpIOCause(ctx, externalAuthentication(c))
-			done()
-			o.report.Step("SMTP AUTH EXTERNAL", err, "relay confirmed certificate-backed SMTP authentication")
-			if err != nil {
-				return fmt.Errorf("SMTP AUTH EXTERNAL: %w", err)
-			}
-			evidence.SMTPAuthConfirmed = true
-		} else {
-			authenticationWarning(o, log, "Certificate-only TLS authentication", "client certificate presented; relay authorization not independently confirmed")
+		if err := authenticateSMTPCertificate(ctx, c, o, evidence, log); err != nil {
+			return err
 		}
 	}
 	reportAuthentication(o, *evidence)
@@ -395,23 +331,8 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
 	}
-	if err := c.Mail(o.from); err != nil {
-		return fmt.Errorf("SMTP MAIL FROM: %w", smtpIOCause(ctx, err))
-	}
-	for _, recipient := range recipients {
-		if err := c.Rcpt(recipient); err != nil {
-			return fmt.Errorf("SMTP RCPT TO %s (message not sent to any recipient): %w", recipient, smtpIOCause(ctx, err))
-		}
-	}
-	w, err := c.Data()
-	if err != nil {
-		return fmt.Errorf("SMTP DATA: %w", smtpIOCause(ctx, err))
-	}
-	if _, err := w.Write(message); err != nil {
-		return fmt.Errorf("write message: %w: %w", ErrDeliveryUncertain, smtpIOCause(ctx, err))
-	}
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("relay did not confirm message acceptance: %w: %w", ErrDeliveryUncertain, smtpIOCause(ctx, err))
+	if err := sendSMTPData(ctx, c, o.from, recipients, message); err != nil {
+		return err
 	}
 	accepted = true
 	if o.testMail {
@@ -433,6 +354,140 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 		}
 	} else if o.testMail {
 		o.report.Step("SMTP QUIT", nil, "testmail accepted; disconnected")
+	}
+	return nil
+}
+
+func upgradeSMTPTransport(
+	ctx context.Context,
+	c *smtp.Client,
+	o options,
+	config *tls.Config,
+	evidence *AuthenticationResult,
+) error {
+	if o.tlsMode == "required" {
+		if ok, _ := c.Extension("STARTTLS"); !ok {
+			o.report.Step("SMTP STARTTLS", errors.New("relay does not offer STARTTLS"), "")
+			return errors.New("relay does not offer STARTTLS; refusing an unencrypted submission")
+		}
+		tlsDone := o.report.Measure("SMTP STARTTLS")
+		err := smtpIOCause(ctx, c.StartTLS(config))
+		if state, ok := c.TLSConnectionState(); ok && state.HandshakeComplete {
+			evidence.TLSEstablished = true
+		}
+		tlsDone()
+		o.report.Step("SMTP STARTTLS", err, "server TLS policy passed; TLS and post-TLS EHLO completed")
+		if err != nil {
+			return fmt.Errorf("SMTP STARTTLS: %w", err)
+		}
+	} else if o.tlsMode == "off" {
+		o.report.Line("SKIP", "TLS", "explicitly disabled; no confidentiality")
+	}
+	return nil
+}
+
+func closeSMTPSecurity(security SecurityContext, o options, log io.Writer, accepted bool, err error) error {
+	done := o.report.Measure("GSSAPI cleanup")
+	defer done()
+	closeErr := security.Close()
+	if closeErr == nil {
+		o.report.Step("GSSAPI cleanup", nil, "security context closed")
+		return err
+	}
+	o.report.Step("GSSAPI cleanup", closeErr, "")
+	if !accepted {
+		return errors.Join(err, closeErr)
+	}
+	warn(o, log, fmt.Errorf("message accepted, but security context cleanup failed: %w", closeErr))
+	if CheckOutput(log, o.report, true) != nil {
+		return errors.Join(err, closeErr)
+	}
+	return err
+}
+
+func authenticateSMTPGSSAPI(
+	ctx context.Context,
+	c *smtp.Client,
+	o options,
+	security SecurityContext,
+	log io.Writer,
+) error {
+	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
+		return outputErr
+	}
+	auth := &gssAuth{security: security, stage: 0, confirmed: false, report: o.report, localFailure: false}
+	authDone := o.report.Measure("SMTP GSSAPI authentication")
+	err := c.Auth(auth)
+	// Token providers can return EOF or timeout errors unrelated to SMTP I/O.
+	if !auth.localFailure {
+		err = smtpIOCause(ctx, err)
+	}
+	authDone()
+	if provider, ok := security.(kerberos.TicketMetadataProvider); ok {
+		o.report.KerberosTicket(provider.TicketMetadata())
+	} else {
+		var ticket kerberos.Ticket
+		o.report.KerberosTicket(ticket.Metadata())
+	}
+	if err == nil && !auth.confirmed {
+		err = errors.New("relay did not confirm SMTP authentication")
+	}
+	o.report.Step("SMTP AUTH GSSAPI", err, "relay accepted authentication")
+	if err != nil {
+		return fmt.Errorf("SMTP AUTH GSSAPI: %w", err)
+	}
+	return nil
+}
+
+func authenticateSMTPCertificate(
+	ctx context.Context,
+	c *smtp.Client,
+	o options,
+	evidence *AuthenticationResult,
+	log io.Writer,
+) error {
+	if !evidence.TLSEstablished || !evidence.ClientCertificateRequested || !evidence.ClientCertificatePresented {
+		return errors.New("mTLS requires a completed TLS handshake and a requested/presented client certificate")
+	}
+	o.report.Step("TLS client certificate presentation", nil,
+		"requested client certificate presented; relay policy is not independently observable")
+	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
+		return outputErr
+	}
+	if evidence.Method == AuthMTLSExternal {
+		done := o.report.Measure("SMTP EXTERNAL authentication")
+		err := smtpIOCause(ctx, externalAuthentication(c))
+		done()
+		o.report.Step("SMTP AUTH EXTERNAL", err, "relay confirmed certificate-backed SMTP authentication")
+		if err != nil {
+			return fmt.Errorf("SMTP AUTH EXTERNAL: %w", err)
+		}
+		evidence.SMTPAuthConfirmed = true
+	} else {
+		authenticationWarning(o, log, "Certificate-only TLS authentication",
+			"client certificate presented; relay authorization not independently confirmed")
+	}
+	return nil
+}
+
+func sendSMTPData(ctx context.Context, c *smtp.Client, from string, recipients []string, message []byte) error {
+	if err := c.Mail(from); err != nil {
+		return fmt.Errorf("SMTP MAIL FROM: %w", smtpIOCause(ctx, err))
+	}
+	for _, recipient := range recipients {
+		if err := c.Rcpt(recipient); err != nil {
+			return fmt.Errorf("SMTP RCPT TO %s (message not sent to any recipient): %w", recipient, smtpIOCause(ctx, err))
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return fmt.Errorf("SMTP DATA: %w", smtpIOCause(ctx, err))
+	}
+	if _, err := w.Write(message); err != nil {
+		return fmt.Errorf("write message: %w: %w", ErrDeliveryUncertain, smtpIOCause(ctx, err))
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("relay did not confirm message acceptance: %w: %w", ErrDeliveryUncertain, smtpIOCause(ctx, err))
 	}
 	return nil
 }

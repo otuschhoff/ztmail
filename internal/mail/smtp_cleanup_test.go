@@ -225,3 +225,27 @@ func TestSMTPConnectionCleanupPreservesUnconfirmedDATA(t *testing.T) {
 		t.Fatalf("unconfirmed DATA became accepted or closed repeatedly: %v; closes=%d", err, conn.calls.Load())
 	}
 }
+
+func TestSMTPSecurityCleanupAfterAcceptanceDoesNotChangeOutcome(t *testing.T) {
+	client, server := net.Pipe()
+	var conn smtpCloseCounter
+	conn.Conn = client
+	backend := cleanupSMTPBackend()
+	cause := errors.New("accepted security context cleanup")
+	backend.security.closeErr = cause
+	peer := make(chan smtpResult, 1)
+	go func() { peer <- serveSMTP(server, false, false) }()
+	var output bytes.Buffer
+	err := deliver(t.Context(), cleanupSMTPOptions(&conn), []string{"security-cleanup@example.test"},
+		[]byte("Subject: security-cleanup\r\n\r\nbody\r\n"), backend, &output)
+	result := <-peer
+	if result.err != nil || result.message == "" {
+		t.Fatalf("fixture failed before acceptance: %v; message=%q", result.err, result.message)
+	}
+	if err != nil || strings.Count(output.String(), cause.Error()) != 1 {
+		t.Fatalf("security cleanup changed known acceptance: %v; output=%q", err, output.String())
+	}
+	if backend.security.closed != 1 || conn.calls.Load() != 1 {
+		t.Fatalf("repeated cleanup: security=%d transport=%d", backend.security.closed, conn.calls.Load())
+	}
+}

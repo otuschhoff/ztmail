@@ -42,91 +42,128 @@ const (
 )
 
 func (t reportTable) render(format reportFormat, color bool, domain string) string {
-	formatter := reportFormatter{format: format, color: color, domain: domain}
+	formatter := reportFormatter{format: format, color: color, domain: domain, domainPattern: nil}
+	numeric := t.alignedNumericColumns()
+	if format == reportTerminal {
+		return t.renderTerminal(&formatter, numeric)
+	}
+	if format == reportPlain {
+		return t.renderPlain()
+	}
+	return t.renderMarkup(&formatter, numeric)
+}
+
+func (t reportTable) columnIndex(config table.ColumnConfig) int {
+	if config.Number != 0 {
+		return config.Number - 1
+	}
+	for i, name := range t.header {
+		if config.Name == fmt.Sprint(name) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (t reportTable) alignedNumericColumns() []bool {
 	numeric := t.numericColumns()
 	for _, config := range t.configs {
 		if config.Align != text.AlignRight {
 			continue
 		}
-		column := config.Number - 1
-		if config.Number == 0 {
-			for i, name := range t.header {
-				if config.Name == fmt.Sprint(name) {
-					column = i
-					break
-				}
-			}
-		}
+		column := t.columnIndex(config)
 		if column >= 0 && column < len(numeric) {
 			numeric[column] = true
 		}
 	}
-	if format == reportTerminal {
-		writer := table.NewWriter()
-		style := table.StyleRounded
-		if color {
-			style.Color.Border = text.Colors{text.FgHiBlack}
-			style.Color.Separator = text.Colors{text.FgHiBlack}
-		}
-		writer.SetStyle(style)
-		configs := append([]table.ColumnConfig(nil), t.configs...)
-		for column, right := range numeric {
-			if !right {
-				continue
-			}
-			index := -1
-			for i, config := range configs {
-				if config.Number == column+1 || (config.Number == 0 && column < len(t.header) && config.Name == fmt.Sprint(t.header[column])) {
-					index = i
-					break
-				}
-			}
-			if index < 0 {
-				configs = append(configs, table.ColumnConfig{Number: column + 1})
-				index = len(configs) - 1
-			}
-			configs[index].Align, configs[index].AlignHeader = text.AlignRight, text.AlignRight
-		}
-		writer.SetColumnConfigs(configs)
-		if t.header != nil {
-			writer.AppendHeader(t.header)
-		}
-		for _, row := range t.rows {
-			cells := make(table.Row, len(row))
-			for j, cell := range row {
-				cells[j] = formatter.formatReportCell(fmt.Sprint(cell), t.cellKey(row, j))
-			}
-			writer.AppendRow(cells)
-		}
-		return writer.Render()
-	}
-	var result strings.Builder
-	if format == reportHTML {
-		result.WriteString(`<div style="border:1px solid #d1d5db;border-radius:10px;overflow:hidden;margin:12px 0">` +
-			`<table style="border-collapse:separate;border-spacing:0;border-radius:10px;width:100%">`)
-		if t.header != nil {
-			result.WriteString("<tr>")
-			for column, label := range t.header {
-				result.WriteString(`<th scope="col" style="text-align:` + columnAlignment(numeric, column) + `;padding:8px;border:1px solid #d1d5db;background:#f3f4f6">` +
-					html.EscapeString(fmt.Sprint(label)) + "</th>")
-			}
-			result.WriteString("</tr>")
-		}
-	}
-	for i, row := range t.rows {
-		if format == reportPlain {
-			if i > 0 && len(row) > 2 {
-				result.WriteByte('\n')
-			}
-			if t.header == nil {
-				fmt.Fprintf(&result, "%v: %v\n", row[0], row[1])
-			} else {
-				for j, cell := range row {
-					fmt.Fprintf(&result, "%v: %v\n", t.header[j], cell)
-				}
-			}
+	return numeric
+}
+
+func (t reportTable) terminalColumnConfigs(numeric []bool) []table.ColumnConfig {
+	configs := append([]table.ColumnConfig(nil), t.configs...)
+	for column, right := range numeric {
+		if !right {
 			continue
 		}
+		index := -1
+		for i, config := range configs {
+			matchesNumber := config.Number == column+1
+			matchesName := config.Number == 0 && column < len(t.header) && config.Name == fmt.Sprint(t.header[column])
+			if matchesNumber || matchesName {
+				index = i
+				break
+			}
+		}
+		if index < 0 {
+			var config table.ColumnConfig
+			config.Number = column + 1
+			configs = append(configs, config)
+			index = len(configs) - 1
+		}
+		configs[index].Align, configs[index].AlignHeader = text.AlignRight, text.AlignRight
+	}
+	return configs
+}
+
+func (t reportTable) renderTerminal(formatter *reportFormatter, numeric []bool) string {
+	writer := table.NewWriter()
+	style := table.StyleRounded
+	if formatter.color {
+		style.Color.Border = text.Colors{text.FgHiBlack}
+		style.Color.Separator = text.Colors{text.FgHiBlack}
+	}
+	writer.SetStyle(style)
+	writer.SetColumnConfigs(t.terminalColumnConfigs(numeric))
+	if t.header != nil {
+		writer.AppendHeader(t.header)
+	}
+	for _, row := range t.rows {
+		cells := make(table.Row, len(row))
+		for j, cell := range row {
+			cells[j] = formatter.formatReportCell(fmt.Sprint(cell), t.cellKey(row, j))
+		}
+		writer.AppendRow(cells)
+	}
+	return writer.Render()
+}
+
+func (t reportTable) renderPlain() string {
+	var result strings.Builder
+	for i, row := range t.rows {
+		if i > 0 && len(row) > 2 {
+			result.WriteByte('\n')
+		}
+		if t.header == nil {
+			fmt.Fprintf(&result, "%v: %v\n", row[0], row[1])
+		} else {
+			for j, cell := range row {
+				fmt.Fprintf(&result, "%v: %v\n", t.header[j], cell)
+			}
+		}
+	}
+	return strings.TrimSuffix(result.String(), "\n")
+}
+
+func (t reportTable) writeHTMLHeader(result *strings.Builder, numeric []bool) {
+	result.WriteString(`<div style="border:1px solid #d1d5db;border-radius:10px;overflow:hidden;margin:12px 0">` +
+		`<table style="border-collapse:separate;border-spacing:0;border-radius:10px;width:100%">`)
+	if t.header != nil {
+		result.WriteString("<tr>")
+		for column, label := range t.header {
+			result.WriteString(`<th scope="col" style="text-align:` + columnAlignment(numeric, column) +
+				`;padding:8px;border:1px solid #d1d5db;background:#f3f4f6">` +
+				html.EscapeString(fmt.Sprint(label)) + "</th>")
+		}
+		result.WriteString("</tr>")
+	}
+}
+
+func (t reportTable) renderMarkup(formatter *reportFormatter, numeric []bool) string {
+	var result strings.Builder
+	if formatter.format == reportHTML {
+		t.writeHTMLHeader(&result, numeric)
+	}
+	for _, row := range t.rows {
 		result.WriteString("<tr>")
 		for j, cell := range row {
 			tag, scope := "td", ""
@@ -138,7 +175,7 @@ func (t reportTable) render(format reportFormat, color bool, domain string) stri
 		}
 		result.WriteString("</tr>")
 	}
-	if format == reportHTML {
+	if formatter.format == reportHTML {
 		result.WriteString("</table></div>")
 	}
 	return strings.TrimSuffix(result.String(), "\n")

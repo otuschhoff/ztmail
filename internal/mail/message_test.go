@@ -60,6 +60,7 @@ func TestPrepareMessageResent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if !reflect.DeepEqual(recipients, []string{"new@example.com", "secret@example.com"}) {
 		t.Fatalf("unexpected resent recipients: %v", recipients)
 	}
@@ -68,6 +69,33 @@ func TestPrepareMessageResent(t *testing.T) {
 	}
 }
 
+func TestPrepareMessageHeaderSelectionBoundaries(t *testing.T) {
+	const selected = "fresh@edge.test"
+	for _, tc := range []struct {
+		name, headers, wantErr string
+	}{
+		{name: "resent-only", headers: "Resent-To: " + selected + "\nResent-Cc: \n", wantErr: ""},
+		{name: "repeated-resent", headers: "Resent-To: " + selected + "\nResent-To: old@edge.test\n", wantErr: ""},
+		{name: "interrupted-resent",
+			headers: "Resent-To: " + selected + "\nX-Trace: stop\nResent-Cc: ignored@edge.test\n", wantErr: ""},
+		{name: "empty-to", headers: "To: \nCc: " + selected + "\n", wantErr: ""},
+		{name: "unsupported-quoted-local", headers: "To: \"a<b\"@edge.test\n",
+			wantErr: "invalid to header: unsupported envelope address"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, recipients, err := PrepareMessageBytes([]byte(tc.headers+"\nbody\n"), nil, "edge.test", true)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error=%v; want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(recipients, []string{selected}) {
+				t.Fatalf("recipients=%v err=%v", recipients, err)
+			}
+		})
+	}
+}
 func TestPrepareMessageNoHeaderRecipients(t *testing.T) {
 	input := "To: not-an-address\nBcc: secret@example.com\n\nbody\n"
 	data, recipients, err := PrepareMessage(strings.NewReader(input), []string{"recipient@example.com"}, "example.com", false, true)

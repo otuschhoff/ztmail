@@ -165,10 +165,6 @@ func manageDefaultSender(ctx context.Context, o operationOptions, out, log io.Wr
 	return err
 }
 
-func lookupDefaultSender(ctx context.Context, o operationOptions, log io.Writer) (string, error) {
-	return systemDependencies().lookupDefaultSender(ctx, o, log)
-}
-
 func (deps commandDependencies) lookupDefaultSender(ctx context.Context, o operationOptions, log io.Writer) (string, error) {
 	if _, err := parseDNSServers(o.dnsServers); err != nil {
 		return "", err

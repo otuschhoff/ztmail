@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -111,6 +112,50 @@ func TestADAttemptOutputFailureBeforeCredentialAcquisition(t *testing.T) {
 type shortPasswordTerminal struct {
 	*fakePasswordTerminal
 	writes, failAt int
+}
+
+func TestFailedADAttemptPreservesCleanupAndOutputCauses(t *testing.T) {
+	for _, owned := range []bool{false, true} {
+		t.Run(map[bool]string{false: "no-client", true: "owned-client"}[owned], func(t *testing.T) {
+			primary := errors.New("attempt failure")
+			closeErr := errors.New("attempt owner close failure")
+			writeErr := errors.New("attempt cleanup report failure")
+			var session adSession
+			session.report = newTestReport(credentialStageWriter{
+				failAt: "Failed AD attempt cleanup", err: writeErr,
+			}, true)
+			if owned {
+				// Only ownership presence is inspected for this non-DNS failure.
+				session.client = new(adclient.Client)
+			}
+			releases, closes := 0, 0
+			session.releaseLease = func() { releases++ }
+			session.closeOwner = func(ctx context.Context) error {
+				if ctx.Err() != nil {
+					t.Error("attempt cleanup inherited cancellation")
+				}
+				closes++
+				return closeErr
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			err := session.closeFailedAttempt(ctx, primary)
+			causes := []error{primary}
+			wantCloses := 0
+			if owned {
+				causes = append(causes, closeErr, errADCleanup, writeErr, mail.ErrOutputFailed)
+				wantCloses = 1
+			}
+			for _, cause := range causes {
+				if !errors.Is(err, cause) {
+					t.Errorf("lost %v in %v", cause, err)
+				}
+			}
+			if releases != wantCloses || closes != wantCloses {
+				t.Fatalf("release=%d close=%d, want %d", releases, closes, wantCloses)
+			}
+		})
+	}
 }
 
 func (f *shortPasswordTerminal) Write(p []byte) (int, error) {

@@ -9,6 +9,11 @@ import (
 	"github.com/jedib0t/go-pretty/v6/text"
 )
 
+const (
+	tableFixtureLabel = "label"
+	tableFixtureValue = "value"
+)
+
 func TestReportFormatterDomainReuse(t *testing.T) {
 	for _, domain := range []string{"", "corp.example", "corp[1].example"} {
 		for _, mode := range domainBenchmarkFormats {
@@ -43,6 +48,45 @@ func TestReportFormatterDomainReuse(t *testing.T) {
 func TestEmptyReportTableDoesNotCompileDomain(t *testing.T) {
 	for _, format := range []reportFormat{reportPlain, reportTerminal, reportHTML} {
 		reportTable{}.render(format, true, string([]byte{0xff}))
+	}
+
+}
+
+func TestReportTableIgnoresMissingNamedColumn(t *testing.T) {
+	var report reportTable
+	report.header = table.Row{"Label", "Content"}
+	report.rows = []table.Row{{"ordinary", tableFixtureValue}}
+	var missing table.ColumnConfig
+	missing.Name, missing.Align = "not a column", text.AlignRight
+	for _, mode := range []struct {
+		name   string
+		format reportFormat
+	}{
+		{name: "terminal", format: reportTerminal},
+		{name: "plain", format: reportPlain},
+		{name: "html", format: reportHTML},
+		{name: "unknown", format: reportFormat(99)},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			report.configs = nil
+			want := report.render(mode.format, false, "")
+			report.configs = []table.ColumnConfig{missing}
+			if got := report.render(mode.format, false, ""); got != want {
+				t.Fatalf("missing column changed rendering: %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestReportTableUnknownFormatRetainsUnwrappedRows(t *testing.T) {
+	var report reportTable
+	report.rows = []table.Row{{tableFixtureLabel, tableFixtureValue}}
+	want := `<tr><th scope="row" style="text-align:left;vertical-align:top;padding:8px;` +
+		`border:1px solid #d1d5db;white-space:pre-wrap">label</th>` +
+		`<td style="text-align:left;vertical-align:top;padding:8px;` +
+		`border:1px solid #d1d5db;white-space:pre-wrap">value</td></tr>`
+	if got := report.render(reportFormat(99), false, ""); got != want {
+		t.Fatalf("unknown format changed: %q, want %q", got, want)
 	}
 }
 

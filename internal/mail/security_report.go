@@ -151,10 +151,6 @@ func (r *TestReport) cryptoTable() reportTable {
 			{Number: 3, Align: text.AlignRight, AlignHeader: text.AlignRight}}}
 }
 
-func (r *TestReport) renderCrypto(format reportFormat) string {
-	return r.renderCryptoTable(format, r.cryptoTable())
-}
-
 func (r *TestReport) renderCryptoTable(format reportFormat, t reportTable) string {
 	if format == reportPlain {
 		t.header = nil

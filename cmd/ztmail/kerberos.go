@@ -254,10 +254,6 @@ func stopCredentialFallback(ctx context.Context, err error) bool {
 		errors.Is(err, mail.ErrOutputFailed) || errors.Is(err, mail.ErrAcceptedOutput)
 }
 
-func openADSource(ctx context.Context, o operationOptions) (*adSession, error) {
-	return systemDependencies().openADSource(ctx, o)
-}
-
 func (deps commandDependencies) openADSource(ctx context.Context, o operationOptions) (*adSession, error) {
 	configDone := o.report.Measure("AD source configuration")
 	settings, err := adOptions(o)
@@ -349,18 +345,7 @@ func openADAttempt(ctx context.Context, o operationOptions, settings adclient.AD
 	}
 	defer func() {
 		if err != nil {
-			err = mail.JoinOutput(err, nil, o.report, false)
-			if client != nil {
-				if !errors.Is(err, mail.ErrOutputFailed) {
-					session.diagnoseDNS(ctx, err)
-				}
-				closeErr := session.Close()
-				o.report.Step("Failed AD attempt cleanup", closeErr, "credential owner closed")
-				if closeErr != nil {
-					err = errors.Join(err, fmt.Errorf("%w: %w", errADCleanup, closeErr))
-				}
-			}
-			err = mail.JoinOutput(err, nil, o.report, false)
+			err = session.closeFailedAttempt(ctx, err)
 		}
 	}()
 	o.report.Step("AD client configuration", err, "SDK DNS, KDC discovery and verified LDAP TLS configured")
@@ -456,4 +441,19 @@ func (s *adSession) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return s.closeOwner(ctx)
+}
+
+func (s *adSession) closeFailedAttempt(ctx context.Context, err error) error {
+	err = mail.JoinOutput(err, nil, s.report, false)
+	if s.client != nil {
+		if !errors.Is(err, mail.ErrOutputFailed) {
+			s.diagnoseDNS(ctx, err)
+		}
+		closeErr := s.Close()
+		s.report.Step("Failed AD attempt cleanup", closeErr, "credential owner closed")
+		if closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("%w: %w", errADCleanup, closeErr))
+		}
+	}
+	return mail.JoinOutput(err, nil, s.report, false)
 }

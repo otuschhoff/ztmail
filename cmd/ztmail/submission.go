@@ -84,18 +84,8 @@ func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Conte
 	}
 	sessionClosed := false
 	defer func() {
-		if sessionClosed {
-			return
-		}
-		if closeErr := session.Close(); closeErr != nil {
-			o.report.Step("AD credential cleanup", closeErr, "")
-			if err != nil || o.testMode {
-				err = errors.Join(err, closeErr)
-			} else {
-				err = reportAcceptedCleanup(log, o.report, "credential", closeErr)
-			}
-		} else {
-			o.report.Step("AD credential cleanup", nil, "credential owner closed")
+		if !sessionClosed {
+			err = closeADSubmission(session, o, log, err)
 		}
 	}()
 	if err := reportCredentialFailures(o, session, log); err != nil {
@@ -110,35 +100,11 @@ func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Conte
 		from = o.from
 	}
 	o.report.Value("Mail (from)", from)
-	if o.testMail {
-		hostRecipientFallback := session.hostWithoutMail && len(recipients) == 0
-		recipients, err = testmailRecipients(recipients, session.mail, o.from, o.domain, session.hostWithoutMail)
-		if err != nil {
-			return err
-		}
-		if hostRecipientFallback {
-			o.report.Line("WARN", "Testmail recipient fallback", "host account has no canonical mailbox; using configured sender as testmail recipient")
-		}
-		o.report.Value("Canonical mail", session.mail)
-		if o.from == "" {
-			o.from = session.mail
-		} else if o.from == "<>" {
-			o.from = ""
-		}
-	} else if !o.testMode {
-		if session.hostWithoutMail && o.from == "" {
-			return errors.New("host account has no canonical AD mailbox; specify a sender with -f or save a default sender")
-		}
-		recipients, err = mail.RecipientFallback(recipients, session.mail, o.domain)
-		if err != nil {
-			return err
-		}
-
-		message, o.from, err = applySender(message, o.from, session.mail, o.domain)
-		if err != nil {
-			return err
-		}
+	submission, err = prepareADSubmission(submission, session)
+	if err != nil {
+		return err
 	}
+	o, recipients, message = submission.options, submission.recipients, submission.message
 	if o.verbose && !o.testMode {
 		fmt.Fprintf(log, "Submitting to %s:%d; principal=%s; source=%s; SPN=%s; TLS=%s\n",
 			o.relay, o.port, session.identity.Principal, session.identity.Source, o.spn, o.tlsMode)
@@ -164,4 +130,64 @@ func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Conte
 		fmt.Fprintln(log, "Message accepted by relay")
 	}
 	return nil
+}
+
+func closeADSubmission(session *adSession, o operationOptions, log io.Writer, err error) error {
+	closeErr := session.Close()
+	if closeErr == nil {
+		o.report.Step("AD credential cleanup", nil, "credential owner closed")
+		return err
+	}
+	o.report.Step("AD credential cleanup", closeErr, "")
+	if err != nil || o.testMode {
+		return errors.Join(err, closeErr)
+	}
+	return reportAcceptedCleanup(log, o.report, "credential", closeErr)
+}
+
+func prepareADSubmission(submission preparedSubmission, session *adSession) (preparedSubmission, error) {
+	o := submission.options
+	if o.testMail {
+		return prepareADTestmail(submission, session)
+	}
+	if o.testMode {
+		return submission, nil
+	}
+	if session.hostWithoutMail && o.from == "" {
+		return preparedSubmission{}, errors.New(
+			"host account has no canonical AD mailbox; specify a sender with -f or save a default sender")
+	}
+	var err error
+	submission.recipients, err = mail.RecipientFallback(submission.recipients, session.mail, o.domain)
+	if err != nil {
+		return preparedSubmission{}, err
+	}
+	submission.message, submission.options.from, err = applySender(submission.message, o.from, session.mail, o.domain)
+	if err != nil {
+		return preparedSubmission{}, err
+	}
+	return submission, nil
+}
+
+func prepareADTestmail(submission preparedSubmission, session *adSession) (preparedSubmission, error) {
+	o := &submission.options
+	hostRecipientFallback := session.hostWithoutMail && len(submission.recipients) == 0
+	var err error
+	submission.recipients, err = testmailRecipients(
+		submission.recipients, session.mail, o.from, o.domain, session.hostWithoutMail,
+	)
+	if err != nil {
+		return preparedSubmission{}, err
+	}
+	if hostRecipientFallback {
+		o.report.Line("WARN", "Testmail recipient fallback",
+			"host account has no canonical mailbox; using configured sender as testmail recipient")
+	}
+	o.report.Value("Canonical mail", session.mail)
+	if o.from == "" {
+		o.from = session.mail
+	} else if o.from == "<>" {
+		o.from = ""
+	}
+	return submission, nil
 }

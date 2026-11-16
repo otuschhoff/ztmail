@@ -146,7 +146,7 @@ func prepareMessageBytes(data []byte, args []string, domain string, fromHeaders,
 	// Preserve header bytes and MIME body exactly, removing blind-recipient fields and their folds.
 	var clean bytes.Buffer
 	var fields []headerField
-	var foldedValue strings.Builder
+	var folded strings.Builder
 	offset, skip, bodyFound := 0, false, false
 	lineNumber := 0
 	for offset < len(data) {
@@ -166,28 +166,17 @@ func prepareMessageBytes(data []byte, args []string, domain string, fromHeaders,
 			break
 		}
 		if text[0] == ' ' || text[0] == '\t' {
-			if len(fields) == 0 {
-				return nil, nil, invalidMessage(fmt.Errorf("line %d: header continuation has no preceding field", lineNumber))
+			if err := foldMessageHeader(fields, &folded, text, lineNumber); err != nil {
+				return nil, nil, err
 			}
-			field := &fields[len(fields)-1]
-			if foldedValue.Len() == 0 {
-				foldedValue.WriteString(field.value)
-			}
-			foldedValue.WriteByte(' ')
-			foldedValue.WriteString(strings.TrimSpace(text))
-			field.value = foldedValue.String()
 		} else {
-			foldedValue.Reset()
-			name, value, ok := strings.Cut(text, ":")
-			if !ok || name == "" {
-				return nil, nil, invalidMessage(fmt.Errorf("line %d: expected a header before the blank line, but this line is not \"Name: value\"", lineNumber))
+			folded.Reset()
+			field, err := parseMessageHeader(text, lineNumber)
+			if err != nil {
+				return nil, nil, err
 			}
-			if !validHeaderName(name) {
-				return nil, nil, invalidMessage(fmt.Errorf("line %d: invalid header field name %q", lineNumber, name))
-			}
-			name = strings.ToLower(name)
-			fields = append(fields, headerField{name, strings.TrimSpace(value)})
-			skip = name == "bcc" || name == "resent-bcc"
+			fields = append(fields, field)
+			skip = field.name == "bcc" || field.name == "resent-bcc"
 		}
 		if !skip {
 			clean.Write(line)
@@ -200,50 +189,91 @@ func prepareMessageBytes(data []byte, args []string, domain string, fromHeaders,
 		return nil, nil, invalidMessage(err)
 	}
 	recipients := append([]string(nil), args...)
+	var err error
 	if fromHeaders || len(args) == 0 {
-		selected := fields
-		resent := false
-		for i, f := range fields {
-			if strings.HasPrefix(f.name, "resent-") {
-				selected = fields[i:]
-				resent = true
-				break
-			}
-		}
-		seenResent := make(map[string]bool)
-		for _, f := range selected {
-			if resent {
-				if !strings.HasPrefix(f.name, "resent-") {
-					break
-				}
-				if seenResent[f.name] {
-					break
-				}
-				seenResent[f.name] = true
-			}
-			prefix := ""
-			if resent {
-				prefix = "resent-"
-			}
-			if f.name != prefix+"to" && f.name != prefix+"cc" && f.name != prefix+"bcc" {
-				continue
-			}
-			if strings.TrimSpace(f.value) == "" {
-				continue
-			}
-			list, err := mail.ParseAddressList(f.value)
-			if err != nil {
-				return nil, nil, fmt.Errorf("invalid %s header: %w", f.name, err)
-			}
-			for _, a := range list {
-				spec, err := mailboxSpec(a.Address)
-				if err != nil {
-					return nil, nil, fmt.Errorf("invalid %s header: %w", f.name, err)
-				}
-				recipients = append(recipients, spec)
-			}
+		selected, prefix := recipientHeaderFields(fields)
+		recipients, err = appendHeaderRecipients(recipients, selected, prefix)
+		if err != nil {
+			return nil, nil, err
 		}
 	}
+	envelope, err := normalizeRecipients(recipients, domain, local)
+	if err != nil {
+		return nil, nil, err
+	}
+	return clean.Bytes(), envelope, nil
+}
+
+func foldMessageHeader(fields []headerField, folded *strings.Builder, text string, lineNumber int) error {
+	if len(fields) == 0 {
+		return invalidMessage(fmt.Errorf("line %d: header continuation has no preceding field", lineNumber))
+	}
+	field := &fields[len(fields)-1]
+	if folded.Len() == 0 {
+		folded.WriteString(field.value)
+	}
+	folded.WriteByte(' ')
+	folded.WriteString(strings.TrimSpace(text))
+	field.value = folded.String()
+	return nil
+}
+
+func parseMessageHeader(text string, lineNumber int) (headerField, error) {
+	name, value, ok := strings.Cut(text, ":")
+	if !ok || name == "" {
+		return headerField{}, invalidMessage(fmt.Errorf(
+			"line %d: expected a header before the blank line, but this line is not \"Name: value\"", lineNumber))
+	}
+	if !validHeaderName(name) {
+		return headerField{}, invalidMessage(fmt.Errorf("line %d: invalid header field name %q", lineNumber, name))
+	}
+	return headerField{name: strings.ToLower(name), value: strings.TrimSpace(value)}, nil
+}
+
+func recipientHeaderFields(fields []headerField) ([]headerField, string) {
+	for i, field := range fields {
+		if strings.HasPrefix(field.name, "resent-") {
+			return resentHeaderBlock(fields[i:]), "resent-"
+		}
+	}
+	return fields, ""
+}
+
+func resentHeaderBlock(fields []headerField) []headerField {
+	seen := make(map[string]bool)
+	for i, field := range fields {
+		if !strings.HasPrefix(field.name, "resent-") || seen[field.name] {
+			return fields[:i]
+		}
+		seen[field.name] = true
+	}
+	return fields
+}
+
+func appendHeaderRecipients(recipients []string, fields []headerField, prefix string) ([]string, error) {
+	for _, field := range fields {
+		if field.name != prefix+"to" && field.name != prefix+"cc" && field.name != prefix+"bcc" {
+			continue
+		}
+		if strings.TrimSpace(field.value) == "" {
+			continue
+		}
+		list, err := mail.ParseAddressList(field.value)
+		if err != nil {
+			return nil, fmt.Errorf("invalid %s header: %w", field.name, err)
+		}
+		for _, address := range list {
+			spec, err := mailboxSpec(address.Address)
+			if err != nil {
+				return nil, fmt.Errorf("invalid %s header: %w", field.name, err)
+			}
+			recipients = append(recipients, spec)
+		}
+	}
+	return recipients, nil
+}
+
+func normalizeRecipients(recipients []string, domain string, local bool) ([]string, error) {
 	seen := make(map[string]bool)
 	var envelope []string
 	for _, s := range recipients {
@@ -255,14 +285,14 @@ func prepareMessageBytes(data []byte, args []string, domain string, fromHeaders,
 			a, err = EnvelopeAddress(s, domain, false)
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("recipient: %w", err)
+			return nil, fmt.Errorf("recipient: %w", err)
 		}
 		if !seen[a] {
 			envelope = append(envelope, a)
 			seen[a] = true
 		}
 	}
-	return clean.Bytes(), envelope, nil
+	return envelope, nil
 }
 
 func RecipientFallback(recipients []string, canonical, domain string) ([]string, error) {
