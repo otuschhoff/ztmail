@@ -31,21 +31,21 @@ Phase 10 is also complete under its approved measured-simplification scope;
 its [execution record](#phase-10-execution-record) accounts for all 37 diagnostic
 identities and the three approved fixture-only allocation dispositions.
 Phase 11 remains open. Its approved analysis-repair/formatting,
-fixed-baseline reconciliation, test-fixture assertion, API-documentation and
-naming-only slices are complete; the complete backlog is not yet a clean
-full-tree gate.
+fixed-baseline reconciliation, test-fixture assertion, API-documentation,
+naming-only and diagnostics-summary slices are complete; the complete backlog
+is not yet a clean full-tree gate.
 
 **Latest lint status (2026-11-17):** the
-[approved naming-only slice](#approved-naming-only-slice-2026-11-17)
-resolves the **five remaining revive findings and one duplicate staticcheck
-finding** across four existing Go files. Full reports now contain
-**446/442/441 findings**, with **0/0/0 fixed-baseline findings**, on
+[approved diagnostics-summary slice](#approved-diagnostics-summary-slice-2026-11-17)
+resolves **one cognitive-complexity finding** by separating row assembly from
+unchanged value-formatting rules. Full reports now contain
+**445/441/440 findings**, with **0/0/0 fixed-baseline findings**, on
 Linux/Windows/Darwin. All three incremental gates pass.
 `make test` was last executed successfully for the preceding assertion slice;
-the documentation slice has matching comment-independent ASTs/directives, and
-the naming-only follow-on passes focused race tests, offline benchmark smoke,
-affected-package build/vet and exact source-substitution checks. The preceding
-accepted contracts, zero forcetypeassert findings and eight visible NilAway
+the latest extraction passes the same 39 focused race-test/subtest events before
+and after, with 100% statement coverage of both resulting summary functions,
+affected-package build/vet and exact extraction checks. The preceding accepted
+contracts, zero revive/forcetypeassert findings and eight visible NilAway
 diagnostics remain unchanged. The analyzer selection, opt-in struct enforcement,
 exclusions and fixed adoption baseline are unchanged.
 The [initial updated-policy reassessment](#updated-lint-policy-reassessment-2026-11-17)
@@ -3440,6 +3440,107 @@ of the **446/442/441 full-tree findings**. Error/cleanup ownership, shadowing,
 complexity, intentional partial-domain switches and visible nil-flow debt still
 need per-occurrence reconciliation before retiring the fixed adoption baseline
 `10f974b02c984122789c558e1ee594b49d1297cd`.
+
+## Approved diagnostics-summary slice (2026-11-17)
+
+**Baseline and authorization:** the user authorized committing the completed
+naming slice, committed as `51fe354`, and explicitly approved summary-value
+extraction plus green characterization tests. Classification:
+**S: private helper extraction and characterization; B: none; M: none**.
+The user subsequently authorized committing this completed slice.
+Phase 11 remains open.
+
+### Inventory and preservation boundary
+
+The sole remaining finding in [diagnostics.go](../internal/mail/diagnostics.go)
+was `summaryTable` cognitive complexity **17**, above the configured limit
+**15**, on all three platforms. Semantic references identify its production
+caller in report-table assembly and its direct execution-runtime test; the
+downstream terminal/plain/HTML, JSON and snapshot tests were inspected.
+
+The row-value statements move unchanged and in their original order into
+one private `summaryValue` method. `summaryTable` retains row selection/order,
+table configuration, one case-insensitive GSSAPI decision and one captured
+snapshot-relative elapsed duration. The helper receives those captured values;
+it does not re-read the clock or change locking.
+
+Preserved rules include certificate-authentication applicability, credential
+path suffixes only for cache/keytab sources, missing-value placeholders,
+runtime overrides, prompt-dependent execution-row visibility and zero-clamped
+prompt subtraction. Raw stored values are not rewritten. Public APIs, report
+schema, output formats, error/cleanup ownership and delivery/retry semantics
+are unchanged. There are no new project files, dependencies or suppressions.
+
+### Characterization and exact results
+
+Before changing production code, two tests were appended to the existing
+[diagnostics tests](../internal/mail/diagnostics_test.go):
+
+- **11 authentication/credential cases** assert every row's key, value and
+  order, including mixed-case GSSAPI/cache/keytab values, absent paths, unrelated
+  sources with paths, missing sources, stale Kerberos data under certificate
+  authentication, empty/unknown raw method values and raw-map immutability.
+- **Six runtime cases** assert execution-row visibility/order, snapshot-derived
+  values overriding stored strings, normal prompt subtraction, equal/excessive
+  prompt intervals, zero elapsed time and a snapshot preceding the start.
+
+All **39 focused test/subtest events** passed with race detection before the
+extraction, and `summaryTable` had **100% statement coverage**. The identical
+39 events pass afterward with the same fixed shuffle seed and `count=1`;
+both `summaryTable` and `summaryValue` now have **100% statement coverage**.
+Existing selected tests also cover the three text render formats, JSON/plain
+consistency, snapshot ownership, observer progress during both rendering paths
+and retained rendering failures.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 446 | 442 | 441 |
+| Approved complexity findings resolved | 1 | 1 | 1 |
+| **Final full findings** | **445** | **441** | **440** |
+| Remaining gocognit findings | 39 | 39 | 39 |
+| **Findings in diagnostics.go** | **0** | **0** | **0** |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Both resulting methods are within the unchanged cognitive-complexity limit.
+Full-report comparison resolves exactly the approved finding per platform.
+It normalizes the one-line shift caused by the new `maps` test import,
+including same-file line references in pre-existing shadow messages; the
+affected original test bodies are otherwise byte-identical.
+
+Additional validation:
+
+- `go build ./internal/mail` and `go vet ./internal/mail` pass; editor
+  diagnostics report no errors in either changed Go file.
+- Exact source reconstruction verifies that the helper contains the original
+  value statements verbatim except for one indentation level and an explicit
+  return, and the loop differs only by delegating that value computation.
+  The remaining **121 tracked Go files** are byte-identical to the checkpoint.
+- Existing test bodies are preserved byte-for-byte; their only import change
+  is `maps`, used to verify raw-value immutability. Exactly the two approved
+  characterization tests are appended.
+- All three full analyses/gates use the same **37 analyzers**. Both configured
+  formatters have an empty diff across tracked Go files; `git diff --check`
+  passes. Policy, exclusions, dependencies, directives, entrypoints and baseline
+  `10f974b02c984122789c558e1ee594b49d1297cd` remain unchanged.
+- Hash checks preserve unrelated tracked/user files apart from this intentional
+  review update. Source snapshots, per-occurrence dispositions, coverage,
+  focused test logs, exact-extraction proof and complete lint reports are
+  retained in the session.
+
+The full `make test` suite was not repeated for this bounded extraction.
+Statement coverage is not a claim of exhaustive branch coverage. No new
+performance measurement, native-platform execution, live AD/DNS, delivery or
+production-certification claim is made.
+
+**Re-evaluation:** the approved complexity finding is resolved without
+collateral diagnostic changes, policy changes or suppressions. The slice is
+complete; the user subsequently authorized committing it. No push, tag or release.
+
+**Next boundary:** reconcile the remaining **445/441/440 full-tree findings**
+through separately approved inventories. Passing incremental gates and a
+finding-free diagnostics source file do not authorize baseline retirement.
 
 ## Reusable task prompt
 

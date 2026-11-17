@@ -460,27 +460,31 @@ func (r *TestReport) summaryTable() reportTable {
 	}
 	elapsed := r.snapshotTime().Sub(r.started)
 	for _, key := range keys {
-		value := r.values[key]
-		if !gssapi && (key == reportUser || key == reportSPN || key == reportCredentialSource) {
-			value = "Not applicable (certificate authentication; no Kerberos)"
-		}
-		if key == reportCredentialSource &&
-			(strings.EqualFold(value, "ccache") || strings.EqualFold(value, "keytab")) &&
-			r.values["Cred source path"] != "" {
-			value += " (" + r.values["Cred source path"] + ")"
-		}
-		if value == "" {
-			value = "Not reached / unavailable"
-		}
-		if key == "Total runtime" {
-			value = formatDuration(elapsed)
-		}
-		if key == "Execution runtime" {
-			value = formatDuration(max(0, elapsed-r.promptDuration))
-		}
-		t.rows = append(t.rows, table.Row{key, value})
+		t.rows = append(t.rows, table.Row{key, r.summaryValue(key, gssapi, elapsed)})
 	}
 	return t
+}
+
+func (r *TestReport) summaryValue(key string, gssapi bool, elapsed time.Duration) string {
+	value := r.values[key]
+	if !gssapi && (key == reportUser || key == reportSPN || key == reportCredentialSource) {
+		value = "Not applicable (certificate authentication; no Kerberos)"
+	}
+	if key == reportCredentialSource &&
+		(strings.EqualFold(value, "ccache") || strings.EqualFold(value, "keytab")) &&
+		r.values["Cred source path"] != "" {
+		value += " (" + r.values["Cred source path"] + ")"
+	}
+	if value == "" {
+		value = "Not reached / unavailable"
+	}
+	if key == "Total runtime" {
+		value = formatDuration(elapsed)
+	}
+	if key == "Execution runtime" {
+		value = formatDuration(max(0, elapsed-r.promptDuration))
+	}
+	return value
 }
 
 func (r *TestReport) renderFormat(format reportFormat) string {

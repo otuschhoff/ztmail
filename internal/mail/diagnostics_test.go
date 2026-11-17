@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"strconv"
@@ -474,6 +475,146 @@ func TestDNSReportWithSDKQuery(t *testing.T) {
 			if strings.Count(text, "] DNS:") != 1 || strings.Contains(text, `protocol="dns"`) != verbose ||
 				strings.Contains(text, "attempts=1") != verbose {
 				t.Fatalf("incorrect SDK summary count/verbosity:\n%s", text)
+			}
+		})
+	}
+}
+
+func TestSummaryTableAuthenticationAndCredentials(t *testing.T) {
+	const missing = "Not reached / unavailable"
+	const inapplicable = "Not applicable (certificate authentication; no Kerberos)"
+	const user = "user@CORP.EXAMPLE"
+	const spn = "smtp/relay.corp.example"
+	for _, tt := range []struct {
+		name, method, source, path, wantSource string
+		kerberos                               bool
+	}{
+		{
+			name: "cache path", method: "GSSAPI", source: "ccache", path: "/tmp/cache",
+			wantSource: "ccache (/tmp/cache)", kerberos: true,
+		},
+		{
+			name: "uppercase cache", method: "GSSAPI", source: "CCACHE", path: "/tmp/cache",
+			wantSource: "CCACHE (/tmp/cache)", kerberos: true,
+		},
+		{
+			name: "mixed-case method and keytab", method: "gSsApI", source: "KeYtAb", path: "/tmp/key tab",
+			wantSource: "KeYtAb (/tmp/key tab)", kerberos: true,
+		},
+		{name: "cache without path", method: "GSSAPI", source: "ccache", wantSource: "ccache", kerberos: true},
+		{name: "keytab without path", method: "GSSAPI", source: "keytab", wantSource: "keytab", kerberos: true},
+		{
+			name: "password ignores path", method: "GSSAPI", source: "password", path: "/tmp/unused",
+			wantSource: "password", kerberos: true,
+		},
+		{
+			name: "sspi ignores path", method: "GSSAPI", source: "sspi", path: "/tmp/unused",
+			wantSource: "sspi", kerberos: true,
+		},
+		{name: "missing source", method: "GSSAPI", path: "/tmp/unused", wantSource: missing, kerberos: true},
+		{
+			name: "certificate hides stale credentials", method: "mTLS", source: "ccache", path: "/tmp/cache",
+			wantSource: inapplicable,
+		},
+		{name: "empty method", source: "keytab", path: "/tmp/keytab", wantSource: inapplicable},
+		{
+			name: "unknown method", method: "future-method", source: "keytab", path: "/tmp/keytab",
+			wantSource: inapplicable,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			report := NewTestReport(&bytes.Buffer{}, false)
+			report.started, report.snapshotAt = fixtureEpoch, fixtureEpoch.Add(20*time.Second)
+			report.Value("Hostname", "worker.corp.example")
+			report.Value(reportAuthMethod, tt.method)
+			report.Value(reportUser, user)
+			report.Value(reportSPN, spn)
+			report.Value(reportCredentialSource, tt.source)
+			report.Value("Cred source path", tt.path)
+			before := maps.Clone(report.values)
+			wantUser, wantSPN := inapplicable, inapplicable
+			if tt.kerberos {
+				wantUser, wantSPN = user, spn
+			}
+			wantMethod := tt.method
+			if wantMethod == "" {
+				wantMethod = missing
+			}
+			want := [][2]string{
+				{"Hostname", "worker.corp.example"},
+				{"Target relay", missing},
+				{"AD domain", missing},
+				{reportUser, wantUser},
+				{"Mail (from)", missing},
+				{reportCredentialSource, tt.wantSource},
+				{reportAuthMethod, wantMethod},
+				{reportSPN, wantSPN},
+				{"Transport security", missing},
+				{"Authentication", missing},
+				{"Total runtime", "20.0s"},
+			}
+			rows := report.summaryTable().rows
+			if len(rows) != len(want) {
+				t.Fatalf("summary has %d rows, want %d: %v", len(rows), len(want), rows)
+			}
+			for i, expected := range want {
+				if len(rows[i]) != 2 || rows[i][0] != expected[0] || rows[i][1] != expected[1] {
+					t.Errorf("summary row %d = %v, want %v", i, rows[i], expected)
+				}
+			}
+			if !maps.Equal(report.values, before) {
+				t.Fatal("summary formatting mutated raw report values")
+			}
+		})
+	}
+}
+
+func TestSummaryTableRuntimeBoundaries(t *testing.T) {
+	for _, tt := range []struct {
+		name, total, execution string
+		elapsed, prompt        time.Duration
+		prompted               bool
+	}{
+		{name: "unprompted ignores stored interval", elapsed: 20 * time.Second, prompt: 12 * time.Second, total: "20.0s"},
+		{
+			name: "prompt subtracted", elapsed: 20 * time.Second, prompt: 12 * time.Second,
+			prompted: true, total: "20.0s", execution: "8.0s",
+		},
+		{
+			name: "prompt equals elapsed", elapsed: time.Second, prompt: time.Second,
+			prompted: true, total: "1.0s", execution: "0.0ms",
+		},
+		{
+			name: "prompt exceeds elapsed", elapsed: time.Second, prompt: 2 * time.Second,
+			prompted: true, total: "1.0s", execution: "0.0ms",
+		},
+		{name: "zero elapsed", prompted: true, total: "0.0ms", execution: "0.0ms"},
+		{name: "snapshot before start", elapsed: -time.Second, prompted: true, total: "-1.0s", execution: "0.0ms"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			report := NewTestReport(&bytes.Buffer{}, false)
+			report.started, report.snapshotAt = fixtureEpoch, fixtureEpoch.Add(tt.elapsed)
+			report.passwordPrompted, report.promptDuration = tt.prompted, tt.prompt
+			report.Value("Total runtime", "stored total")
+			report.Value("Execution runtime", "stored execution")
+			before := maps.Clone(report.values)
+			want := [][2]string{{"Total runtime", tt.total}}
+			count := 11
+			if tt.prompted {
+				want = append(want, [2]string{"Execution runtime", tt.execution})
+				count++
+			}
+			rows := report.summaryTable().rows
+			if len(rows) != count {
+				t.Fatalf("summary has %d rows, want %d: %v", len(rows), count, rows)
+			}
+			for i, row := range rows[len(rows)-len(want):] {
+				if len(row) != 2 || row[0] != want[i][0] || row[1] != want[i][1] {
+					t.Errorf("runtime row %d = %v, want %v", i, row, want[i])
+				}
+			}
+			if !maps.Equal(report.values, before) {
+				t.Fatal("runtime formatting mutated raw report values")
 			}
 		})
 	}
