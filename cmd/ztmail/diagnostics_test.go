@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -106,15 +107,13 @@ func TestEndpointReportIsConcurrentAndServerAttributed(t *testing.T) {
 	report := newTestReport(&output, true)
 	var wg sync.WaitGroup
 	for _, protocol := range []string{"dns", "kerberos", "ldap"} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 10 {
 				report.Exchange(context.Background(), observe.ExchangeEvent{Protocol: protocol, Request: "synthetic-request",
 					Server: "dc.corp.example:88", Address: "192.0.2.10:88", Transport: "tcp",
 					Outcome: observe.Success, Duration: time.Millisecond})
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	var err error
@@ -213,7 +212,7 @@ func TestTestFlagWiresDNSVerbosity(t *testing.T) {
 	original := newTestReport
 	t.Cleanup(func() { newTestReport = original })
 	for _, verbose := range []bool{false, true} {
-		t.Run(fmt.Sprint(verbose), func(t *testing.T) {
+		t.Run(strconv.FormatBool(verbose), func(t *testing.T) {
 			newTestReport = func(output io.Writer, enabled bool) *testReport {
 				if enabled != verbose {
 					t.Errorf("report verbose=%v, want %v", enabled, verbose)

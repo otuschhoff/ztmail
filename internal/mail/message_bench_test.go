@@ -153,7 +153,7 @@ func TestBenchmarkMessageFixtures(t *testing.T) {
 			raw, clean, want := messageBenchFixture(t, c)
 			snapshot := bytes.Clone(raw)
 			args := []string{"local", "local"}
-			for _, line := range bytes.Split(raw, []byte("\r\n")) {
+			for line := range bytes.SplitSeq(raw, []byte("\r\n")) {
 				if len(line) > 998 {
 					t.Fatal("fixture exceeds SMTP line limit")
 				}

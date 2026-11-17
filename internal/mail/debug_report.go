@@ -289,7 +289,7 @@ func (r *TestReport) renderDebugTables(format reportFormat, tables reportTables)
 func matchesDCEndpoint(event observe.TraceEvent, endpoint discovery.Endpoint) bool {
 	for _, peer := range []string{event.Server, event.Address} {
 		host, port, err := net.SplitHostPort(peer)
-		if err != nil || port != fmt.Sprint(endpoint.Port) {
+		if err != nil || port != strconv.FormatUint(uint64(endpoint.Port), 10) {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSuffix(host, "."), strings.TrimSuffix(endpoint.FQDN, ".")) {
@@ -326,7 +326,7 @@ func (r *TestReport) dcObservationRow(key, protocol string, endpoint discovery.E
 	if failed > 0 {
 		status += fmt.Sprintf("; %d failed attempts", failed)
 	}
-	return table.Row{key, protocol, status, formatDuration(total / time.Duration(replies)), fmt.Sprint(replies)}
+	return table.Row{key, protocol, status, formatDuration(total / time.Duration(replies)), strconv.Itoa(replies)}
 }
 
 const (
@@ -446,7 +446,7 @@ func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
 	for i := 0; i < len(points); {
 		current := points[i].at
 		category := runtimeOther
-		for candidate := 0; candidate < runtimeOther; candidate++ {
+		for candidate := range runtimeOther {
 			if active[candidate] > 0 {
 				category = candidate
 				break

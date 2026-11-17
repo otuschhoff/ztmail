@@ -223,12 +223,22 @@ func (r *TestReport) DNSSummary(event dns.SummaryEvent) {
 	if r.verbose {
 		detail += fmt.Sprintf(" lookup_id=%d question_id=%d operation=%q attempts=%d",
 			event.LookupID, event.QuestionID, event.Operation, event.Attempts)
-		for _, response := range event.Responses {
-			detail += fmt.Sprintf(" response={server=%s peer=%q transport=%s rcode=%s}",
-				response.Server, response.Address, response.Transport, response.RCode)
-		}
+		detail += dnsResponseDetails(event.Responses)
 	}
 	r.Line(status, "DNS", detail)
+}
+
+func dnsResponseDetails(responses []dns.SummaryResponse) string {
+	var details strings.Builder
+	for _, response := range responses {
+		detail := fmt.Sprintf(" response={server=%s peer=%q transport=%s rcode=%s}",
+			response.Server, response.Address, response.Transport, response.RCode)
+		if len(responses) == 1 {
+			return detail
+		}
+		details.WriteString(detail)
+	}
+	return details.String()
 }
 
 func (r *TestReport) DNSDiagnostic(result addns.DiagnosticResult) {

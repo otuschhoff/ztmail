@@ -8,10 +8,35 @@ import (
 	"net"
 	netmail "net/mail"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestAuthenticationBooleanText(t *testing.T) {
+	for _, established := range []bool{false, true} {
+		t.Run(strconv.FormatBool(established), func(t *testing.T) {
+			report := NewTestReport(io.Discard, false)
+			report.authentication.TLSEstablished = established
+			report.authentication.ClientCertificateRequested = established
+			report.authentication.ClientCertificatePresented = established
+			report.authentication.SMTPAuthConfirmed = established
+			rows := report.authenticationTable().rows
+			for i, key := range []string{
+				"TLS established", "Client certificate requested", "Client certificate presented", "SMTP AUTH confirmed",
+			} {
+				want := "false"
+				if established {
+					want = "true"
+				}
+				if rows[i+1][0] != key || rows[i+1][1] != want {
+					t.Fatalf("authentication row %d=%v, want %q=%q", i+1, rows[i+1], key, want)
+				}
+			}
+		})
+	}
+}
 
 func TestCertificateTestmailEvidenceSnapshot(t *testing.T) {
 	for _, method := range []AuthMode{AuthMTLS, AuthMTLSExternal} {

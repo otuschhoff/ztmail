@@ -270,8 +270,7 @@ func TestSMTPIOCancellation(t *testing.T) {
 				if !errors.Is(causeErr, want) {
 					t.Errorf("context identity missing: got %v, want %v", err, want)
 				}
-				var socketErr *net.OpError
-				if !errors.As(causeErr, &socketErr) {
+				if _, ok := errors.AsType[*net.OpError](causeErr); !ok {
 					t.Errorf("network cause missing: %v", causeErr)
 				}
 				uncertain := boundary == "DATA-write" || boundary == "DATA-response"

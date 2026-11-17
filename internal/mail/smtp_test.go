@@ -182,7 +182,7 @@ func TestGSSAPIAuthRejectsInvalidNegotiation(t *testing.T) {
 	if _, _, err := a.Start(&smtp.ServerInfo{Auth: []string{"PLAIN"}}); err == nil {
 		t.Fatal("missing GSSAPI accepted")
 	}
-	for stage := 0; stage < 2; stage++ {
+	for stage := range 2 {
 		if _, err := (&gssAuth{security: &fakeSecurity{}, stage: stage}).Next(nil, false); err == nil {
 			t.Fatal("premature success accepted")
 		}

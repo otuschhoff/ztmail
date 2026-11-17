@@ -2,6 +2,7 @@ package mail
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/jedib0t/go-pretty/v6/table"
 )
@@ -28,10 +29,10 @@ func (r *TestReport) authenticationTable() reportTable {
 	}
 	rows := []table.Row{
 		{reportAuthMethod, string(auth.Method)},
-		{"TLS established", fmt.Sprint(auth.TLSEstablished)},
-		{"Client certificate requested", fmt.Sprint(auth.ClientCertificateRequested)},
-		{"Client certificate presented", fmt.Sprint(auth.ClientCertificatePresented)},
-		{"SMTP AUTH confirmed", fmt.Sprint(auth.SMTPAuthConfirmed)},
+		{"TLS established", strconv.FormatBool(auth.TLSEstablished)},
+		{"Client certificate requested", strconv.FormatBool(auth.ClientCertificateRequested)},
+		{"Client certificate presented", strconv.FormatBool(auth.ClientCertificatePresented)},
+		{"SMTP AUTH confirmed", strconv.FormatBool(auth.SMTPAuthConfirmed)},
 		{"Server root mode", string(policy.RootMode)},
 		{"Server trust anchor SHA256", policy.AnchorSHA256},
 		{"Server verification", trust},

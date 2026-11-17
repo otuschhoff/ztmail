@@ -30,7 +30,8 @@ func readPlatformDomain(f io.ReadCloser) (domain string, err error) {
 	}()
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
-		line := strings.SplitN(strings.SplitN(scanner.Text(), "#", 2)[0], ";", 2)[0]
+		line, _, _ := strings.Cut(scanner.Text(), "#")
+		line, _, _ = strings.Cut(line, ";")
 		fields := strings.Fields(line)
 		if len(fields) >= 2 && (fields[0] == "search" || fields[0] == "domain") {
 			domain = fields[1]

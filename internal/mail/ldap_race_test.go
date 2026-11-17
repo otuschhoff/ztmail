@@ -267,7 +267,7 @@ func (f *ldapRaceFixture) serve(raw net.Conn, index int) {
 				f.t.Error(err)
 				return
 			}
-			name := strings.Split(f.identity.Principal, "@")[0]
+			name, _, _ := strings.Cut(f.identity.Principal, "@")
 			attribute := "sAMAccountName"
 			if strings.Contains(name, "/") {
 				attribute = "servicePrincipalName"
@@ -369,8 +369,7 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 			}
 			f.dials.Add(1)
 			left, right := net.Pipe()
-			f.workers.Add(1)
-			go func() { defer f.workers.Done(); f.serve(right, index-1) }()
+			f.workers.Go(func() { f.serve(right, index-1) })
 			return left, nil
 		}})
 	if err != nil {

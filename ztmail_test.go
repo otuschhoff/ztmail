@@ -652,15 +652,13 @@ func TestConcurrentCallsUseIndependentLeasesAndContexts(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range count {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			result, err := client.Send(context.Background(), Message{Data: []byte("Subject: concurrent\n\nBody.\n"),
 				Recipients: []string{"user@corp.example"}})
 			if err != nil || !result.Accepted {
 				t.Errorf("send=%+v err=%v", result, err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	for range count {

@@ -56,9 +56,7 @@ func TestMTLSPrerequisiteDNSWithoutCredentialMethods(t *testing.T) {
 						return nil, err
 					}
 				}
-				workers.Add(1)
-				go func() {
-					defer workers.Done()
+				workers.Go(func() {
 					defer server.Close()
 					if err := prerequisiteDNSReply(server, network, &queries); err != nil {
 						if errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed) {
@@ -67,7 +65,7 @@ func TestMTLSPrerequisiteDNSWithoutCredentialMethods(t *testing.T) {
 							t.Errorf("DNS fixture: %v", err)
 						}
 					}
-				}()
+				})
 				return client, nil
 			}},
 		},

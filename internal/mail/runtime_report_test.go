@@ -52,9 +52,9 @@ func TestRuntimeDurationsMatchesScan(t *testing.T) {
 		"Report preparation", "AD client setup", "untracked"}
 	random := rand.New(rand.NewPCG(4, 733420))
 	for _, count := range []int{0, 1, 2, 10, 100, 1000} {
-		for trial := 0; trial < 10; trial++ {
+		for trial := range 10 {
 			report := &TestReport{started: fixtureEpoch, snapshotAt: fixtureEpoch.Add(time.Duration(trial-3) * time.Millisecond)}
-			for i := 0; i < count; i++ {
+			for range count {
 				report.traces = append(report.traces, observe.TraceEvent{
 					Operation: operations[random.IntN(len(operations))],
 					Duration:  time.Duration(random.IntN(65)-15) * time.Millisecond,

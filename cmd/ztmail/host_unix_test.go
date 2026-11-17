@@ -29,6 +29,8 @@ func TestReadPlatformDomainSyntaxAndLastSuffix(t *testing.T) {
 		{"search-list", "search " + resolverTestDomain + " other.test\n", resolverTestDomain},
 		{"last-directive", "search old.test\ndomain " + resolverTestDomain + "\n", resolverTestDomain},
 		{"comments", "# domain ignore.test\n domain " + resolverTestDomain + " ; comment\n", resolverTestDomain},
+		{"semicolon before hash", "domain " + resolverTestDomain + "; ignored # also ignored\n", resolverTestDomain},
+		{"hash before semicolon", "domain " + resolverTestDomain + "# ignored ; also ignored\n", resolverTestDomain},
 		{"missing-suffix", "nameserver 192.0.2.53\nsearch\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

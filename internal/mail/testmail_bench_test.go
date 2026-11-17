@@ -37,7 +37,7 @@ func testMessageBenchmarkFixture(observations int, debug bool) *TestReport {
 	r.Value("Canonical mail", "self@corp.example")
 	r.Value("User", "synthetic@corp.example")
 	r.Value("Transport security", "TLS off")
-	for i := 0; i < observations; i++ {
+	for i := range observations {
 		r.rows = append(r.rows, reportRow{"WARN", fmt.Sprintf("Synthetic check %04d", i),
 			fmt.Sprintf("Observation %04d: dc.corp.example:389; user%d@corp.example; <offline & synthetic>", i, i)})
 	}
@@ -73,13 +73,11 @@ func BenchmarkTestMessageObserverWait(b *testing.B) {
 		}
 		rendered := make(chan renderResult, 1)
 		b.StartTimer()
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
+		workers.Go(func() {
 			close(started)
 			data, err := report.TestMessage("", []string{"recipient@corp.example"})
 			rendered <- renderResult{data, err}
-		}()
+		})
 		<-started
 		time.Sleep(time.Millisecond)
 		select {
@@ -88,20 +86,18 @@ func BenchmarkTestMessageObserverWait(b *testing.B) {
 		default:
 		}
 		arrivals := make(chan time.Duration, observers)
-		for i := 0; i < observers; i++ {
-			workers.Add(1)
-			go func() {
-				defer workers.Done()
+		for range observers {
+			workers.Go(func() {
 				begin := time.Now()
 				report.Trace(context.Background(), observe.TraceEvent{
 					Kind: observe.OperationTrace, Phase: observe.TraceCompleted,
 					Operation: "Synthetic observer during rendering", Duration: time.Millisecond,
 				})
 				arrivals <- time.Since(begin)
-			}()
+			})
 		}
 		var longest time.Duration
-		for i := 0; i < observers; i++ {
+		for range observers {
 			wait := <-arrivals
 			totalWait += wait
 			longest = max(longest, wait)
@@ -177,9 +173,7 @@ func BenchmarkConcurrentTestMessage(b *testing.B) {
 				resume := make(chan struct{})
 				b.StartTimer()
 				for i := range reports {
-					workers.Add(1)
-					go func() {
-						defer workers.Done()
+					workers.Go(func() {
 						data, err := reports[i].TestMessage("", []string{"recipient@corp.example"})
 						select {
 						case ready <- preparedResult{len(data), err}:
@@ -191,9 +185,9 @@ func BenchmarkConcurrentTestMessage(b *testing.B) {
 						case <-ctx.Done():
 						}
 						runtime.KeepAlive(data)
-					}()
+					})
 				}
-				for i := 0; i < calls; i++ {
+				for range calls {
 					result := <-ready
 					if result.err != nil || result.size == 0 {
 						b.Fatalf("concurrent testmail: bytes=%d error=%v", result.size, result.err)

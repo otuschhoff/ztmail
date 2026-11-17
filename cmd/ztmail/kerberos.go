@@ -125,8 +125,8 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 }
 
 func cachePath(path string) (string, error) {
-	if strings.HasPrefix(path, "FILE:") {
-		path = strings.TrimPrefix(path, "FILE:")
+	if after, ok := strings.CutPrefix(path, "FILE:"); ok {
+		path = after
 	} else if i := strings.IndexByte(path, ':'); i >= 0 &&
 		!(i == 1 && len(path) > 2 && (path[2] == '\\' || path[2] == '/')) {
 		return "", errors.New("only read-only FILE credential caches are supported; specify --ccache or --keytab")

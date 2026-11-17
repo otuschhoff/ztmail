@@ -27,7 +27,10 @@ structural reductions, preserved coverage and retained orchestration debt.
 Phase 9 is also complete under its approved production-wide/readability scope;
 its [execution record](#phase-9-execution-record) distinguishes eliminated
 initialization/readability findings from approved production and test debt.
-Phase 10 is the next unblocked phase.
+Phase 10 is also complete under its approved measured-simplification scope;
+its [execution record](#phase-10-execution-record) accounts for all 37 diagnostic
+identities and the three approved fixture-only allocation dispositions.
+Phase 11 is next; the complete backlog is not yet a clean full-tree gate.
 
 The executive assessment and finding evidence describe the review baseline,
 not an assertion that already resolved defects remain in current code.
@@ -1931,9 +1934,8 @@ rules; this is not a claim that every possible lint option is enabled.
 
 ### Follow-up phases executable by an LLM
 
-Historical Phases 0-6 remain complete. Phases 7-9 are complete as recorded below;
-Phases 10-11 remain open and should be executed in order as separate cohesive
-changes:
+Historical Phases 0-6 remain complete. Phases 7-10 are complete as recorded below;
+Phase 11 remains open and requires its own approved disposition/gate change:
 
 1. **Phase 7 - correctness-oriented triage (L01-L03): complete.**
    Regenerate all three reports and make a per-diagnostic disposition ledger.
@@ -1968,7 +1970,7 @@ changes:
    **Exit:** scoped exhaustruct/goconst/lll/mnd/funcorder counts decline without
    weaker settings, lost cases, changed output or new abstraction frameworks;
    run focused tests, format check and full three-platform lint reports.
-4. **Phase 10 - standard-library/format/allocation cleanup (L07).**
+4. **Phase 10 - standard-library/format/allocation cleanup (L07): complete.**
    Inspect suggestions individually; reuse existing helpers. Measure affected
    hot paths with paired existing benchmarks and allocation counts before/after;
    retain only verified improvements or clear behavior-preserving simplification.
@@ -2478,9 +2480,167 @@ All requested analyzers remain enabled and automatically wired into Make/CI.
 Repeated reassessment corrected over-expanded initialization, a misleading TLS
 analyzer trigger, output-test expectations, Windows-only inventory omissions
 and hot-path initialization order. Every remaining in-scope diagnostic has the
-approved visible disposition above. **Phase 9 is complete; Phase 10 is next.**
+approved visible disposition above. **Phase 9 is complete.** At that closeout,
+Phase 10 was next.
 Broader complexity, cosmetic test debt and native/live coverage limits remain
 explicit. No push, tag or release is part of this closeout.
+
+### Phase 10 execution record
+
+**Reviewed source:** `b22ddb9` (the committed Phase 9 closeout).
+**Approved scope:** inspect every L07 occurrence across Linux, Windows and
+Darwin; implement behavior-preserving standard-library/format simplifications
+and measured DNS summary assembly improvements; retain the three test-only
+preallocation suggestions with explicit dispositions. No public API,
+authentication/delivery policy, dependency, toolchain, report schema or lint
+policy change was authorized or made.
+
+The inventory contains **37 distinct diagnostic identities**: 24 modernize,
+ten perfsprint and three prealloc. One loop has both a modernize and a
+perfsprint identity. All 37 Linux/Darwin and 36 Windows occurrences are
+accounted for: **34 resolved identities**, **three approved accepted
+limitations**. The Unix resolver finding does not apply on Windows.
+Exptostd and usestdlibvars reported no applicable finding before or after.
+
+#### Standard-library and formatter changes
+
+| Original diagnostic group | Identities | Change and preserved contract |
+| --- | ---: | --- |
+| waitgroupgo | 7 | Use `WaitGroup.Go` in test/benchmark workers; keep per-iteration captures, channels, cancellation, deferred connection cleanup and awaited worker ownership |
+| rangeint | 10 | Use integer ranges where bounds are stable and never modified by the body; preserve iteration counts and per-iteration variables |
+| stringscut | 2 | Use `strings.Cut` for both Unix resolver comment delimiters and the LDAP fixture's first principal component |
+| stringscutprefix | 1 | Use `strings.CutPrefix` for uppercase `FILE:` cache paths; retain unsupported-cache errors, empty-path rejection and Windows drive handling |
+| stringsseq | 2 | Use `strings.SplitSeq` for DNS labels and `bytes.SplitSeq` for message-fixture line checks; retain empty/trailing segments and read-only input handling |
+| errorsastype | 1 | Use `errors.AsType[*net.OpError]` in the cancellation assertion; retain independent context identity and acceptance/uncertainty assertions |
+| stringsbuilder | 1 | Assemble multiple verbose DNS responses without repeatedly copying the growing prefix |
+| bool-format | 7 | Use `strconv.FormatBool` for four authentication fields and three boolean subtest names; retain exact lowercase text |
+| integer-format | 2 | Use decimal `FormatUint` for the uint16 DC port and `Itoa` for reply counts; retain endpoint matching and report text |
+| concat-loop | 1 | The same DNS response assembly change resolves this second analyzer's identity |
+
+Pinned analyzer fixers handled mechanical changes. Review corrected missing
+`strconv` imports and a stray generated semicolon, completed the nested
+resolver transformation that a first pass only partly exposed, and replaced
+the generated source-line-based builder name with a domain-named helper.
+No broad auto-fix outside modernize/perfsprint was applied.
+
+The [DNS response helper](../internal/mail/diagnostics.go) formats each response
+once and uses a builder for multiple responses. Empty responses remain empty.
+The single-response path returns its formatted string directly: an initial
+generated builder version added **96 B and one allocation** to that common
+case, which measurement caught and the final implementation removes.
+The outer formatter still chooses the same status, winner/responders text,
+verbose metadata and output path; no lock, callback, error or ownership policy
+was moved.
+
+#### Characterization and measured results
+
+Characterizations passed against the original production source before
+transformation; the final expanded cases also passed using an immutable
+original-production overlay. They constrain:
+
+- Exact DNS detail and emitted bytes in both verbosity modes, selected and
+  absent winners, ordered IPv4/IPv6 responders, quoted/newline peer text and
+  RCODE names, plus zero/single/multiple response cardinalities.
+- All four authentication booleans, including their order and lowercase
+  `true`/`false` values.
+- DNS-name normalization, label/name limits, empty/trailing labels, IP rejection,
+  leading/trailing hyphens, non-ASCII, NUL and exact error strings.
+- Both resolver comment-delimiter orders, existing last-suffix behavior,
+  scanner/close error identity and exactly-once cleanup.
+
+Final paired benchmarks used Go 1.26.9, linux/amd64, the same QEMU host,
+GOMAXPROCS=2, serial alternating order, ten samples per variant and 300 ms per
+benchmark. Both binaries used identical saved test files, including the new
+benchmarks, so fixture modernization is not confused with production changes.
+The existing small runtime-breakdown benchmarks were included.
+
+| Measured path | Median B/op before -> after | Allocations/op before -> after | Timing conclusion |
+| --- | ---: | ---: | --- |
+| Authentication, false fields | 1,242 -> 1,220 | 32 -> **28** | No significant CPU change |
+| Authentication, true fields | 1,236 -> 1,220 | 32 -> **28** | No significant CPU change |
+| Verbose DNS, 16 responses | 21.51 KiB -> **11.28 KiB** | 118 -> **109** | No significant CPU change |
+| Verbose DNS, 128 responses | 833.99 KiB -> **91.00 KiB** | 791 -> **675** | 458.5 -> **141.0 us**, -69.25%, p < .001 |
+
+All allocation improvements above were significant (p < .001). Builder growth
+replaces quadratic accumulated-prefix copies with amortized linear response
+assembly; these figures measure allocated bytes, not a certified peak-RSS or
+production throughput ceiling. The 128-response workload improves allocated
+bytes by 89.09%. No CPU improvement is claimed for nonsignificant rows or
+unmeasured cache/name/endpoint simplifications.
+
+Zero- and single-response verbose cases retain **1,056 B/22 allocations** and
+**1,648 B/28 allocations** respectively. All four compact DNS cases retain
+**368 B/13 allocations**; all four runtime-breakdown allocation rows are
+unchanged. A noisy compact/128 timing row initially suggested +8.88% (p=.030).
+A separate, longer twenty-sample, one-second paired confirmation measured
+**1.922 -> 1.940 us**, nonsignificant (p=.753), with unchanged allocations.
+The full timing matrix had substantial shared-host variation; absence of
+significance is not proof of equivalence. No speculative pool, cache,
+concurrency, guessed capacity or runtime tuning was added.
+
+#### Approved remaining allocation dispositions
+
+These are the only remaining L07 findings on every platform; they stay visible
+without suppressions:
+
+| File and original line | Finding | Accepted rationale |
+| --- | --- | --- |
+| [configuration_test.go](../cmd/ztmail/configuration_test.go), 120 | Preallocate expected DNS endpoints | The default case deliberately expects a nil slice. Conditional capacity scaffolding has no measured production benefit and must not weaken that nil-versus-empty assertion |
+| [message_bench_test.go](../internal/mail/message_bench_test.go), 19 | Preallocate twelve benchmark cases | Case construction is outside timed loops. Retain the readable three literal seeds and generated folded/recipient families rather than a capacity-only rewrite |
+| [report_json_test.go](../internal/mail/report_json_test.go), 82 | Preallocate expected table IDs | A small assertion-only accumulation is not a measured bottleneck; retain its simple nil-starting fixture rather than claim an application improvement |
+
+#### Final validation and completion
+
+| Complete analyzer occurrences | Linux | Windows | Darwin |
+| --- | ---: | ---: | ---: |
+| Phase 9 baseline | 2,234 | 2,227 | 2,229 |
+| Phase 10 final | **2,196** | **2,192** | **2,191** |
+| Net reduction | **38** | **35** | **38** |
+| Remaining modernize / perfsprint | **0 / 0** | **0 / 0** | **0 / 0** |
+| Remaining approved prealloc | **3** | **3** | **3** |
+| New findings against fixed `10f974b` gate | **0** | **0** | **0** |
+
+The complete delta is exactly 24/23/24 modernize and ten perfsprint occurrences,
+two Unix SplitN magic-number occurrences, and two test/benchmark funlen
+statement-count findings. `WaitGroup.Go` removes the manual bookkeeping that
+put `BenchmarkTestMessageObserverWait` and
+`TestConcurrentCallsUseIndependentLeasesAndContexts` over the statement limit;
+no arbitrary function splitting accounts for those reductions. Other analyzer
+counts are unchanged. Existing non-L07 debt and the fixed adoption baseline
+remain visible; no threshold, analyzer, exclusion or Make/CI wiring was weakened.
+
+- `make test` passed, including formatting, pinned lint/gate, release-note
+  checks, shuffled race tests and vet. The final full
+  `-race -shuffle=on -count=2` run passed in all three packages:
+  **3,340 passing test/subtest events**, six expected helper/environment skip
+  events, **92.0%** statement coverage. All nine touched production functions,
+  including the new helper, have 100% statement coverage; this is not a
+  branch-coverage or exhaustive-testing claim.
+- Focused characterizations passed ten shuffled race iterations. The modified
+  concurrent observer/shared/independent benchmark bodies also executed with
+  race detection and one timed operation, retaining their worker waits and
+  cancellation checks.
+- All four existing fuzz targets passed with `FUZZ_TIME=5s` and two workers:
+  message preparation 46,889 executions, envelope round trips 25,986, domain
+  formatting 23,228 and JSON schema 8,517. This is bounded fuzz evidence, not
+  proof against every input.
+- All three complete reports and fixed-baseline gates were regenerated.
+  CGO-free native-tag vet/build and CLI linking passed for
+  Linux/Windows/Darwin on amd64 and arm64. Windows amd64 and Darwin arm64
+  native-tag CLI tests linked; actual offline Linux native smoke passed.
+  CLI help is byte-for-byte identical against the original binary.
+- Windows/macOS were cross-checked, not executed natively in this phase.
+  No live AD/SMTP, interactive password, domain-joined SSPI, release or production
+  certification was attempted. Application manifests, public APIs and source
+  version are unchanged; statistical tools and evidence remain task-local.
+
+Reassessment corrected fixer omissions, nested modernization, the single-reply
+allocation regression and inadequate initial timing confidence. Every scoped
+identity is either resolved with evidence or one of the three specifically
+approved fixture dispositions. **Phase 10 is complete; Phase 11 is next.**
+Retiring the adoption baseline requires Phase 11's separate complete-backlog
+reconciliation and approval; this closeout does not authorize hiding the
+remaining 2,196/2,192/2,191 raw occurrences. No push, tag or release is included.
 
 ## Reusable task prompt
 

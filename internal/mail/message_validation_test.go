@@ -88,7 +88,7 @@ func TestQuotedMailboxSurfaces(t *testing.T) {
 }
 
 func TestHeaderFieldNameBytes(t *testing.T) {
-	for b := 0; b < 256; b++ {
+	for b := range 256 {
 		if b == '\r' || b == '\n' || b == ':' {
 			continue
 		}

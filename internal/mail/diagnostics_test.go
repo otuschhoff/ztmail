@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -71,6 +72,77 @@ func dnsSummaryFixture() dns.SummaryEvent {
 		Name: "_ldap._tcp.corp.example.", Type: dnsmessage.TypeSRV, Duration: 42 * time.Millisecond,
 		Outcome: dns.SummaryAnswered, Winner: response, Responses: []dns.SummaryResponse{response},
 		ServersQueried: 3, Attempts: 4,
+	}
+}
+
+func TestDNSSummaryExactDetail(t *testing.T) {
+	const summaryStep = "DNS"
+	const summaryTCP = "tcp"
+	const prefix = "name=\"_ldap._tcp.corp.example.\" type=SRV duration=42.0ms winner="
+	const suffix = " servers_queried=3 outcome=failed purpose=discovery"
+	const verboseFields = " lookup_id=10 question_id=11 operation=\"lookup_srv\" attempts=4"
+	const firstResponse = " response={server=192.0.2.10:5353 peer=\"192.0.2.10:5353\"" +
+		" transport=udp rcode=RCodeSuccess}"
+	const secondResponse = " response={server=[2001:db8::10]:5353 peer=\"quoted\\\"\\npeer\"" +
+		" transport=tcp rcode=RCodeNameError}"
+	for _, verbose := range []bool{false, true} {
+		for _, winner := range []bool{false, true} {
+			t.Run(fmt.Sprintf("verbose=%t/winner=%t", verbose, winner), func(t *testing.T) {
+				event := dnsSummaryFixture()
+				event.Outcome = dns.SummaryFailed
+				second := event.Winner
+				second.Server = netip.MustParseAddrPort("[2001:db8::10]:5353")
+				second.Address, second.Transport, second.RCode = "quoted\"\npeer", summaryTCP, dnsmessage.RCodeNameError
+				event.Responses = append(event.Responses, second)
+				selected := "192.0.2.10:5353 transport=udp"
+				responders := ""
+				if !winner {
+					var noWinner dns.SummaryResponse
+					event.Winner = noWinner
+					selected = "none"
+					responders = " responders=[192.0.2.10:5353/udp, [2001:db8::10]:5353/tcp]"
+				}
+				want := prefix + selected + suffix + responders
+				wantOutput := ""
+				if verbose {
+					want += verboseFields + firstResponse + secondResponse
+					wantOutput = "[FAIL] DNS: " + want + "\n"
+				}
+				var output bytes.Buffer
+				report := NewTestReport(&output, verbose)
+				report.DNSSummary(event)
+				if len(report.rows) != 1 || report.rows[0] != (reportRow{reportStatusFailed, summaryStep, want}) ||
+					output.String() != wantOutput {
+					t.Fatalf("DNS rows=%+v output=%q, want detail=%q output=%q", report.rows, output.String(), want, wantOutput)
+				}
+			})
+		}
+	}
+}
+
+func TestDNSSummaryResponseCardinality(t *testing.T) {
+	const prefix = "[OK] DNS: name=\"_ldap._tcp.corp.example.\" type=SRV duration=42.0ms " +
+		"winner=192.0.2.10:5353 transport=udp servers_queried=3 outcome=answered purpose=discovery " +
+		"lookup_id=10 question_id=11 operation=\"lookup_srv\" attempts=4"
+	const response = " response={server=192.0.2.10:5353 peer=\"192.0.2.10:5353\" transport=udp rcode=RCodeSuccess}"
+	for _, tc := range []struct {
+		name   string
+		count  int
+		suffix string
+	}{
+		{"no detailed replies", 0, ""},
+		{"one detailed reply", 1, response},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			event := dnsSummaryFixture()
+			event.Responses = event.Responses[:tc.count]
+			var output bytes.Buffer
+			report := NewTestReport(&output, true)
+			report.DNSSummary(event)
+			if want := prefix + tc.suffix + "\n"; output.String() != want {
+				t.Fatalf("DNS output=%q, want %q", output.String(), want)
+			}
+		})
 	}
 }
 
@@ -142,7 +214,7 @@ func TestReportDoesNotColourNonTerminalWriters(t *testing.T) {
 
 func TestDNSReportVerbosity(t *testing.T) {
 	for _, verbose := range []bool{false, true} {
-		t.Run(fmt.Sprint(verbose), func(t *testing.T) {
+		t.Run(strconv.FormatBool(verbose), func(t *testing.T) {
 			var output bytes.Buffer
 			report := NewTestReport(&output, verbose)
 			ctx := context.Background()
@@ -303,7 +375,7 @@ func TestDNSDiagnosticOutputFailureIsReturned(t *testing.T) {
 
 func TestDNSReportWithSDKQuery(t *testing.T) {
 	for _, verbose := range []bool{false, true} {
-		t.Run(fmt.Sprint(verbose), func(t *testing.T) {
+		t.Run(strconv.FormatBool(verbose), func(t *testing.T) {
 			listener, err := net.ListenPacket("udp", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)

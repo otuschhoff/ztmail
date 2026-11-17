@@ -69,7 +69,7 @@ func tlsBenchConfig(tb testing.TB, chainSize, bundleSize int) Config {
 	}
 	if bundleSize > 0 {
 		config.ServerTrust.Mode = RootsReplace
-		for i := 0; i < bundleSize; i++ {
+		for i := range bundleSize {
 			ca, _ := tlsBenchCertificate(tb, fmt.Sprintf("server-root-%d", i), true, nil, nil)
 			config.ServerTrust.Certificates = append(config.ServerTrust.Certificates, ca.Raw)
 			config.ServerTrust.Allow = append(config.ServerTrust.Allow, CASelector{

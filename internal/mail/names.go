@@ -11,7 +11,7 @@ func DNSName(s string) (string, error) {
 	if len(s) == 0 || len(s) > 253 || net.ParseIP(s) != nil {
 		return "", errors.New("expected a DNS hostname, not an IP address or empty name")
 	}
-	for _, label := range strings.Split(s, ".") {
+	for label := range strings.SplitSeq(s, ".") {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return "", errors.New("invalid DNS label")
 		}
