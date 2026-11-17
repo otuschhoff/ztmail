@@ -8,13 +8,24 @@ import (
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
-func prepareMessageContext(ctx context.Context, in io.Reader, recipients []string, domain string, readHeaders, ignoreDots bool) ([]byte, []string, error) {
+func prepareMessageContext(
+	ctx context.Context,
+	in io.Reader,
+	recipients []string,
+	domain string,
+	readHeaders, ignoreDots bool,
+) ([]byte, []string, error) {
 	return prepareMessageReadContext(ctx, func() ([]byte, []string, error) {
 		return prepareMessage(in, recipients, domain, readHeaders, ignoreDots)
 	})
 }
 
-func prepareLocalMessageContext(ctx context.Context, in io.Reader, recipients []string, readHeaders, ignoreDots bool) ([]byte, []string, error) {
+func prepareLocalMessageContext(
+	ctx context.Context,
+	in io.Reader,
+	recipients []string,
+	readHeaders, ignoreDots bool,
+) ([]byte, []string, error) {
 	return prepareMessageReadContext(ctx, func() ([]byte, []string, error) {
 		return mail.PrepareLocalMessage(in, recipients, readHeaders, ignoreDots)
 	})

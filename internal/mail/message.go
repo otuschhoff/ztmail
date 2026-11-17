@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+const contentTypeHeader = "Content-Type"
+
 func EnvelopeAddress(s, domain string, allowNull bool) (string, error) {
 	if strings.ContainsAny(s, "\r\n\x00") {
 		return "", errors.New("address contains a forbidden control character")
@@ -32,7 +34,10 @@ func mailboxSpec(address string) (string, error) {
 		return "", errors.New("unsupported envelope address")
 	}
 	// ParseAddress decodes local-part quotes; String restores required quoting and escaping.
-	formatted := (&mail.Address{Address: address}).String()
+	formatted := (&mail.Address{
+		Name:    "",
+		Address: address,
+	}).String()
 	return formatted[1 : len(formatted)-1], nil
 }
 
@@ -91,7 +96,12 @@ func invalidMessage(err error) error {
 		"The message was rejected locally; nothing was sent to the mail gateway.", err)
 }
 
-func PrepareMessage(in io.Reader, args []string, domain string, fromHeaders, ignoreDots bool) ([]byte, []string, error) {
+func PrepareMessage(
+	in io.Reader,
+	args []string,
+	domain string,
+	fromHeaders, ignoreDots bool,
+) ([]byte, []string, error) {
 	return prepareMessage(in, args, domain, fromHeaders, ignoreDots, false)
 }
 
@@ -106,7 +116,9 @@ func PrepareLocalMessage(in io.Reader, args []string, fromHeaders, ignoreDots bo
 
 func LocalEnvelopeAddress(s string) (string, error) {
 	if strings.ContainsAny(s, "\r\n\x00/|:") {
-		return "", errors.New("native recipients must be mailboxes or simple local aliases, not file, pipe or include targets")
+		return "", errors.New(
+			"native recipients must be mailboxes or simple local aliases, not file, pipe or include targets",
+		)
 	}
 	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+-") == "" {
 		return s, nil
@@ -114,13 +126,19 @@ func LocalEnvelopeAddress(s string) (string, error) {
 	return EnvelopeAddress(s, "", false)
 }
 
-func prepareMessage(in io.Reader, args []string, domain string, fromHeaders, ignoreDots, local bool) ([]byte, []string, error) {
+func prepareMessage(
+	in io.Reader,
+	args []string,
+	domain string,
+	fromHeaders, ignoreDots, local bool,
+) ([]byte, []string, error) {
 	r := bufio.NewReader(in)
 	var raw bytes.Buffer
 	partial := false
 	for {
 		line, err := r.ReadSlice('\n')
-		if !ignoreDots && !partial && bytes.Equal(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r")), []byte(".")) {
+		if !ignoreDots && !partial &&
+			bytes.Equal(bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r")), []byte(".")) {
 			break
 		}
 		raw.Write(line)
@@ -300,7 +318,9 @@ func RecipientFallback(recipients []string, canonical, domain string) ([]string,
 		return recipients, nil
 	}
 	if canonical == "" {
-		return nil, errors.New("no recipients in arguments or headers and authenticated user's canonical mail is unavailable")
+		return nil, errors.New(
+			"no recipients in arguments or headers and authenticated user's canonical mail is unavailable",
+		)
 	}
 	address, err := EnvelopeAddress(canonical, domain, false)
 	if err != nil {

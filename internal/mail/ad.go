@@ -17,6 +17,8 @@ import (
 	"github.com/otuschhoff/gokrb5/v8/iana/flags"
 )
 
+const ldapCleanupTimeout = 5 * time.Second
+
 type ADBackend struct {
 	Client *adclient.Client
 	Lease  *kerberos.Lease
@@ -27,7 +29,9 @@ type ADResolver struct {
 }
 
 func (s ADResolver) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
-	return (&ADBackend{Client: s.Client}).Resolve(ctx, host)
+	return (&ADBackend{Client: s.Client,
+		Lease: nil,
+	}).Resolve(ctx, host)
 }
 
 type CanonicalMailbox struct {
@@ -35,7 +39,11 @@ type CanonicalMailbox struct {
 	HostWithoutMail bool
 }
 
-func CanonicalMail(ctx context.Context, client directory.UniqueFinder, identity kerberos.Identity) (CanonicalMailbox, error) {
+func CanonicalMail(
+	ctx context.Context,
+	client directory.UniqueFinder,
+	identity kerberos.Identity,
+) (CanonicalMailbox, error) {
 	selector, err := directory.UserByPrincipal(identity.Principal, identity.Realm)
 	if err != nil {
 		return CanonicalMailbox{}, err
@@ -49,14 +57,18 @@ func CanonicalMail(ctx context.Context, client directory.UniqueFinder, identity 
 		address, mailErr = canonicalQuotedMail(entry)
 	}
 	if !errors.Is(mailErr, directory.ErrMissingAttribute) {
-		return CanonicalMailbox{Address: address}, mailErr
+		return CanonicalMailbox{Address: address,
+			HostWithoutMail: false,
+		}, mailErr
 	}
 	host, err := directoryComputer(entry)
 	if err != nil {
 		return CanonicalMailbox{}, fmt.Errorf("host objectClass metadata: %w", err)
 	}
 	if host {
-		return CanonicalMailbox{HostWithoutMail: true}, nil
+		return CanonicalMailbox{HostWithoutMail: true,
+			Address: "",
+		}, nil
 	}
 	return CanonicalMailbox{}, mailErr
 }
@@ -158,7 +170,12 @@ func directoryComputer(entry *adldap.Entry) (bool, error) {
 	return host, nil
 }
 
-func LookupCanonicalMail(ctx context.Context, client *adclient.Client, identity kerberos.Identity, raceCandidates int) (mailbox CanonicalMailbox, err error) {
+func LookupCanonicalMail(
+	ctx context.Context,
+	client *adclient.Client,
+	identity kerberos.Identity,
+	raceCandidates int,
+) (mailbox CanonicalMailbox, err error) {
 	policy := adclient.SearchOptions{SingleNamingContext: true}
 	if raceCandidates == 0 {
 		return CanonicalMail(ctx, client.WithSearchOptions(policy), identity)
@@ -170,11 +187,14 @@ func LookupCanonicalMail(ctx context.Context, client *adclient.Client, identity 
 		return CanonicalMailbox{}, fmt.Errorf("create LDAP racing view: %w", err)
 	}
 	defer func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), ldapCleanupTimeout)
 		defer cancel()
 		if closeErr := racer.Close(cleanup); closeErr != nil {
 			err = errors.Join(err, fmt.Errorf("close LDAP racing view: %w", closeErr))
-			mailbox = CanonicalMailbox{}
+			mailbox = CanonicalMailbox{
+				Address:         "",
+				HostWithoutMail: false,
+			}
 		}
 	}()
 	return CanonicalMail(ctx, racer.WithSearchOptions(policy), identity)
@@ -189,7 +209,11 @@ func (s *ADBackend) Resolve(ctx context.Context, host string) ([]netip.Addr, err
 	return result.Addresses, err
 }
 
-func (s *ADBackend) NewSecurityContext(ctx context.Context, spn string, state *tls.ConnectionState) (SecurityContext, error) {
+func (s *ADBackend) NewSecurityContext(
+	ctx context.Context,
+	spn string,
+	state *tls.ConnectionState,
+) (SecurityContext, error) {
 	security, err := s.Lease.NewSecurityContextWithTLS(ctx, spn, state)
 	if err != nil {
 		return nil, err

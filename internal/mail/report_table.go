@@ -39,7 +39,49 @@ const (
 	currentYearDateKey  = "Current-year date (UTC)"
 	currentMonthDateKey = "Current-month date (UTC)"
 	currentDayDateKey   = "Current-day date (UTC)"
+
+	reportProperty         = "Property"
+	reportAuthMethod       = "Authentication method"
+	reportClientKey        = "Client certificate key"
+	reportCredentialSource = "Cred source"
+	reportUser             = "User"
+	reportSPN              = "SPN"
+	reportTicketEncryption = "Kerberos ticket encryption"
+	reportSessionKey       = "Kerberos ticket session key"
+	reportValidityStart    = "Start (UTC)"
+	reportValidityEnd      = "End (UTC)"
+	reportUnavailable      = "Unavailable"
+	reportWarningColor     = "#a16207"
+	reportProtocolDNS      = "dns"
+	reportProtocolKerberos = "kerberos"
+	reportStatusFailed     = "FAIL"
+
+	reportLabelWidth   = 36
+	reportDetailColumn = 2
+	reportDetailWidth  = 76
+	reportRatingColumn = 3
+	reportAgeColumn    = 4
+	reportExpiryColumn = 5
+	reportDay          = 24 * time.Hour
 )
+
+func reportColumn(number, width int) table.ColumnConfig {
+	var config table.ColumnConfig
+	config.Number, config.WidthMax = number, width
+	return config
+}
+
+func softWrappedReportColumn(number, width int) table.ColumnConfig {
+	config := reportColumn(number, width)
+	config.WidthMaxEnforcer = text.WrapSoft
+	return config
+}
+
+func rightAlignedReportColumn(number int) table.ColumnConfig {
+	config := reportColumn(number, 0)
+	config.Align, config.AlignHeader = text.AlignRight, text.AlignRight
+	return config
+}
 
 func (t reportTable) render(format reportFormat, color bool, domain string) string {
 	formatter := reportFormatter{format: format, color: color, domain: domain, domainPattern: nil}
@@ -170,8 +212,16 @@ func (t reportTable) renderMarkup(formatter *reportFormatter, numeric []bool) st
 			if t.header == nil && j == 0 {
 				tag, scope = "th", ` scope="row"`
 			}
-			result.WriteString("<" + tag + scope + ` style="text-align:` + columnAlignment(numeric, j) + `;vertical-align:top;padding:8px;border:1px solid #d1d5db;white-space:pre-wrap">` +
-				formatter.formatReportCell(fmt.Sprint(cell), t.cellKey(row, j)) + "</" + tag + ">")
+			result.WriteString(
+				"<" + tag + scope + ` style="text-align:` + columnAlignment(
+					numeric,
+					j,
+				) + `;vertical-align:top;padding:8px;border:1px solid #d1d5db;white-space:pre-wrap">` +
+					formatter.formatReportCell(
+						fmt.Sprint(cell),
+						t.cellKey(row, j),
+					) + "</" + tag + ">",
+			)
 		}
 		result.WriteString("</tr>")
 	}
@@ -230,14 +280,14 @@ func columnAlignment(numeric []bool, column int) string {
 
 func (t reportTable) cellKey(row table.Row, column int) string {
 	if t.header == nil && column == 0 {
-		return "Property"
+		return reportProperty
 	}
-	if column == 1 && (t.header == nil || (len(t.header) > 0 && fmt.Sprint(t.header[0]) == "Property")) {
+	if column == 1 && (t.header == nil || (len(t.header) > 0 && fmt.Sprint(t.header[0]) == reportProperty)) {
 		return fmt.Sprint(row[0])
 	}
 	if column < len(t.header) {
 		key := fmt.Sprint(t.header[column])
-		if (key == "Start (UTC)" || key == "End (UTC)") && len(t.currentDateUTC) == 10 {
+		if (key == reportValidityStart || key == reportValidityEnd) && len(t.currentDateUTC) == 10 {
 			value := fmt.Sprint(row[column])
 			if strings.HasPrefix(value, t.currentDateUTC) {
 				return currentDayDateKey
@@ -255,19 +305,23 @@ func (t reportTable) cellKey(row table.Row, column int) string {
 }
 
 func formatReportCell(value, key string, format reportFormat, color bool, domain string) (result string) {
-	formatter := reportFormatter{format: format, color: color, domain: domain}
+	formatter := reportFormatter{format: format, color: color, domain: domain,
+		domainPattern: nil,
+	}
 	return formatter.formatReportCell(value, key)
 }
 
 func (f *reportFormatter) formatReportCell(value, key string) (result string) {
 	format, color := f.format, f.color
 	technical := format == reportHTML && technicalReportCell(key) &&
-		value != "-" && value != "" && !strings.HasPrefix(value, "Unavailable") && !strings.HasPrefix(value, "Not reached")
+		value != "-" && value != "" && !strings.HasPrefix(value, reportUnavailable) &&
+		!strings.HasPrefix(value, "Not reached")
 	if technical {
 		defer func() { result = htmlMonospace(result) }()
 	}
 	var styled string
-	if format == reportHTML && !technical && key != "Property" && key != "Runtime breakdown" && key != "Step" && key != "Check" {
+	if format == reportHTML && !technical && key != reportProperty && key != "Runtime breakdown" && key != "Step" &&
+		key != "Check" {
 		styled = f.formatHTMLTechnical(value)
 	} else {
 		styled = f.formatDomain(value)
@@ -291,7 +345,7 @@ func (f *reportFormatter) formatReportCell(value, key string) (result string) {
 		}
 		return text.FgHiBlack.EscapeSeq() + date + text.Reset.EscapeSeq() + rest
 	}
-	if key == "Cred source" {
+	if key == reportCredentialSource {
 		source, path, found := strings.Cut(value, " (")
 		if found && strings.HasSuffix(path, ")") &&
 			(strings.EqualFold(source, "ccache") || strings.EqualFold(source, "keytab")) {
@@ -316,19 +370,19 @@ func (f *reportFormatter) formatReportCell(value, key string) (result string) {
 			shade, ansi = "#b91c1c", text.FgRed
 		} else if strings.HasPrefix(value, "WARNING:") || strings.Contains(value, "not independently confirmed") ||
 			strings.Contains(value, "not confirmed") || strings.Contains(value, "not presented") {
-			shade, ansi = "#a16207", text.FgYellow
+			shade, ansi = reportWarningColor, text.FgYellow
 		} else if strings.HasPrefix(value, "OK") || strings.Contains(value, "verified") {
 			shade, ansi = "#15803d", text.FgGreen
 			ok = strings.HasPrefix(value, "OK")
 		}
-	} else if key == "Cred source" && strings.EqualFold(value, "password") {
-		shade, ansi = "#a16207", text.FgYellow
+	} else if key == reportCredentialSource && strings.EqualFold(value, "password") {
+		shade, ansi = reportWarningColor, text.FgYellow
 	} else if key == "Age" && value == "new" {
 		shade, ansi = "#6b7280", text.FgHiBlack
 	} else if strings.HasPrefix(value, "[FAIL] ") {
 		shade, ansi = "#b91c1c", text.FgRed
 	} else if strings.HasPrefix(value, "[WARN] ") || strings.HasPrefix(value, "[SKIP] ") {
-		shade, ansi = "#a16207", text.FgYellow
+		shade, ansi = reportWarningColor, text.FgYellow
 	} else if strings.HasPrefix(value, "[INFO] ") {
 		shade = "#0891b2"
 	}
@@ -339,7 +393,10 @@ func (f *reportFormatter) formatReportCell(value, key string) (result string) {
 		if format == reportHTML {
 			return `<strong style="color:` + shade + `">OK</strong>` + strings.TrimPrefix(styled, "OK")
 		}
-		return text.Bold.EscapeSeq() + ansi.EscapeSeq() + "OK" + text.Reset.EscapeSeq() + strings.TrimPrefix(styled, "OK")
+		return text.Bold.EscapeSeq() + ansi.EscapeSeq() + "OK" + text.Reset.EscapeSeq() + strings.TrimPrefix(
+			styled,
+			"OK",
+		)
 	}
 	if format == reportHTML {
 		return `<span style="color:` + shade + `">` + styled + "</span>"
@@ -349,13 +406,45 @@ func (f *reportFormatter) formatReportCell(value, key string) (result string) {
 
 func technicalReportCell(key string) bool {
 	switch key {
-	case "AD domain", "Realm", "User", "Mail (from)", "Mail", "SPN", "Hostname", "Relay", "Target relay", "Port",
-		"Client certificate subject", "Client certificate issuer", "Client certificate SHA256", "Client certificate key",
-		"Client certificate signature", "Server trust anchor SHA256", "Server root mode", "Authentication method",
-		"Cred source", "Discovered DC / service", "Protocol", "TLS version", "Subject", "Issuer",
-		"Subject alternative names", "Cipher suite", "Key exchange", "Certificate key",
-		"Certificate signature", "Kerberos ticket encryption", "Kerberos ticket session key",
-		"SSPI context protection", "Start (UTC)", "End (UTC)", currentYearDateKey, currentMonthDateKey, currentDayDateKey, "Start source", "Scope / parent":
+	case "AD domain",
+		"Realm",
+		reportUser,
+		"Mail (from)",
+		"Mail",
+		reportSPN,
+		"Hostname",
+		"Relay",
+		"Target relay",
+		"Port",
+		"Client certificate subject",
+		"Client certificate issuer",
+		"Client certificate SHA256",
+		reportClientKey,
+		"Client certificate signature",
+		"Server trust anchor SHA256",
+		"Server root mode",
+		reportAuthMethod,
+		reportCredentialSource,
+		"Discovered DC / service",
+		"Protocol",
+		"TLS version",
+		"Subject",
+		"Issuer",
+		"Subject alternative names",
+		"Cipher suite",
+		"Key exchange",
+		"Certificate key",
+		"Certificate signature",
+		reportTicketEncryption,
+		reportSessionKey,
+		"SSPI context protection",
+		reportValidityStart,
+		reportValidityEnd,
+		currentYearDateKey,
+		currentMonthDateKey,
+		currentDayDateKey,
+		"Start source",
+		"Scope / parent":
 		return true
 	default:
 		return false
@@ -374,11 +463,15 @@ var reportTechnicalName = regexp.MustCompile(
 )
 
 func htmlMonospace(styled string) string {
-	return `<code style="font-family:Consolas,&#39;Liberation Mono&#39;,monospace;font-size:inherit">` + styled + "</code>"
+	return `<code style="font-family:Consolas,&#39;Liberation Mono&#39;,monospace;` +
+		`font-size:inherit">` + styled + "</code>"
 }
 
 func formatHTMLTechnical(value, domain string) string {
-	formatter := reportFormatter{format: reportHTML, domain: domain}
+	formatter := reportFormatter{format: reportHTML, domain: domain,
+		color:         false,
+		domainPattern: nil,
+	}
 	return formatter.formatHTMLTechnical(value)
 }
 
@@ -401,7 +494,9 @@ func formatDomain(value string, format reportFormat, color bool, domain string) 
 		}
 		return value
 	}
-	formatter := reportFormatter{format: format, color: color, domain: domain}
+	formatter := reportFormatter{format: format, color: color, domain: domain,
+		domainPattern: nil,
+	}
 	return formatter.formatDomain(value)
 }
 

@@ -24,7 +24,10 @@ its [execution record](#phase-7-execution-record) distinguishes corrected defect
 from intentionally visible warnings. Phase 8 is also complete under its approved
 targeted scope; its [execution record](#phase-8-execution-record) records the
 structural reductions, preserved coverage and retained orchestration debt.
-Phase 9 is the next unblocked phase.
+Phase 9 is also complete under its approved production-wide/readability scope;
+its [execution record](#phase-9-execution-record) distinguishes eliminated
+initialization/readability findings from approved production and test debt.
+Phase 10 is the next unblocked phase.
 
 The executive assessment and finding evidence describe the review baseline,
 not an assertion that already resolved defects remain in current code.
@@ -1928,8 +1931,8 @@ rules; this is not a claim that every possible lint option is enabled.
 
 ### Follow-up phases executable by an LLM
 
-Historical Phases 0-6 remain complete. Phases 7-8 are complete as recorded below;
-Phases 9-11 remain open and should be executed in order as separate cohesive
+Historical Phases 0-6 remain complete. Phases 7-9 are complete as recorded below;
+Phases 10-11 remain open and should be executed in order as separate cohesive
 changes:
 
 1. **Phase 7 - correctness-oriented triage (L01-L03): complete.**
@@ -1956,7 +1959,7 @@ changes:
    paths retain or improve coverage; full race/vet, native smoke where applicable
    and all three lint gates pass. Do not promise zero complexity findings through
    arbitrary function splitting.
-3. **Phase 9 - explicit initialization and readability (L05).**
+3. **Phase 9 - explicit initialization and readability (L05): complete.**
    Work package-by-package, production and tests separately. Initialize required
    fields explicitly with intentional zero values, use existing fixture helpers
    where suitable, name repeated domain values, and wrap declarations/lines
@@ -2289,8 +2292,195 @@ weaker threshold, dependency upgrade or moved baseline accounts for the result.
 The repeated reassessment corrected an allocation regression and closed a missing
 accepted-cleanup characterization. No unreviewed finding remains within the
 approved five-boundary/six-wrapper/nine-fixture scope. Broader complexity and
-SDK/native/live coverage limitations remain explicit. **Phase 8 is complete;
-Phase 9 is next.** No push, tag or release is part of this closeout.
+SDK/native/live coverage limitations remain explicit. **Phase 8 is complete.**
+At that closeout, Phase 9 was next. No push, tag or release was part of it.
+
+### Phase 9 execution record
+
+**Reviewed source:** `5987057` (the committed Phase 8 closeout).
+**Approved scope:** production-wide L05 cleanup plus focused related test
+improvements, with the broader cosmetic test backlog retained explicitly.
+The user subsequently approved the remaining production signatures, numerical
+data/API limits and three additional line-count-only funlen warnings.
+This is structural work: public APIs, authentication and delivery policies,
+error identity, report schema, dependencies, source version and lint settings
+are unchanged. The automatic gate still compares against `10f974b`; no
+suppression, exclusion or baseline movement accounts for these results.
+
+#### Initialization and readability changes
+
+- Compiler-resolved AST/types tooling mapped all 73 production incomplete
+  struct literals before transformation. Small literals now state their
+  intentional zero fields. Wide SDK, TLS, command and report values start from
+  fresh typed zero state and assign meaningful fields, rather than spelling out
+  large recursive trees of irrelevant zeros. Constructors do not copy live
+  mutexes or introduce shared mutable state.
+- Credential initialization preserves nil versus nonnil-empty method lists,
+  password report hooks, timeout configuration, secret clearing and ownership.
+  Certificate submission still disables other credential/principal methods
+  with explicitly empty lists. Existing command-harness assertions cover these
+  contracts.
+- Named constants distinguish CLI flag names from SDK credential-source tokens,
+  and describe authentication/TLS modes, operational defaults, cleanup
+  allowances, JSON schema version, GSSAPI stages, AUTH replies and report column
+  roles. Windows-only reconciliation also named the existing 1,024-element
+  computer-name buffer capacity and the two GetComputerNameExW format values;
+  neither the allocation nor the selected Windows API formats changed.
+- Three focused [report-column helpers](../internal/mail/report_table.go)
+  centralize default, soft-wrapped and right-aligned column initialization.
+  They retain the external library's other zero defaults, header/body alignment
+  and wrapping behavior. No general builder or configuration framework was
+  added.
+- Production lines and constant strings were wrapped without changing decoded
+  text. Three production methods and four fake-session methods now follow
+  declaration order. Related command/session fixtures start from fresh zero
+  state; unrelated test literals and repeated test strings were not swept.
+
+Reassessment rejected an intermediate recursive-zero expansion that obscured
+intent, added seven raw funlen warnings and caused a misleading gosec finding
+for explicitly setting the deprecated/ignored
+`tls.Config.PreferServerCipherSuites` to false. Fresh zero-state TLS construction
+retains the original security configuration without that assignment or a
+suppression. The final patch has no new gosec or complexity-analyzer occurrence.
+
+#### Exact L05 results and retained dispositions
+
+Production occurrences, measured independently for each platform:
+
+| Analyzer | Linux before -> after | Windows before -> after | Darwin before -> after |
+| --- | ---: | ---: | ---: |
+| exhaustruct_v5 | 73 -> **0** | 73 -> **0** | 73 -> **0** |
+| goconst | 55 -> **0** | 55 -> **0** | 55 -> **0** |
+| funcorder | 3 -> **0** | 3 -> **0** | 3 -> **0** |
+| lll | 128 -> **12** | 128 -> **12** | 128 -> **12** |
+| mnd | 51 -> **19** | 52 -> **17** | 51 -> **19** |
+| Total | 310 -> **31** | 311 -> **29** | 310 -> **31** |
+
+The twelve retained wide declarations are individually accounted for:
+
+| File | Retained signature(s) |
+| --- | --- |
+| [kerberos.go](../cmd/ztmail/kerberos.go) | `chooseADCredentials` |
+| [local_sendmail.go](../cmd/ztmail/local_sendmail.go) | `submitLocalSendmail`, `sendmailFallback` |
+| [main.go](../cmd/ztmail/main.go) | `commandDependencies.run` |
+| [mtls.go](../cmd/ztmail/mtls.go) | `commandDependencies.runCertificateSubmission` |
+| [password.go](../cmd/ztmail/password.go) | `readPasswordCredentials` |
+| [submission.go](../cmd/ztmail/submission.go) | `prepareSubmission`, `commandDependencies.runGSSAPISubmission` |
+| [smtp.go](../internal/mail/smtp.go) | `deliver`, `dialRelayWithDialer` |
+| [tls_policy.go](../internal/mail/tls_policy.go) | `acceptableServerChain`, `verifyServerCertificate` |
+
+These are existing complexity-bearing boundaries. Wrapping their declaration
+lines reclassified existing complexity warnings as new diff-line findings.
+Their original declarations were retained, with lll still visible; proper
+simplification belongs to separately characterized complexity work, not
+arbitrary splits or a moved baseline.
+
+The seventeen shared mnd findings in
+[tls_report.go](../internal/mail/tls_report.go) are canonical NIST strength
+calibration values in the ECDSA table and signature, exchange and cipher return
+values. They remain readable numerical data, not artificial policy constants.
+The two additional Unix findings in
+[host_unix.go](../cmd/ztmail/host_unix.go) are the self-documenting SplitN limit
+`2` for resolver comment removal. A temporary name merely hid that API argument
+and reclassified an existing modernize suggestion; it was not retained.
+Windows has neither Unix finding and no remaining Windows-only L05 occurrence.
+
+The approved additional raw funlen warnings are solely line-count effects of
+explicit initialization and wrapping:
+
+| Function | Final counted lines | Limit |
+| --- | ---: | ---: |
+| `jsonSnapshotTables` in [report_json.go](../internal/mail/report_json.go) | 64 | 60 |
+| `validityTable` in [security_report.go](../internal/mail/security_report.go) | 103 | 60 |
+| `verifyServerCertificate` in [tls_policy.go](../internal/mail/tls_policy.go) | 70 | 60 |
+
+No branch, statement-count threshold violation or cognitive/cyclomatic finding
+was added to obtain these line counts. These three warnings remain visible and
+explicitly accepted; a green incremental gate is not a claim that they vanished.
+
+Retained test-only L05 debt is **1,719 Linux**, **1,714 Windows** and
+**1,717 Darwin** occurrences, each fourteen fewer than its Phase 8 baseline.
+Linux has 787 exhaustruct, 647 goconst and 285 lll occurrences; Windows has
+787/644/283 and Darwin 787/645/285 respectively. Test funcorder declined from
+four to zero on every platform. These are approved deferred cosmetic findings,
+not an assertion that the whole test tree has been cleaned.
+
+#### Behavioral and performance reassessment
+
+The new [column characterization](../internal/mail/report_table_test.go) checks
+the complete default and right-aligned configurations and exact soft-wrap
+output, including `"one  \ntwo  \nthree"` padding. An initial unpadded test
+expectation was corrected to the existing external-library contract, not by
+changing production output. CLI `--help` is byte-for-byte identical against an
+immutable pre-phase source overlay. Existing JSON/text/HTML report, credential,
+SMTP acceptance/uncertainty, cleanup and cancellation tests remain green.
+
+This phase makes no CPU/RAM improvement claim. Serial alternating-order paired
+benchmarks used Go 1.26.9, linux/amd64, the same QEMU host and GOMAXPROCS=2.
+The 21-row message/report comparison used ten samples per variant and 200 ms
+per benchmark. Message allocation counts were unchanged, and no B/op or
+allocation-count row showed a significant increase. All report timing rows
+were nonsignificant; the folded 4 KiB message row initially showed +9.80%
+(p=.011), and a longer twenty-sample follow-up still showed +2.79% (p=.038).
+Neither result was silently dismissed.
+
+Investigation found a changed zero-store order in mailbox formatting and a
+different test-link layout. The final literal follows field declaration order,
+and the final production comparison uses identical pre-phase test files on
+both sides. Normalized instruction sequences for all seven inspected
+parser/envelope functions match the baseline (relocation addresses ignored).
+The final twenty-sample, one-second folded-header comparison was:
+
+| Input | Before | After | Timing comparison | Allocations before -> after |
+| --- | ---: | ---: | --- | ---: |
+| 2 KiB | 37.03 us | 36.97 us | nonsignificant, p=.314 | 163 -> 163 |
+| 4 KiB | 60.16 us | 61.06 us | nonsignificant, p=.211 | 202 -> 202 |
+| 8 KiB | 99.07 us | 100.23 us | nonsignificant, p=.478 | 272 -> 272 |
+
+B/op also remained nonsignificant in all three final rows. These checks do not
+prove performance equivalence or isolate the earlier timing difference's
+cause; they establish no confirmed final hot-path regression. No speculative
+optimization, cache, pool, concurrency or dependency was added to chase noise.
+The benchmark binaries both used Go 1.26.9. Only the task-local benchstat analysis
+tool was built with auto-selected Go 1.26.11; application manifests and
+toolchain selection did not change.
+
+#### Final validation and completion
+
+| Complete analyzer occurrences | Linux | Windows | Darwin |
+| --- | ---: | ---: | ---: |
+| Phase 8 baseline | 2,524 | 2,520 | 2,519 |
+| Phase 9 final | **2,234** | **2,227** | **2,229** |
+| Net reduction | **290** | **293** | **290** |
+| New findings against fixed `10f974b` gate | **0** | **0** | **0** |
+
+The complete analyzer delta is exactly the L05 reductions above plus the three
+approved line-count-only funlen additions on each platform. Other analyzer
+counts are unchanged; overlapping platform reports are not unique bug counts.
+All requested analyzers remain enabled and automatically wired into Make/CI.
+
+- `make test` passed, including formatting, pinned lint/gate, release-note
+  checks, shuffled race tests and vet. After the last source adjustment, a fresh
+  full `-race -shuffle=on -count=2` run passed in all three packages:
+  **3,278 passing test/subtest events**, six expected helper/environment skip
+  events, **91.9%** overall statement coverage. Explicit assignments change
+  statement denominators; the coverage percentage is not a new branch-coverage
+  claim.
+- All three complete lint reports and gates were regenerated after the final
+  source adjustment. CGO-free native-tag vet/build and CLI linking passed for
+  Linux/Windows/Darwin on amd64 and arm64. Windows amd64 and Darwin arm64
+  native-tag CLI tests linked; actual offline Linux native smoke passed.
+- Windows/macOS were cross-checked, not executed natively in this phase.
+  No live AD/SMTP, interactive password, domain-joined SSPI, release or production
+  certification was attempted. Formatter/analysis tools, logs and benchmark
+  binaries are task-local, not new application dependencies or workspace code.
+
+Repeated reassessment corrected over-expanded initialization, a misleading TLS
+analyzer trigger, output-test expectations, Windows-only inventory omissions
+and hot-path initialization order. Every remaining in-scope diagnostic has the
+approved visible disposition above. **Phase 9 is complete; Phase 10 is next.**
+Broader complexity, cosmetic test debt and native/live coverage limits remain
+explicit. No push, tag or release is part of this closeout.
 
 ## Reusable task prompt
 

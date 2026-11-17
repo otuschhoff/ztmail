@@ -79,12 +79,13 @@ func keyExchangeStrength(state tls.ConnectionState) (string, int) {
 	case tls.SecP384r1MLKEM1024:
 		return state.CurveID.String() + " (classical P-384 component only)", 192
 	case 0:
-		if state.Version == tls.VersionTLS12 && strings.HasPrefix(tls.CipherSuiteName(state.CipherSuite), "TLS_RSA_WITH_") &&
+		if state.Version == tls.VersionTLS12 &&
+			strings.HasPrefix(tls.CipherSuiteName(state.CipherSuite), "TLS_RSA_WITH_") &&
 			len(state.PeerCertificates) > 0 {
 			key, strength := publicKeyStrength(state.PeerCertificates[0].PublicKey)
 			return "RSA key transport / " + key, strength
 		}
-		return "Unavailable", 0
+		return reportUnavailable, 0
 	default:
 		return state.CurveID.String() + " (unsupported strength)", 0
 	}
@@ -156,7 +157,7 @@ func verifiedCertificateStrength(state tls.ConnectionState) (int, string) {
 
 func equivalentStrength(bits int) string {
 	if bits == 0 {
-		return "Unavailable"
+		return reportUnavailable
 	}
 	return fmt.Sprintf("~%dbit", bits)
 }
@@ -191,12 +192,22 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 			table.Row{"Certificate signature", cert.SignatureAlgorithm.String(), "-"},
 		)
 	} else {
-		rows = append(rows, table.Row{"Certificate", "Unavailable"})
+		rows = append(rows, table.Row{"Certificate", reportUnavailable})
 	}
 	chain, _ := verifiedCertificateStrength(state)
-	cryptoRows = append(cryptoRows, table.Row{"Verified certificate chain", "Weakest verified certificate key/signature", equivalentStrength(chain)})
+	cryptoRows = append(
+		cryptoRows,
+		table.Row{
+			"Verified certificate chain",
+			"Weakest verified certificate key/signature",
+			equivalentStrength(chain),
+		},
+	)
 	overall, reason := overallTLSStrength(state)
-	cryptoRows = append(cryptoRows, table.Row{"TLS overall strength", "Weakest observable TLS component", equivalentStrength(overall)})
+	cryptoRows = append(
+		cryptoRows,
+		table.Row{"TLS overall strength", "Weakest observable TLS component", equivalentStrength(overall)},
+	)
 	if reason != "" {
 		cryptoRows = append(cryptoRows, table.Row{"TLS estimate limitation", reason, "-"})
 	}
@@ -244,10 +255,12 @@ func (r *TestReport) tlsDetailsTable() reportTable {
 		rows = []table.Row{{"Status", status}}
 	}
 	return reportTable{
-		header: table.Row{"Property", "Details"},
+		header: table.Row{reportProperty, "Details"},
 		rows:   rows, configs: []table.ColumnConfig{
-			{Number: 2, WidthMax: 76},
+			reportColumn(reportDetailColumn, reportDetailWidth),
 		},
+
+		currentDateUTC: "",
 	}
 }
 
@@ -255,6 +268,37 @@ func (r *TestReport) renderTLSDetails(format reportFormat) string {
 	return r.renderTLSDetailsTables(format, reportTables{
 		tls: r.tlsDetailsTable(), authentication: r.authenticationTable(),
 		crypto: r.cryptoTable(), validity: r.validityTable(),
+
+		summary: reportTable{
+			header:         nil,
+			rows:           nil,
+			configs:        nil,
+			currentDateUTC: "",
+		},
+		issues: reportTable{
+			header:         nil,
+			rows:           nil,
+			configs:        nil,
+			currentDateUTC: "",
+		},
+		runtime: reportTable{
+			header:         nil,
+			rows:           nil,
+			configs:        nil,
+			currentDateUTC: "",
+		},
+		dcs: reportTable{
+			header:         nil,
+			rows:           nil,
+			configs:        nil,
+			currentDateUTC: "",
+		},
+		timings: reportTable{
+			header:         nil,
+			rows:           nil,
+			configs:        nil,
+			currentDateUTC: "",
+		},
 	})
 }
 

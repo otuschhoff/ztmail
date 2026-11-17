@@ -10,6 +10,8 @@ import (
 	"strings"
 )
 
+const defaultSenderDirectoryMode = 0o700
+
 func defaultSenderPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -62,7 +64,7 @@ func writeDefaultSender(value string) (path string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), defaultSenderDirectoryMode); err != nil {
 		return "", fmt.Errorf("create default sender directory: %w", err)
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".default-from-*")
@@ -108,7 +110,7 @@ func validateDefaultSenderAction(o operationOptions, recipients []string) error 
 	if o.from != "" || o.readHeaders {
 		return errors.New("default sender management does not accept -f or -t")
 	}
-	if o.setDefaultFromAD && o.auth != "auto" {
+	if o.setDefaultFromAD && o.auth != credentialSourceAuto {
 		return errors.New("--set-default-from-ad requires --cred-source auto to permit password fallback")
 	}
 	return nil
@@ -165,7 +167,11 @@ func manageDefaultSender(ctx context.Context, o operationOptions, out, log io.Wr
 	return err
 }
 
-func (deps commandDependencies) lookupDefaultSender(ctx context.Context, o operationOptions, log io.Writer) (string, error) {
+func (deps commandDependencies) lookupDefaultSender(
+	ctx context.Context,
+	o operationOptions,
+	log io.Writer,
+) (string, error) {
 	if _, err := parseDNSServers(o.dnsServers); err != nil {
 		return "", err
 	}

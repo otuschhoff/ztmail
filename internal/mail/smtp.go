@@ -51,6 +51,12 @@ type gssAuth struct {
 	localFailure bool
 }
 
+const (
+	gssStageMutualAuthentication = 0
+	gssStageSASLNegotiation      = 1
+	gssStageComplete             = 2
+)
+
 // Snapshot cancellation at the failed I/O boundary, not after reporting or cleanup.
 func smtpIOCause(ctx context.Context, err error) error {
 	if err == nil {
@@ -101,14 +107,14 @@ func (a *gssAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
 
 func (a *gssAuth) Next(challenge []byte, more bool) ([]byte, error) {
 	if !more {
-		if a.stage != 2 {
+		if a.stage != gssStageComplete {
 			return nil, errors.New("relay completed AUTH before GSSAPI mutual authentication and SASL negotiation")
 		}
 		a.confirmed = true
 		return nil, nil
 	}
 	switch a.stage {
-	case 0:
+	case gssStageMutualAuthentication:
 		token, done, err := a.security.Step(challenge)
 		if err != nil {
 			a.localFailure = true
@@ -116,7 +122,7 @@ func (a *gssAuth) Next(challenge []byte, more bool) ([]byte, error) {
 			return nil, fmt.Errorf("GSSAPI mutual authentication: %w", err)
 		}
 		if done {
-			a.stage = 1
+			a.stage = gssStageSASLNegotiation
 			a.report.Step("GSSAPI mutual authentication", nil, "server identity verified")
 		}
 		if err := CheckOutput(nil, a.report, false); err != nil {
@@ -128,7 +134,7 @@ func (a *gssAuth) Next(challenge []byte, more bool) ([]byte, error) {
 			token = []byte{}
 		}
 		return token, nil
-	case 1:
+	case gssStageSASLNegotiation:
 		response, err := a.security.Negotiate(challenge)
 		if err == nil && len(response) == 0 {
 			err = errors.New("empty GSSAPI SASL negotiation response")
@@ -139,7 +145,7 @@ func (a *gssAuth) Next(challenge []byte, more bool) ([]byte, error) {
 			a.localFailure = true
 			return nil, fmt.Errorf("AD GSSAPI SASL negotiation: %w", err)
 		}
-		a.stage = 2
+		a.stage = gssStageComplete
 		return response, nil
 	default:
 		return nil, errors.New("unexpected extra SMTP AUTH challenge")
@@ -154,7 +160,7 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	}()
 	o.report.AuthenticationMethod(o.auth)
 	if o.auth == AuthGSSAPI || o.auth == "" {
-		o.report.Value("SPN", o.spn)
+		o.report.Value(reportSPN, o.spn)
 	}
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
@@ -162,7 +168,9 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 	var tlsConfig *tls.Config
-	evidence := &AuthenticationResult{Method: o.auth}
+	evidence := new(AuthenticationResult)
+	evidence.Method = o.auth
+
 	if evidence.Method == "" {
 		evidence.Method = AuthGSSAPI
 	}
@@ -174,7 +182,7 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 		}
 		reportAuthentication(o, *evidence)
 	}()
-	if o.tlsMode != "off" {
+	if o.tlsMode != tlsOff {
 		var configured *AuthenticationResult
 		tlsConfig, configured, err = authenticationTLS(o, log)
 		if err != nil {
@@ -225,7 +233,7 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	stop := context.AfterFunc(ctx, conn.close)
 	defer stop()
 	var transport net.Conn = &conn
-	if o.tlsMode == "implicit" {
+	if o.tlsMode == tlsImplicit {
 		secure := tls.Client(&conn, tlsConfig)
 		tlsDone := o.report.Measure("SMTP implicit TLS")
 		// The connection deadline and cancellation closer interrupt TLS while
@@ -292,7 +300,11 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 		}
 		var security SecurityContext
 		security, err = gssBackend.NewSecurityContext(ctx, o.spn, state)
-		o.report.Step("SMTP GSSAPI security context", err, fmt.Sprintf("SPN=%q TLS channel binding available=%t", o.spn, state != nil))
+		o.report.Step(
+			"SMTP GSSAPI security context",
+			err,
+			fmt.Sprintf("SPN=%q TLS channel binding available=%t", o.spn, state != nil),
+		)
 		if err != nil {
 			return fmt.Errorf("AD SMTP security context: %w", err)
 		}
@@ -365,7 +377,7 @@ func upgradeSMTPTransport(
 	config *tls.Config,
 	evidence *AuthenticationResult,
 ) error {
-	if o.tlsMode == "required" {
+	if o.tlsMode == tlsRequired {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			o.report.Step("SMTP STARTTLS", errors.New("relay does not offer STARTTLS"), "")
 			return errors.New("relay does not offer STARTTLS; refusing an unencrypted submission")
@@ -380,7 +392,7 @@ func upgradeSMTPTransport(
 		if err != nil {
 			return fmt.Errorf("SMTP STARTTLS: %w", err)
 		}
-	} else if o.tlsMode == "off" {
+	} else if o.tlsMode == tlsOff {
 		o.report.Line("SKIP", "TLS", "explicitly disabled; no confidentiality")
 	}
 	return nil
@@ -476,7 +488,11 @@ func sendSMTPData(ctx context.Context, c *smtp.Client, from string, recipients [
 	}
 	for _, recipient := range recipients {
 		if err := c.Rcpt(recipient); err != nil {
-			return fmt.Errorf("SMTP RCPT TO %s (message not sent to any recipient): %w", recipient, smtpIOCause(ctx, err))
+			return fmt.Errorf(
+				"SMTP RCPT TO %s (message not sent to any recipient): %w",
+				recipient,
+				smtpIOCause(ctx, err),
+			)
 		}
 	}
 	w, err := c.Data()
@@ -487,7 +503,11 @@ func sendSMTPData(ctx context.Context, c *smtp.Client, from string, recipients [
 		return fmt.Errorf("write message: %w: %w", ErrDeliveryUncertain, smtpIOCause(ctx, err))
 	}
 	if err := w.Close(); err != nil {
-		return fmt.Errorf("relay did not confirm message acceptance: %w: %w", ErrDeliveryUncertain, smtpIOCause(ctx, err))
+		return fmt.Errorf(
+			"relay did not confirm message acceptance: %w: %w",
+			ErrDeliveryUncertain,
+			smtpIOCause(ctx, err),
+		)
 	}
 	return nil
 }
@@ -597,7 +617,11 @@ func dialRelayWithDialer(ctx context.Context, o options, backend Resolver, dial 
 		conn, err := dial(work, "tcp", net.JoinHostPort(address.String(), strconv.Itoa(o.port)))
 		cancel()
 		if err == nil {
-			o.report.Step("SMTP TCP connection", nil, fmt.Sprintf("target=%q peer=%q", o.relay, conn.RemoteAddr().String()))
+			o.report.Step(
+				"SMTP TCP connection",
+				nil,
+				fmt.Sprintf("target=%q peer=%q", o.relay, conn.RemoteAddr().String()),
+			)
 		} else {
 			o.report.Step("SMTP TCP connection", err, "")
 		}

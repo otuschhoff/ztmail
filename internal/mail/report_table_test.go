@@ -14,6 +14,30 @@ const (
 	tableFixtureValue = "value"
 )
 
+func TestReportColumnInitializationPreservesStyles(t *testing.T) {
+	var expected table.ColumnConfig
+	expected.Number, expected.WidthMax = 2, 76
+	if got := reportColumn(2, 76); !reflect.DeepEqual(got, expected) {
+		t.Fatalf("default column changed: %#v", got)
+	}
+	wrapped := softWrappedReportColumn(2, 76)
+	if wrapped.WidthMaxEnforcer == nil {
+		t.Fatal("soft wrapping is missing")
+	}
+	if got := wrapped.WidthMaxEnforcer("one two three", 5); got != "one  \ntwo  \nthree" {
+		t.Fatalf("soft wrapping changed: %q", got)
+	}
+	wrapped.WidthMaxEnforcer = nil
+	if !reflect.DeepEqual(wrapped, expected) {
+		t.Fatalf("soft wrapping changed unrelated defaults: %#v", wrapped)
+	}
+	expected.WidthMax = 0
+	expected.Align, expected.AlignHeader = text.AlignRight, text.AlignRight
+	if got := rightAlignedReportColumn(2); !reflect.DeepEqual(got, expected) {
+		t.Fatalf("right alignment changed unrelated defaults: %#v", got)
+	}
+}
+
 func TestReportFormatterDomainReuse(t *testing.T) {
 	for _, domain := range []string{"", "corp.example", "corp[1].example"} {
 		for _, mode := range domainBenchmarkFormats {

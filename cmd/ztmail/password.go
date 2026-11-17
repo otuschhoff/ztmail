@@ -44,7 +44,9 @@ func (deps commandDependencies) openADPassword(ctx context.Context, o operationO
 	}
 	// Build the common AD configuration before asking for a secret.
 	configDone := o.report.Measure("AD source configuration")
-	settings, err := adOptionsForCredentials(o, kerberos.Options{Source: kerberos.SourcePassword, Realm: o.realm})
+	var credentials kerberos.Options
+	credentials.Source, credentials.Realm = kerberos.SourcePassword, o.realm
+	settings, err := adOptionsForCredentials(o, credentials)
 	configDone()
 	if err != nil {
 		return nil, err
@@ -66,7 +68,10 @@ func (deps commandDependencies) openADPassword(ctx context.Context, o operationO
 	}
 	terminal, err := deps.openTerminal()
 	if err != nil {
-		return nil, fmt.Errorf("password fallback requires a controlling terminal; message stdin is never used for credentials: %w", err)
+		return nil, fmt.Errorf(
+			"password fallback requires a controlling terminal; message stdin is never used for credentials: %w",
+			err,
+		)
 	}
 	principal, password, promptErr := readPasswordCredentials(ctx, terminal, guess, explicit != "", o.realm, o.report)
 	closeErr := terminal.Close()
@@ -75,8 +80,9 @@ func (deps commandDependencies) openADPassword(ctx context.Context, o operationO
 		return nil, errors.Join(promptErr, closeErr)
 	}
 	defer clear(password)
-	settings.Credentials = kerberos.Options{Source: kerberos.SourcePassword,
-		Principal: principal, Realm: o.realm, Password: string(password), Hooks: settings.Credentials.Hooks}
+	credentials.Principal, credentials.Password = principal, string(password)
+	credentials.Hooks = settings.Credentials.Hooks
+	settings.Credentials = credentials
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 	return deps.attemptAD(ctx, o, settings)

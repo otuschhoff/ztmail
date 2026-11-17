@@ -32,6 +32,15 @@ type adSession struct {
 	closeOwner      func(context.Context) error
 }
 
+const (
+	credentialSourceAuto   = "auto"
+	credentialSourceKeytab = string(kerberos.SourceKeytab)
+	credentialSourceCCache = string(kerberos.SourceCCache)
+	credentialSourceSSPI   = string(kerberos.SourceSSPI)
+	windowsPlatform        = "windows"
+	adCleanupTimeout       = 5 * time.Second
+)
+
 var errADCleanup = errors.New("AD credential cleanup failed")
 var errADCredentialsUnavailable = errors.New("AD credential acquisition unavailable")
 var errADNonCredentialFailure = errors.New("AD configuration or post-acquisition failure")
@@ -45,8 +54,17 @@ type adDNSFailure struct {
 }
 
 func (e *adDNSFailure) Error() string {
-	return fmt.Sprintf("AD DNS discovery failed for domain %q (realm %q): %s %s via %s: %v; check the DNS server or specify --dns-server with an AD-capable DNS server IP; use --verbose for the full credential and Kerberos errors",
-		e.domain, e.realm, strings.TrimPrefix(e.failure.Kind.String(), "Type"), e.failure.Stage, e.failure.Server, e.failure.Cause)
+	return fmt.Sprintf(
+		"AD DNS discovery failed for domain %q (realm %q): %s %s via %s: %v; check the DNS "+
+			"server or specify --dns-server with an AD-capable DNS server IP; use --verbose for "+
+			"the full credential and Kerberos errors",
+		e.domain,
+		e.realm,
+		strings.TrimPrefix(e.failure.Kind.String(), "Type"),
+		e.failure.Stage,
+		e.failure.Server,
+		e.failure.Cause,
+	)
 }
 
 func (e *adDNSFailure) Unwrap() error { return e.cause }
@@ -64,15 +82,18 @@ func summarizeADFailure(o operationOptions, err error) error {
 }
 
 func credentialOptions(o operationOptions) (kerberos.Options, error) {
-	credentials := kerberos.Options{Realm: o.realm, Principal: o.principal}
+	var credentials kerberos.Options
+	credentials.Realm = o.realm
+	credentials.Principal = o.principal
+
 	switch {
-	case o.auth != "auto":
+	case o.auth != credentialSourceAuto:
 		credentials.Source = kerberos.Source(o.auth)
 	case o.keytab != "":
 		credentials.Source = kerberos.SourceKeytab
 	case o.ccache != "":
 		credentials.Source = kerberos.SourceCCache
-	case runtime.GOOS == "windows":
+	case runtime.GOOS == windowsPlatform:
 		credentials.Source = kerberos.SourceSSPI
 	default:
 		credentials.Source = kerberos.SourceCCache
@@ -86,7 +107,7 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 		if path == "" {
 			path = os.Getenv("KRB5CCNAME")
 		}
-		if path == "" && runtime.GOOS != "windows" {
+		if path == "" && runtime.GOOS != windowsPlatform {
 			path = fmt.Sprintf("/tmp/krb5cc_%d", os.Getuid())
 		}
 		if path == "" {
@@ -106,7 +127,8 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 func cachePath(path string) (string, error) {
 	if strings.HasPrefix(path, "FILE:") {
 		path = strings.TrimPrefix(path, "FILE:")
-	} else if i := strings.IndexByte(path, ':'); i >= 0 && !(i == 1 && len(path) > 2 && (path[2] == '\\' || path[2] == '/')) {
+	} else if i := strings.IndexByte(path, ':'); i >= 0 &&
+		!(i == 1 && len(path) > 2 && (path[2] == '\\' || path[2] == '/')) {
 		return "", errors.New("only read-only FILE credential caches are supported; specify --ccache or --keytab")
 	}
 	if path == "" {
@@ -124,10 +146,16 @@ func adOptions(o operationOptions) (adclient.ADOptions, error) {
 }
 
 func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (adclient.ADOptions, error) {
-	dns := addns.Options{Domain: o.domain, RecursionProbeZone: o.dnsProbeZone,
-		QualificationPolicy: addns.QualificationOptimistic}
+	var dns addns.Options
+	dns.Domain = o.domain
+	dns.RecursionProbeZone = o.dnsProbeZone
+	dns.QualificationPolicy = addns.QualificationOptimistic
+
 	if o.report != nil {
-		dns.Diagnostics = addns.DiagnosticOptions{Enabled: true, Observe: o.report.DNSDiagnostic}
+		dns.Diagnostics = addns.DiagnosticOptions{Enabled: true, Observe: o.report.DNSDiagnostic,
+			Timeout:     0,
+			MinInterval: 0,
+		}
 	}
 	var err error
 	dns.Bootstrap, err = parseDNSServers(o.dnsServers)
@@ -137,22 +165,40 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 	if len(dns.Bootstrap) != 0 {
 		dns.BootstrapMethods = []addns.BootstrapMethod{addns.BootstrapExplicit}
 	}
-	trust, err := adclient.NewTrust(adclient.TrustPolicy{Protection: "tls", CAFile: o.ldapCA})
+	trust, err := adclient.NewTrust(adclient.TrustPolicy{Protection: "tls", CAFile: o.ldapCA,
+		Revocation: "",
+	})
 	if err != nil {
 		return adclient.ADOptions{}, fmt.Errorf("LDAP TLS trust: %w", err)
 	}
-	settings := adclient.ADOptions{DNS: dns, Credentials: credentials, Trust: trust, Protection: "tls"}
+	var settings adclient.ADOptions
+	settings.DNS = dns
+	settings.Credentials = credentials
+	settings.Trust = trust
+	settings.Protection = "tls"
+
 	if o.report != nil {
 		settings.DNSSummary = o.report.DNSSummary
 		if o.debug {
 			settings.Discovery.Inventory = o.report.Inventory
 			settings.Hooks.Trace = o.report.Trace
 		}
-		hooks := observe.Hooks{Observe: o.report.Operation, Exchange: o.report.Exchange}
+		hooks := observe.Hooks{Observe: o.report.Operation, Exchange: o.report.Exchange,
+			Logger: nil,
+			Trace:  nil,
+		}
 		hooks.Trace = settings.Hooks.Trace
 		settings.Hooks = hooks
-		settings.Credentials.Hooks = observe.Hooks{Observe: o.report.Operation}
-		settings.Discovery.Hooks = observe.Hooks{Observe: o.report.Operation}
+		settings.Credentials.Hooks = observe.Hooks{Observe: o.report.Operation,
+			Logger:   nil,
+			Exchange: nil,
+			Trace:    nil,
+		}
+		settings.Discovery.Hooks = observe.Hooks{Observe: o.report.Operation,
+			Logger:   nil,
+			Exchange: nil,
+			Trace:    nil,
+		}
 	}
 	return settings, nil
 }
@@ -162,14 +208,19 @@ func openAD(ctx context.Context, o operationOptions) (*adSession, error) {
 }
 
 func (deps commandDependencies) openAD(ctx context.Context, o operationOptions) (*adSession, error) {
-	session, err := chooseADCredentials(ctx, o, func(ctx context.Context, attempt operationOptions) (*adSession, error) {
-		if !o.passwordPrompt {
+	session, err := chooseADCredentials(
+		ctx,
+		o,
+		func(ctx context.Context, attempt operationOptions) (*adSession, error) {
+			if !o.passwordPrompt {
+				return deps.openADSource(ctx, attempt)
+			}
+			ctx, cancel := context.WithTimeout(ctx, o.timeout)
+			defer cancel()
 			return deps.openADSource(ctx, attempt)
-		}
-		ctx, cancel := context.WithTimeout(ctx, o.timeout)
-		defer cancel()
-		return deps.openADSource(ctx, attempt)
-	}, deps.openADPassword)
+		},
+		deps.openADPassword,
+	)
 	return session, summarizeADFailure(o, err)
 }
 
@@ -184,11 +235,11 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 	issuesStart := o.report.IssueCheckpoint()
 	var sources []string
 	if o.keytab != "" {
-		sources = append(sources, "keytab")
+		sources = append(sources, credentialSourceKeytab)
 	}
-	sources = append(sources, "ccache")
-	if runtime.GOOS == "windows" {
-		sources = append(sources, "sspi")
+	sources = append(sources, credentialSourceCCache)
+	if runtime.GOOS == windowsPlatform {
+		sources = append(sources, credentialSourceSSPI)
 	}
 	var failures []error
 	for _, source := range sources {
@@ -197,10 +248,10 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 		}
 		attempt := o
 		attempt.auth = source
-		if source != "keytab" {
+		if source != credentialSourceKeytab {
 			attempt.keytab = ""
 		}
-		if source != "ccache" {
+		if source != credentialSourceCCache {
 			attempt.ccache = ""
 		}
 		session, err := trySource(ctx, attempt)
@@ -258,7 +309,11 @@ func (deps commandDependencies) openADSource(ctx context.Context, o operationOpt
 	configDone := o.report.Measure("AD source configuration")
 	settings, err := adOptions(o)
 	configDone()
-	o.report.Step("AD source configuration", err, fmt.Sprintf("source=%q principal=%q", settings.Credentials.Source, settings.Credentials.Principal))
+	o.report.Step(
+		"AD source configuration",
+		err,
+		fmt.Sprintf("source=%q principal=%q", settings.Credentials.Source, settings.Credentials.Principal),
+	)
 	err = mail.JoinOutput(err, nil, o.report, false)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errADNonCredentialFailure, err)
@@ -306,12 +361,20 @@ func principalCandidates(entries []keytab.EntryMetadata, realm string) ([]string
 		}
 	}
 	if len(candidates) == 0 {
-		return nil, fmt.Errorf("keytab has no user or host account principals in %s (service principals ignored); check --realm or specify --principal explicitly", realm)
+		return nil, fmt.Errorf(
+			"keytab has no user or host account principals in %s (service principals ignored); "+
+				"check --realm or specify --principal explicitly",
+			realm,
+		)
 	}
 	return candidates, nil
 }
 
-func selectADSession(ctx context.Context, candidates []string, try func(context.Context, string) (*adSession, error)) (*adSession, error) {
+func selectADSession(
+	ctx context.Context,
+	candidates []string,
+	try func(context.Context, string) (*adSession, error),
+) (*adSession, error) {
 	var failures []error
 	for _, principal := range candidates {
 		if err := ctx.Err(); err != nil {
@@ -327,19 +390,27 @@ func selectADSession(ctx context.Context, candidates []string, try func(context.
 			break
 		}
 	}
-	return nil, errors.Join(append([]error{errors.New("no usable AD credential identity; all principal attempts failed")}, failures...)...)
+	return nil, errors.Join(
+		append([]error{errors.New("no usable AD credential identity; all principal attempts failed")}, failures...)...)
 }
 
 func openADAttempt(ctx context.Context, o operationOptions, settings adclient.ADOptions) (_ *adSession, err error) {
-	o.report.Line("INFO", "AD identity attempt", fmt.Sprintf("source=%q principal=%q realm=%q (empty principal means auto-selection)",
-		settings.Credentials.Source, settings.Credentials.Principal, settings.Credentials.Realm))
+	o.report.Line(
+		"INFO",
+		"AD identity attempt",
+		fmt.Sprintf("source=%q principal=%q realm=%q (empty principal means auto-selection)",
+			settings.Credentials.Source, settings.Credentials.Principal, settings.Credentials.Realm),
+	)
 	if err := mail.CheckOutput(nil, o.report, false); err != nil {
 		return nil, err
 	}
 	setupDone := o.report.Measure("AD client setup")
 	client, err := adclient.NewAD(settings)
 	setupDone()
-	session := &adSession{client: client, report: o.report}
+	session := new(adSession)
+	session.client = client
+	session.report = o.report
+
 	if client != nil {
 		session.closeOwner = client.Close
 	}
@@ -388,34 +459,32 @@ func openADAttempt(ctx context.Context, o operationOptions, settings adclient.AD
 		mailbox, err = mail.LookupCanonicalMail(ctx, client, session.identity, candidates)
 		session.mail, session.hostWithoutMail = mailbox.Address, mailbox.HostWithoutMail
 		if err == nil && session.hostWithoutMail {
-			o.report.Line("WARN", "Canonical AD mail lookup", "host directory account has no canonical mailbox; authenticated host credentials retained")
+			o.report.Line(
+				"WARN",
+				"Canonical AD mail lookup",
+				"host directory account has no canonical mailbox; authenticated host credentials retained",
+			)
 		} else {
-			o.report.Step("Canonical AD mail lookup", err, fmt.Sprintf("principal=%q mail=%q", session.identity.Principal, session.mail))
+			o.report.Step("Canonical AD mail lookup", err,
+				fmt.Sprintf("principal=%q mail=%q", session.identity.Principal, session.mail))
 		}
 		err = mail.JoinOutput(err, nil, o.report, false)
 		if err != nil {
-			return nil, fmt.Errorf("canonical AD mail for %s (a sender override does not supply an authenticated own-recipient address): %w: %w", session.identity.Principal, errADNonCredentialFailure, err)
+			return nil, fmt.Errorf(
+				"canonical AD mail for %s (a sender override does not supply an authenticated own-recipient address): %w: %w",
+				session.identity.Principal,
+				errADNonCredentialFailure,
+				err,
+			)
 		}
 	} else {
-		o.report.Line("SKIP", "Canonical AD mail lookup", "configured sender override; LDAP lookup is not required by this authentication path")
+		o.report.Line("SKIP", "Canonical AD mail lookup",
+			"configured sender override; LDAP lookup is not required by this authentication path")
 	}
 	if err := mail.CheckOutput(nil, o.report, false); err != nil {
 		return nil, err
 	}
 	return session, nil
-}
-
-func (s *adSession) diagnoseDNS(ctx context.Context, lookupErr error) {
-	var receipt *addns.ResolutionError
-	if s.report == nil || !errors.As(lookupErr, &receipt) {
-		return
-	}
-	dns, err := s.client.DNS()
-	if err != nil {
-		s.report.Step("DNS failure diagnostics", err, "")
-		return
-	}
-	dns.Diagnose(ctx, lookupErr)
 }
 
 func reportCredentialSource(report *testReport, source kerberos.Source, credentials kerberos.Options) {
@@ -438,9 +507,22 @@ func (s *adSession) Close() error {
 	if s.releaseLease != nil {
 		s.releaseLease()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), adCleanupTimeout)
 	defer cancel()
 	return s.closeOwner(ctx)
+}
+
+func (s *adSession) diagnoseDNS(ctx context.Context, lookupErr error) {
+	var receipt *addns.ResolutionError
+	if s.report == nil || !errors.As(lookupErr, &receipt) {
+		return
+	}
+	dns, err := s.client.DNS()
+	if err != nil {
+		s.report.Step("DNS failure diagnostics", err, "")
+		return
+	}
+	dns.Diagnose(ctx, lookupErr)
 }
 
 func (s *adSession) closeFailedAttempt(ctx context.Context, err error) error {

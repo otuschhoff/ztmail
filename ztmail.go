@@ -212,13 +212,25 @@ func New(o Options) (*Client, error) {
 		return nil, errors.New("TLS mode must be required, implicit, or off")
 	}
 	if o.Timeout == 0 {
-		o.Timeout = 60 * time.Second
+		o.Timeout = time.Minute
 	}
 	if o.Timeout < 0 {
 		return nil, errors.New("timeout must be positive")
 	}
 	prepared, err := mail.PrepareAuthentication(mail.Config{Auth: o.Auth, ClientCertificate: o.ClientCertificate,
-		ServerTrust: o.ServerTrust, TLSMode: string(o.TLS)})
+		ServerTrust: o.ServerTrust, TLSMode: string(o.TLS),
+		Relay:          "",
+		Hello:          "",
+		SPN:            "",
+		From:           "",
+		Port:           0,
+		Timeout:        0,
+		Test:           false,
+		TestMail:       false,
+		Report:         nil,
+		Warning:        nil,
+		Authentication: nil,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +238,10 @@ func New(o Options) (*Client, error) {
 	if o.LDAPRaceCandidates < 0 || o.LDAPRaceCandidates > 8 {
 		return nil, errors.New("LDAPRaceCandidates must be between 0 and 8")
 	}
-	client := &Client{options: o, preparedTrust: prepared}
+	client := &Client{options: o, preparedTrust: prepared,
+		acquire:  nil,
+		resolver: nil,
+	}
 	client.resolver = mail.ADResolver{Client: o.AD}
 	if o.Auth == AuthGSSAPI {
 		client.acquire = func(ctx context.Context) (session, error) {
@@ -256,7 +271,12 @@ func (c *Client) Test(ctx context.Context, report io.Writer) (Result, error) {
 	if report == nil {
 		return Result{}, errors.New("test report writer is required")
 	}
-	return c.send(ctx, Message{}, report, true)
+	return c.send(ctx, Message{
+		Recipients:     nil,
+		Data:           nil,
+		From:           "",
+		ReadRecipients: false,
+	}, report, true)
 }
 
 func (c *Client) send(ctx context.Context, message Message, output io.Writer, test bool) (result Result, err error) {
@@ -291,7 +311,11 @@ func (c *Client) send(ctx context.Context, message Message, output io.Writer, te
 			targetDetail += fmt.Sprintf(" realm=%q SPN=%q", c.options.Realm, c.options.SPN)
 		}
 		report.Line("INFO", "Target configuration", targetDetail)
-		report.Line("INFO", "Borrowed AD owner", "owner and observation hooks remain application-owned; no credential prompting or owner closure")
+		report.Line(
+			"INFO",
+			"Borrowed AD owner",
+			"owner and observation hooks remain application-owned; no credential prompting or owner closure",
+		)
 	}
 	var data []byte
 	from := message.From
@@ -335,7 +359,11 @@ func (c *Client) send(ctx context.Context, message Message, output io.Writer, te
 	}()
 	result.Identity, err = credentials.identity()
 	if err == nil && !strings.EqualFold(result.Identity.Realm, c.options.Realm) {
-		err = fmt.Errorf("AD identity realm %q does not match configured realm %q", result.Identity.Realm, c.options.Realm)
+		err = fmt.Errorf(
+			"AD identity realm %q does not match configured realm %q",
+			result.Identity.Realm,
+			c.options.Realm,
+		)
 	}
 	report.Step("Credential identity", err, fmt.Sprintf("principal=%q realm=%q krb/gssapi source=%q",
 		result.Identity.Principal, result.Identity.Realm, result.Identity.Source))
@@ -355,7 +383,11 @@ func (c *Client) send(ctx context.Context, message Message, output io.Writer, te
 		mailbox, err = credentials.canonical(ctx, result.Identity)
 		canonical = mailbox.Address
 		if err == nil && mailbox.HostWithoutMail {
-			report.Line("WARN", "Canonical AD mail lookup", "host directory account has no canonical mailbox; authenticated host credentials retained")
+			report.Line(
+				"WARN",
+				"Canonical AD mail lookup",
+				"host directory account has no canonical mailbox; authenticated host credentials retained",
+			)
 		} else {
 			report.Step("Canonical AD mail lookup", err, fmt.Sprintf("mail=%q", canonical))
 		}
@@ -382,13 +414,22 @@ func (c *Client) send(ctx context.Context, message Message, output io.Writer, te
 	return c.submit(ctx, data, report, test, result, credentials)
 }
 
-func (c *Client) submit(ctx context.Context, data []byte, report *mail.TestReport, test bool, result Result, backend mail.Resolver) (Result, error) {
+func (c *Client) submit(
+	ctx context.Context,
+	data []byte,
+	report *mail.TestReport,
+	test bool,
+	result Result,
+	backend mail.Resolver,
+) (Result, error) {
 	err := mail.Deliver(ctx, mail.Config{Relay: c.options.Relay, Hello: c.options.Hostname, SPN: c.options.SPN,
 		Port: c.options.Port, TLSMode: string(c.options.TLS), Timeout: c.options.Timeout,
 		From: result.From, Test: test, Report: report,
 		Auth: c.options.Auth, ClientCertificate: c.options.ClientCertificate, ServerTrust: c.options.ServerTrust,
 		Authentication: func(authentication mail.AuthenticationResult) { result.Authentication = authentication },
-		Warning:        func(warning error) { result.Warnings = append(result.Warnings, warning) }}.WithPreparedTrust(c.preparedTrust),
+		Warning:        func(warning error) { result.Warnings = append(result.Warnings, warning) },
+		TestMail:       false,
+	}.WithPreparedTrust(c.preparedTrust),
 		result.Recipients, data, backend, io.Discard)
 	result.Accepted = !test && (err == nil || errors.Is(err, mail.ErrAcceptedOutput))
 	return result, err

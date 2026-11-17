@@ -140,21 +140,6 @@ type fakeSession struct {
 	ctxWork                            func(context.Context) error
 }
 
-func (s *fakeSession) identity() (kerberos.Identity, error) { return s.identityValue, s.identityErr }
-func (s *fakeSession) ticket(ctx context.Context, _ string) error {
-	if s.ctxWork != nil {
-		return s.ctxWork(ctx)
-	}
-	return s.ticketErr
-}
-func (s *fakeSession) canonical(context.Context, kerberos.Identity) (mail.CanonicalMailbox, error) {
-	s.canonicalCalls.Add(1)
-	if s.hostWithoutMail {
-		return mail.CanonicalMailbox{HostWithoutMail: true}, s.mailErr
-	}
-	return mail.CanonicalMailbox{Address: "alice@corp.example"}, s.mailErr
-}
-func (s *fakeSession) release() { s.releases.Add(1) }
 func (s *fakeSession) Resolve(context.Context, string) ([]netip.Addr, error) {
 	return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 }
@@ -162,6 +147,25 @@ func (s *fakeSession) NewSecurityContext(context.Context, string, *tls.Connectio
 	s.contexts.Add(1)
 	return &fakeContext{cleanupErr: s.cleanupErr}, s.securityErr
 }
+
+func (s *fakeSession) identity() (kerberos.Identity, error) { return s.identityValue, s.identityErr }
+
+func (s *fakeSession) ticket(ctx context.Context, _ string) error {
+	if s.ctxWork != nil {
+		return s.ctxWork(ctx)
+	}
+	return s.ticketErr
+}
+
+func (s *fakeSession) canonical(context.Context, kerberos.Identity) (mail.CanonicalMailbox, error) {
+	s.canonicalCalls.Add(1)
+	if s.hostWithoutMail {
+		return mail.CanonicalMailbox{HostWithoutMail: true}, s.mailErr
+	}
+	return mail.CanonicalMailbox{Address: "alice@corp.example"}, s.mailErr
+}
+
+func (s *fakeSession) release() { s.releases.Add(1) }
 
 type fakeContext struct{ cleanupErr error }
 
@@ -171,7 +175,11 @@ func (*fakeContext) Negotiate([]byte) ([]byte, error)  { return []byte("selectio
 func (c *fakeContext) Close() error                    { return c.cleanupErr }
 
 func newSession() *fakeSession {
-	return &fakeSession{identityValue: kerberos.Identity{Principal: "alice@CORP.EXAMPLE", Realm: "CORP.EXAMPLE", Source: kerberos.SourceCCache}}
+	s := new(fakeSession)
+	s.identityValue.Principal = "alice@CORP.EXAMPLE"
+	s.identityValue.Realm = "CORP.EXAMPLE"
+	s.identityValue.Source = kerberos.SourceCCache
+	return s
 }
 
 func testClient(t *testing.T, s *fakeSession) *Client {
@@ -294,7 +302,10 @@ func TestSendAndOwnership(t *testing.T) {
 			port, wire := server(t, mode)
 			client.options.Port = port
 			message := Message{Recipients: []string{"recipient@corp.example"},
-				Data:           []byte("From: original@corp.example\r\nSender: original@corp.example\r\nBcc: blind@corp.example\r\nSubject: test\r\n\r\n.\r\nBody.\r\n"),
+				Data: []byte(
+					"From: original@corp.example\r\nSender: original@corp.example\r\n" +
+						"Bcc: blind@corp.example\r\nSubject: test\r\n\r\n.\r\nBody.\r\n",
+				),
 				ReadRecipients: true}
 			if mode == "override" {
 				message.From = "override@corp.example"
@@ -361,7 +372,8 @@ func TestSendAndOwnership(t *testing.T) {
 					t.Fatalf("submission was retried: DATA count=%d", dataCommands)
 				}
 			}
-			if !bytes.Equal(message.Data, original) || len(message.Recipients) != 1 || s.releases.Load() != 1 || s.contexts.Load() != 1 {
+			if !bytes.Equal(message.Data, original) || len(message.Recipients) != 1 || s.releases.Load() != 1 ||
+				s.contexts.Load() != 1 {
 				t.Fatal("caller data mutated or lease/context lifetime incorrect")
 			}
 			lookup := mode != "override" && mode != "null"
@@ -392,7 +404,8 @@ func TestRecipientFallbackSend(t *testing.T) {
 			}
 			result, err := client.Send(context.Background(), message)
 			record := <-wire
-			if err != nil || record.err != nil || !result.Accepted || len(result.Recipients) == 0 || result.Recipients[0] != want {
+			if err != nil || record.err != nil || !result.Accepted || len(result.Recipients) == 0 ||
+				result.Recipients[0] != want {
 				t.Fatalf("fallback delivery: result=%+v err=%v wire=%v", result, err, record.err)
 			}
 			if !strings.Contains(strings.Join(record.commands, "\n"), "RCPT TO:<"+want+">") ||
@@ -452,7 +465,8 @@ func TestHostMissingMailboxRequiresSenderForSubmission(t *testing.T) {
 	client := testClient(t, s)
 	result, err := client.Send(t.Context(), Message{Recipients: []string{"recipient@corp.example"},
 		Data: []byte("Subject: test\r\n\r\nBody.\r\n")})
-	if err == nil || !strings.Contains(err.Error(), "specify Message.From") || result.Accepted || s.contexts.Load() != 0 {
+	if err == nil || !strings.Contains(err.Error(), "specify Message.From") || result.Accepted ||
+		s.contexts.Load() != 0 {
 		t.Fatalf("host submitted without a sender: %+v %v", result, err)
 	}
 }
@@ -531,11 +545,13 @@ func TestAcquisitionFailureAndReportErrors(t *testing.T) {
 	if _, err := client.Test(context.Background(), &report); !errors.Is(err, sourceErr) {
 		t.Fatalf("test acquisition failure lost: %v", err)
 	}
-	if !strings.Contains(report.String(), "[FAIL] Acquire credential lease") || !strings.Contains(report.String(), "[FAIL] Test") {
+	if !strings.Contains(report.String(), "[FAIL] Acquire credential lease") ||
+		!strings.Contains(report.String(), "[FAIL] Test") {
 		t.Fatalf("missing failed-step report: %s", &report)
 	}
 	writeErr := errors.New("report output unavailable")
-	if _, err := client.Test(context.Background(), brokenWriter{writeErr}); !errors.Is(err, writeErr) || !errors.Is(err, sourceErr) {
+	if _, err := client.Test(context.Background(), brokenWriter{writeErr}); !errors.Is(err, writeErr) ||
+		!errors.Is(err, sourceErr) {
 		t.Fatalf("report or acquisition failure lost: %v", err)
 	}
 }
@@ -594,7 +610,8 @@ func TestLibraryTestNeverSendsEmail(t *testing.T) {
 			t.Fatalf("test sent %q", command)
 		}
 	}
-	if !strings.Contains(report.String(), "Authentication") || !strings.Contains(report.String(), "OK") || !strings.Contains(report.String(), "Total runtime") {
+	if !strings.Contains(report.String(), "Authentication") || !strings.Contains(report.String(), "OK") ||
+		!strings.Contains(report.String(), "Total runtime") {
 		t.Fatalf("missing report: %s", &report)
 	}
 	for _, value := range []string{"Authentication method", "GSSAPI", "SPN", client.options.SPN} {

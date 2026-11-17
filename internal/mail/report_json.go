@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const reportJSONSchemaVersion = 2
+
 type jsonReportTable struct {
 	ID      string     `json:"id"`
 	Title   string     `json:"title"`
@@ -28,18 +30,23 @@ func (r *TestReport) jsonSnapshot() ([]byte, error) {
 
 func (r *TestReport) jsonSnapshotTables(tables reportTables) ([]byte, error) {
 	snapshot := jsonTestReport{
-		SchemaVersion:  2,
+		SchemaVersion:  reportJSONSchemaVersion,
 		SnapshotAt:     r.snapshotTime().UTC(),
 		SnapshotPhase:  "after_transport_authentication_before_data",
 		Authentication: r.authentication,
 		Notes: []string{
 			"DATA acceptance, QUIT and final cleanup are not included; consult the local report.",
 			"This report contains account names, credential paths and internal topology. Review before sharing.",
-			"TLS-only mode has no SMTP AUTH confirmation; certificate presentation is not relay authorization or DATA acceptance.",
+			"TLS-only mode has no SMTP AUTH confirmation; certificate presentation is not relay " +
+				"authorization or DATA acceptance.",
 		},
+
+		Tables: nil,
 	}
 	appendTable := func(id, title string, source reportTable) {
-		result := jsonReportTable{ID: id, Title: title, Rows: make([][]string, len(source.rows))}
+		result := jsonReportTable{ID: id, Title: title, Rows: make([][]string, len(source.rows)),
+			Columns: nil,
+		}
 		if source.header == nil {
 			result.Columns = []string{"Key", "Value"}
 		} else {

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
-	"github.com/jedib0t/go-pretty/v6/text"
 	"github.com/otuschhoff/adbind/ad/addns"
 	"github.com/otuschhoff/adbind/ad/discovery"
 	"github.com/otuschhoff/adbind/ad/dns"
@@ -62,9 +61,14 @@ func NewTestReport(output io.Writer, verbose bool) *TestReport {
 	if file, ok := output.(*os.File); ok {
 		color = term.IsTerminal(int(file.Fd())) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 	}
-	return &TestReport{output: output, verbose: verbose, color: color, started: time.Now(),
-		authentication: AuthenticationResult{Method: AuthGSSAPI},
-		values:         map[string]string{"Authentication method": "GSSAPI"}}
+	report := new(TestReport)
+	report.output = output
+	report.verbose = verbose
+	report.color = color
+	report.started = time.Now()
+	report.authentication.Method = AuthGSSAPI
+	report.values = map[string]string{reportAuthMethod: "GSSAPI"}
+	return report
 }
 
 func (r *TestReport) Line(status, step, detail string) {
@@ -84,48 +88,6 @@ func (r *TestReport) Line(status, step, detail string) {
 	r.mu.Unlock()
 	if drain {
 		r.drainOutput()
-	}
-}
-
-func (r *TestReport) queueOutputLocked(chunk string) bool {
-	if r.outputErr != nil {
-		return false
-	}
-	r.outputQueue = append(r.outputQueue, chunk)
-	if r.outputActive != nil {
-		return false
-	}
-	r.outputActive = make(chan struct{})
-	return true
-}
-
-func (r *TestReport) drainOutput() {
-	for {
-		r.mu.Lock()
-		if r.outputErr != nil || len(r.outputQueue) == 0 {
-			clear(r.outputQueue)
-			r.outputQueue = nil
-			done := r.outputActive
-			r.outputActive = nil
-			close(done)
-			r.mu.Unlock()
-			return
-		}
-		chunk := r.outputQueue[0]
-		r.outputQueue[0] = ""
-		r.outputQueue = r.outputQueue[1:]
-		r.mu.Unlock()
-
-		n, err := io.WriteString(r.output, chunk)
-		if err == nil && n != len(chunk) {
-			err = io.ErrShortWrite
-		}
-		if err != nil {
-			outputErr := fmt.Errorf("report output: %w", err)
-			r.mu.Lock()
-			r.outputErr = outputErr
-			r.mu.Unlock()
-		}
 	}
 }
 
@@ -175,9 +137,9 @@ func importantResult(status, step string) bool {
 		return false
 	}
 	if step == "DNS" {
-		return status == "FAIL"
+		return status == reportStatusFailed
 	}
-	if status == "FAIL" || status == "WARN" || status == "SKIP" {
+	if status == reportStatusFailed || status == "WARN" || status == "SKIP" {
 		return true
 	}
 	switch step {
@@ -209,7 +171,7 @@ func (r *TestReport) Step(step string, err error, detail string) {
 		}
 	}
 	if err != nil {
-		r.Line("FAIL", step, err.Error())
+		r.Line(reportStatusFailed, step, err.Error())
 	} else {
 		r.Line("OK", step, detail)
 	}
@@ -226,7 +188,7 @@ func (r *TestReport) Exchange(_ context.Context, event observe.ExchangeEvent) {
 	r.mu.Lock()
 	r.exchanges++
 	r.mu.Unlock()
-	if event.Protocol == "dns" && !r.verbose {
+	if event.Protocol == reportProtocolDNS && !r.verbose {
 		return
 	}
 	r.Line(strings.ToUpper(string(event.Outcome)), "AD exchange", fmt.Sprintf(
@@ -235,14 +197,14 @@ func (r *TestReport) Exchange(_ context.Context, event observe.ExchangeEvent) {
 }
 
 func (r *TestReport) DNSSummary(event dns.SummaryEvent) {
-	status := "FAIL"
+	status := reportStatusFailed
 	switch event.Outcome {
 	case dns.SummaryAnswered:
 		status = "OK"
 	case dns.SummaryNotFound, dns.SummaryNoData:
 		status = "INFO"
 	case dns.SummaryFailed, dns.SummaryCanceled, dns.SummaryDeadline:
-		status = "FAIL"
+		status = reportStatusFailed
 	}
 	winner := "none"
 	if event.Winner.Server.IsValid() {
@@ -272,7 +234,12 @@ func (r *TestReport) DNSSummary(event dns.SummaryEvent) {
 func (r *TestReport) DNSDiagnostic(result addns.DiagnosticResult) {
 	detail := fmt.Sprintf("original_failure=%s", result.Failure)
 	if result.Skip != addns.DiagnosticNotSkipped {
-		detail += fmt.Sprintf(" ran=%t skipped=%s duration=%s", result.Ran, result.Skip, formatDuration(result.Duration))
+		detail += fmt.Sprintf(
+			" ran=%t skipped=%s duration=%s",
+			result.Ran,
+			result.Skip,
+			formatDuration(result.Duration),
+		)
 	} else {
 		detail += fmt.Sprintf(" ran=%t outcome=%s server=%s transport=%s duration=%s attempts=%d",
 			result.Ran, result.Outcome, result.Server, result.Transport, formatDuration(result.Duration), result.Attempts)
@@ -285,7 +252,12 @@ func (r *TestReport) DNSDiagnostic(result addns.DiagnosticResult) {
 }
 
 func (r *TestReport) Finish(err *error) {
-	r.Line("INFO", "Endpoint visibility", "Only observed exchanges identify used servers. Cache hits emit no exchange; Windows SSPI KDC traffic is OS-managed and not observable.")
+	r.Line(
+		"INFO",
+		"Endpoint visibility",
+		"Only observed exchanges identify used servers. Cache hits emit no exchange; Windows "+
+			"SSPI KDC traffic is OS-managed and not observable.",
+	)
 	outputErr := r.OutputError()
 	r.mu.Lock()
 	count := r.exchanges
@@ -296,7 +268,10 @@ func (r *TestReport) Finish(err *error) {
 	}
 	detail := fmt.Sprintf("authentication checks completed; %d AD exchanges observed; no email sent", count)
 	if testMail {
-		detail = fmt.Sprintf("testmail checks completed; %d AD exchanges observed; delivery status shown separately", count)
+		detail = fmt.Sprintf(
+			"testmail checks completed; %d AD exchanges observed; delivery status shown separately",
+			count,
+		)
 	}
 	r.Step("Test", *err, detail)
 	latestOutputErr := r.OutputError()
@@ -334,6 +309,48 @@ func (r *TestReport) Finish(err *error) {
 	}
 }
 
+func (r *TestReport) queueOutputLocked(chunk string) bool {
+	if r.outputErr != nil {
+		return false
+	}
+	r.outputQueue = append(r.outputQueue, chunk)
+	if r.outputActive != nil {
+		return false
+	}
+	r.outputActive = make(chan struct{})
+	return true
+}
+
+func (r *TestReport) drainOutput() {
+	for {
+		r.mu.Lock()
+		if r.outputErr != nil || len(r.outputQueue) == 0 {
+			clear(r.outputQueue)
+			r.outputQueue = nil
+			done := r.outputActive
+			r.outputActive = nil
+			close(done)
+			r.mu.Unlock()
+			return
+		}
+		chunk := r.outputQueue[0]
+		r.outputQueue[0] = ""
+		r.outputQueue = r.outputQueue[1:]
+		r.mu.Unlock()
+
+		n, err := io.WriteString(r.output, chunk)
+		if err == nil && n != len(chunk) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			outputErr := fmt.Errorf("report output: %w", err)
+			r.mu.Lock()
+			r.outputErr = outputErr
+			r.mu.Unlock()
+		}
+	}
+}
+
 func (r *TestReport) render() string {
 	return r.renderFormat(reportTerminal)
 }
@@ -346,15 +363,28 @@ func (r *TestReport) snapshotTime() time.Time {
 }
 
 func (r *TestReport) snapshotLocked(at time.Time) *TestReport {
-	snapshot := &TestReport{
-		values: maps.Clone(r.values), rows: slices.Clone(r.rows),
-		started: r.started, snapshotAt: at, debug: r.debug, verbose: r.verbose, color: r.color, testMail: r.testMail,
-		traces: slices.Clone(r.traces), traceEnds: slices.Clone(r.traceEnds),
-		inventory: slices.Clone(r.inventory), tlsDetails: cloneReportRows(r.tlsDetails), tlsCrypto: cloneReportRows(r.tlsCrypto),
-		tlsValidity: slices.Clone(r.tlsValidity), tlsStrength: r.tlsStrength, tlsStrengthReason: r.tlsStrengthReason,
-		ticketMetadata: r.ticketMetadata, authentication: r.authentication,
-		passwordPrompted: r.passwordPrompted, promptDuration: r.promptDuration,
-	}
+	snapshot := new(TestReport)
+	snapshot.values = maps.Clone(r.values)
+	snapshot.rows = slices.Clone(r.rows)
+	snapshot.started = r.started
+	snapshot.snapshotAt = at
+	snapshot.debug = r.debug
+	snapshot.verbose = r.verbose
+	snapshot.color = r.color
+	snapshot.testMail = r.testMail
+	snapshot.traces = slices.Clone(r.traces)
+	snapshot.traceEnds = slices.Clone(r.traceEnds)
+	snapshot.inventory = slices.Clone(r.inventory)
+	snapshot.tlsDetails = cloneReportRows(r.tlsDetails)
+	snapshot.tlsCrypto = cloneReportRows(r.tlsCrypto)
+	snapshot.tlsValidity = slices.Clone(r.tlsValidity)
+	snapshot.tlsStrength = r.tlsStrength
+	snapshot.tlsStrengthReason = r.tlsStrengthReason
+	snapshot.ticketMetadata = r.ticketMetadata
+	snapshot.authentication = r.authentication
+	snapshot.passwordPrompted = r.passwordPrompted
+	snapshot.promptDuration = r.promptDuration
+
 	for i, event := range snapshot.inventory {
 		snapshot.inventory[i] = cloneInventoryEvent(event)
 	}
@@ -375,9 +405,22 @@ func cloneReportRows(rows []table.Row) []table.Row {
 }
 
 func (r *TestReport) summaryTable() reportTable {
-	t := reportTable{configs: []table.ColumnConfig{{Number: 2, WidthMax: 76, WidthMaxEnforcer: text.WrapSoft}}}
-	gssapi := strings.EqualFold(r.values["Authentication method"], "GSSAPI")
-	keys := []string{"Hostname", "Target relay", "AD domain", "User", "Mail (from)", "Cred source", "Authentication method", "SPN"}
+	t := reportTable{configs: []table.ColumnConfig{softWrappedReportColumn(reportDetailColumn, reportDetailWidth)},
+		header:         nil,
+		rows:           nil,
+		currentDateUTC: "",
+	}
+	gssapi := strings.EqualFold(r.values[reportAuthMethod], "GSSAPI")
+	keys := []string{
+		"Hostname",
+		"Target relay",
+		"AD domain",
+		reportUser,
+		"Mail (from)",
+		reportCredentialSource,
+		reportAuthMethod,
+		reportSPN,
+	}
 	keys = append(keys, "Transport security", "Authentication", "Total runtime")
 	if r.passwordPrompted {
 		keys = append(keys, "Execution runtime")
@@ -385,10 +428,11 @@ func (r *TestReport) summaryTable() reportTable {
 	elapsed := r.snapshotTime().Sub(r.started)
 	for _, key := range keys {
 		value := r.values[key]
-		if !gssapi && (key == "User" || key == "SPN" || key == "Cred source") {
+		if !gssapi && (key == reportUser || key == reportSPN || key == reportCredentialSource) {
 			value = "Not applicable (certificate authentication; no Kerberos)"
 		}
-		if key == "Cred source" && (strings.EqualFold(value, "ccache") || strings.EqualFold(value, "keytab")) &&
+		if key == reportCredentialSource &&
+			(strings.EqualFold(value, "ccache") || strings.EqualFold(value, "keytab")) &&
 			r.values["Cred source path"] != "" {
 			value += " (" + r.values["Cred source path"] + ")"
 		}
@@ -428,6 +472,25 @@ func (r *TestReport) debugTables() reportTables {
 		runtime: r.runtimeBreakdownTable(), dcs: r.dcObservationTable(),
 		tls: r.tlsDetailsTable(), authentication: r.authenticationTable(),
 		crypto: r.cryptoTable(), validity: r.validityTable(),
+
+		summary: reportTable{
+			header:         nil,
+			rows:           nil,
+			configs:        nil,
+			currentDateUTC: "",
+		},
+		issues: reportTable{
+			header:         nil,
+			rows:           nil,
+			configs:        nil,
+			currentDateUTC: "",
+		},
+		timings: reportTable{
+			header:         nil,
+			rows:           nil,
+			configs:        nil,
+			currentDateUTC: "",
+		},
 	}
 	if r.verbose {
 		tables.timings = r.stepTimingsTable()
@@ -466,11 +529,15 @@ func (r *TestReport) renderTables(format reportFormat, tables reportTables) stri
 
 func (r *TestReport) issuesTable() reportTable {
 	t := reportTable{header: table.Row{"Check", "Result / details"}, configs: []table.ColumnConfig{
-		{Number: 1, WidthMax: 36, WidthMaxEnforcer: text.WrapSoft},
-		{Number: 2, WidthMax: 76, WidthMaxEnforcer: text.WrapSoft},
-	}}
+		softWrappedReportColumn(1, reportLabelWidth),
+		softWrappedReportColumn(reportDetailColumn, reportDetailWidth),
+	},
+		rows:           nil,
+		currentDateUTC: "",
+	}
 	for _, row := range r.rows {
-		if row.status != "FAIL" && row.status != "WARN" && row.status != "SKIP" && row.step != "DNS failure diagnostics" {
+		if row.status != reportStatusFailed && row.status != "WARN" && row.status != "SKIP" &&
+			row.step != "DNS failure diagnostics" {
 			continue
 		}
 		label := "[" + row.status + "] " + row.step

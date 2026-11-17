@@ -19,12 +19,14 @@ import (
 const nativeFallbackEnvironment = "ZTMAIL_SENDMAIL_FALLBACK"
 
 func shouldFallbackToSendmail(ctx context.Context, o operationOptions, err error) bool {
-	if runtime.GOOS != "linux" || (o.authMethod != "" && o.authMethod != "gssapi") || o.noSendmailFallback || o.testMode || o.testMail || o.setDefaultFromAD ||
+	if runtime.GOOS != "linux" || (o.authMethod != "" && o.authMethod != authGSSAPI) ||
+		o.noSendmailFallback || o.testMode || o.testMail || o.setDefaultFromAD ||
 		os.Getenv(nativeFallbackEnvironment) == "1" ||
 		ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, mail.ErrDeliveryUncertain) ||
 		errors.Is(err, mail.ErrOutputFailed) || errors.Is(err, mail.ErrAcceptedOutput) ||
 		errors.Is(err, errADCleanup) || errors.Is(err, kerberos.ErrClosed) || errors.Is(err, kerberos.ErrCapacity) ||
-		errors.Is(err, kerberos.ErrCredentialsChanged) || errors.Is(err, errADNonCredentialFailure) ||
+		errors.Is(err, kerberos.ErrCredentialsChanged) ||
+		errors.Is(err, errADNonCredentialFailure) ||
 		errors.Is(err, errADPasswordFailure) {
 		return false
 	}
@@ -80,7 +82,9 @@ func submitLocalSendmail(ctx context.Context, executable, from string, recipient
 		return err
 	}
 	if len(recipients) == 0 {
-		return errors.New("local sendmail fallback needs recipients in arguments or headers; AD self-recipient lookup is unavailable")
+		return errors.New(
+			"local sendmail fallback needs recipients in arguments or headers; AD self-recipient lookup is unavailable",
+		)
 	}
 	for _, recipient := range recipients {
 		address, err := mail.LocalEnvelopeAddress(recipient)
@@ -144,11 +148,21 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 		reason = "Mail relay unreachable"
 	}
 	if _, err := fmt.Fprintf(log, "Warning: %s; using host sendmail %s.\n", reason, executable); err != nil {
-		return mail.JoinOutput(errors.Join(cause, fmt.Errorf("report sendmail fallback: %w", err)), log, o.report, false)
+		return mail.JoinOutput(
+			errors.Join(cause, fmt.Errorf("report sendmail fallback: %w", err)),
+			log,
+			o.report,
+			false,
+		)
 	}
 	if o.verbose {
 		if _, err := fmt.Fprintf(log, "Primary submission failed: %v\n", cause); err != nil {
-			return mail.JoinOutput(errors.Join(cause, fmt.Errorf("report primary submission failure: %w", err)), log, o.report, false)
+			return mail.JoinOutput(
+				errors.Join(cause, fmt.Errorf("report primary submission failure: %w", err)),
+				log,
+				o.report,
+				false,
+			)
 		}
 	}
 	if err := mail.CheckOutput(log, o.report, false); err != nil {
@@ -160,7 +174,8 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 		return errors.Join(cause, err)
 	}
 	if o.verbose {
-		if _, err := fmt.Fprintln(log, "Message accepted by host sendmail (local acceptance, not mailbox delivery proof)."); err != nil {
+		if _, err := fmt.Fprintln(log, "Message accepted by host sendmail "+
+			"(local acceptance, not mailbox delivery proof)."); err != nil {
 			return mail.CheckOutput(log, o.report, true)
 		}
 	}

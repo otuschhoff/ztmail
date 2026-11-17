@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
@@ -13,21 +12,27 @@ import (
 )
 
 func validateAuthenticationFlags(cmd *cobra.Command, o operationOptions) error {
-	if cmd.Flags().Changed("insecure-tls-allow-expired-server-cert-for") && o.tlsTrust.ExpiredServerCertificateGrace <= 0 {
-		return errors.New("--insecure-tls-allow-expired-server-cert-for requires a positive duration; omit it to disable")
+	if cmd.Flags().Changed("insecure-tls-allow-expired-server-cert-for") &&
+		o.tlsTrust.ExpiredServerCertificateGrace <= 0 {
+		return errors.New(
+			"--insecure-tls-allow-expired-server-cert-for requires a positive duration; omit it to disable",
+		)
 	}
 	mode := o.authMethod
 	if mode == "" {
-		mode = "gssapi"
+		mode = authGSSAPI
 	}
-	if mode != "gssapi" && mode != "mtls" && mode != "mtls-external" {
+	if mode != authGSSAPI && mode != authMTLS && mode != authMTLSExternal {
 		return errors.New("--auth must be gssapi, mtls, or mtls-external")
 	}
-	if mode == "gssapi" && (o.clientCertPath != "" || o.clientKeyPath != "") {
+	if mode == authGSSAPI && (o.clientCertPath != "" || o.clientKeyPath != "") {
 		return errors.New("GSSAPI cannot include --client-cert or --client-key")
 	}
-	if mode != "gssapi" {
-		for _, flag := range []string{"cred-source", "keytab", "ccache", "principal", "realm", "spn", "password-prompt", "ldap-ca", "ldap-race-candidates", "no-ldap-race", "sendmail-path"} {
+	if mode != authGSSAPI {
+		for _, flag := range []string{
+			"cred-source", keytabFlagName, ccacheFlagName, "principal", "realm", "spn",
+			"password-prompt", "ldap-ca", "ldap-race-candidates", "no-ldap-race", "sendmail-path",
+		} {
 			if cmd.Flags().Changed(flag) {
 				return fmt.Errorf("--auth %s conflicts with explicit --%s", mode, flag)
 			}
@@ -45,7 +50,7 @@ func validateAuthenticationFlags(cmd *cobra.Command, o operationOptions) error {
 			}
 		}
 	}
-	if o.tlsMode == "off" && (mode != "gssapi" || o.tlsCAPath != "" || o.tlsRootMode != "" ||
+	if o.tlsMode == tlsOff && (mode != authGSSAPI || o.tlsCAPath != "" || o.tlsRootMode != "" ||
 		len(o.caAllowCert)+len(o.caDenyCert)+len(o.caAllowSPKI)+len(o.caDenySPKI) > 0 ||
 		o.tlsTrust.ExpiredServerCertificateGrace != 0 || o.tlsTrust.InsecureAllowUnverifiableIssuer) {
 		return errors.New("server TLS authentication/trust options cannot be combined with --tls off")
@@ -90,8 +95,22 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 			}
 		}
 	}
-	prepared, err := mail.PrepareAuthentication(mail.Config{Auth: mail.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate,
-		ServerTrust: o.tlsTrust, TLSMode: o.tlsMode})
+	prepared, err := mail.PrepareAuthentication(
+		mail.Config{Auth: mail.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate,
+			ServerTrust: o.tlsTrust, TLSMode: o.tlsMode,
+			Relay:          "",
+			Hello:          "",
+			SPN:            "",
+			From:           "",
+			Port:           0,
+			Timeout:        0,
+			Test:           false,
+			TestMail:       false,
+			Report:         nil,
+			Warning:        nil,
+			Authentication: nil,
+		},
+	)
 	if err != nil {
 		return o, err
 	}
@@ -100,7 +119,13 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 	return o, nil
 }
 
-func runCertificateSubmission(ctx context.Context, o operationOptions, recipients []string, message []byte, log io.Writer) (err error) {
+func runCertificateSubmission(
+	ctx context.Context,
+	o operationOptions,
+	recipients []string,
+	message []byte,
+	log io.Writer,
+) (err error) {
 	return systemDependencies().runCertificateSubmission(ctx, o, recipients, message, log)
 }
 
@@ -133,7 +158,10 @@ func (deps commandDependencies) runCertificateSubmission(ctx context.Context, o 
 	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
 	}
-	settings, err := adOptionsForCredentials(o, kerberos.Options{SourceMethods: []kerberos.Source{}, PrincipalMethods: []kerberos.PrincipalMethod{}})
+	var credentials kerberos.Options
+	credentials.SourceMethods = []kerberos.Source{}
+	credentials.PrincipalMethods = []kerberos.PrincipalMethod{}
+	settings, err := adOptionsForCredentials(o, credentials)
 	if err != nil {
 		return err
 	}
@@ -156,7 +184,7 @@ func (deps commandDependencies) runCertificateSubmission(ctx context.Context, o 
 }
 
 func closeDNSOwner(ctx context.Context, closeOwner func(context.Context) error) error {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), adCleanupTimeout)
 	defer cancel()
 	return closeOwner(cleanup)
 }

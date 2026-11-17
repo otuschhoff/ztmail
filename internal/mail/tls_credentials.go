@@ -37,7 +37,7 @@ func PrepareAuthentication(c Config) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	if c.TLSMode == "off" && (c.Auth != AuthGSSAPI || c.ServerTrust.Mode != RootsSystem ||
+	if c.TLSMode == tlsOff && (c.Auth != AuthGSSAPI || c.ServerTrust.Mode != RootsSystem ||
 		len(c.ServerTrust.Allow)+len(c.ServerTrust.Deny) > 0 || c.ServerTrust.ExpiredServerCertificateGrace > 0 ||
 		c.ServerTrust.InsecureAllowUnverifiableIssuer) {
 		return Config{}, errors.New("TLS authentication/trust options cannot be used with TLS off")
@@ -170,7 +170,8 @@ func LoadServerCAs(path string) ([][]byte, error) {
 			return nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
 		}
 		block, blockRest := pem.Decode(data[:blockEnd])
-		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || len(bytes.TrimSpace(blockRest)) != 0 {
+		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 ||
+			len(bytes.TrimSpace(blockRest)) != 0 {
 			return nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
 		}
 		if _, err := x509.ParseCertificate(block.Bytes); err != nil {

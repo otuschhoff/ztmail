@@ -7,9 +7,11 @@ import (
 	"strings"
 )
 
+const defaultDNSPort = 53
+
 func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
 	o.domain = domain
-	if o.realm == "" && o.authMethod == "gssapi" {
+	if o.realm == "" && o.authMethod == authGSSAPI {
 		o.realm = strings.ToUpper(domain)
 	}
 	if strings.ContainsAny(o.realm, "\r\n\x00 /@") {
@@ -29,7 +31,7 @@ func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
 	if o.hello, err = dnsName(o.hello); err != nil {
 		return o, fmt.Errorf("invalid --hostname: %w", err)
 	}
-	if o.spn == "" && o.authMethod == "gssapi" {
+	if o.spn == "" && o.authMethod == authGSSAPI {
 		o.spn = "smtp/" + o.relay
 	}
 	if strings.ContainsAny(o.spn, "\r\n\x00") {
@@ -47,9 +49,10 @@ func parseDNSServers(servers []string) ([]netip.AddrPort, error) {
 			if addressErr != nil {
 				return nil, fmt.Errorf("--dns-server must be a numeric IP or IP:port: %q", server)
 			}
-			endpoint = netip.AddrPortFrom(address, 53)
+			endpoint = netip.AddrPortFrom(address, defaultDNSPort)
 		}
-		if !endpoint.IsValid() || endpoint.Port() == 0 || endpoint.Addr().IsUnspecified() || endpoint.Addr().IsMulticast() {
+		if !endpoint.IsValid() || endpoint.Port() == 0 || endpoint.Addr().IsUnspecified() ||
+			endpoint.Addr().IsMulticast() {
 			return nil, fmt.Errorf("invalid --dns-server %q", server)
 		}
 		endpoints = append(endpoints, endpoint)

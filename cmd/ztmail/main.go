@@ -15,6 +15,21 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const (
+	authGSSAPI       = string(mail.AuthGSSAPI)
+	authMTLS         = string(mail.AuthMTLS)
+	authMTLSExternal = string(mail.AuthMTLSExternal)
+	tlsRequired      = "required"
+	tlsImplicit      = "implicit"
+	tlsOff           = "off"
+	keytabFlagName   = "keytab"
+	ccacheFlagName   = "ccache"
+
+	defaultSMTPPort         = 25
+	maxLDAPRaceCandidates   = 8
+	defaultOperationTimeout = time.Minute
+)
+
 type commandFlags struct {
 	domain, realm, relay, hello, spn                      string
 	auth, keytab, principal, ccache                       string
@@ -81,109 +96,269 @@ func newCommand() *cobra.Command {
 }
 
 func newCommandWithDependencies(deps commandDependencies) *cobra.Command {
-	flags := commandFlags{}
+	var flags commandFlags
 	var showVersion bool
-	cmd := &cobra.Command{
-		Use:           "ztmail [flags] [recipient ...]",
-		Short:         "Send an RFC 5322 message from stdin using SMTP and Kerberos GSSAPI",
-		Long:          "A sendmail-style submission client. Defaults: mailgw.<host-domain>:25,\nAD realm <HOST-DOMAIN>, SMTP service principal smtp/<relay>, required STARTTLS.\n		On Linux, eligible GSSAPI credential or relay DNS/TCP failures can use host sendmail.\nztmail has no queue of its own; never blindly retry uncertain submissions.",
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		Args:          cobra.ArbitraryArgs,
-		RunE: func(cmd *cobra.Command, recipients []string) error {
-			o := operationOptions{
-				commandFlags: flags,
-				tlsTrust: mail.ServerTrust{
-					ExpiredServerCertificateGrace:   flags.expiredServerCertificateGrace,
-					InsecureAllowUnverifiableIssuer: flags.allowUnverifiableIssuer,
-				},
+	cmd := new(cobra.Command)
+	cmd.Use = "ztmail [flags] [recipient ...]"
+	cmd.Short = "Send an RFC 5322 message from stdin using SMTP and Kerberos GSSAPI"
+	cmd.Long = "A sendmail-style submission client. Defaults: mailgw.<host-domain>:25,\nAD realm " +
+		"<HOST-DOMAIN>, SMTP service principal smtp/<relay>, required STARTTLS.\n\t\tOn Linux, " +
+		"eligible GSSAPI credential or relay DNS/TCP failures can use host sendmail.\nztmail " +
+		"has no queue of its own; never blindly retry uncertain submissions."
+	cmd.SilenceUsage = true
+	cmd.SilenceErrors = true
+	cmd.Args = cobra.ArbitraryArgs
+	cmd.RunE = func(cmd *cobra.Command, recipients []string) error {
+		var o operationOptions
+		o.commandFlags = flags
+		o.tlsTrust = mail.ServerTrust{
+			ExpiredServerCertificateGrace:   flags.expiredServerCertificateGrace,
+			InsecureAllowUnverifiableIssuer: flags.allowUnverifiableIssuer,
+
+			Mode:         "",
+			Certificates: nil,
+			Allow:        nil,
+			Deny:         nil,
+		}
+
+		if showVersion {
+			version, err := fullVersion()
+			if err != nil {
+				return err
 			}
-			if showVersion {
-				version, err := fullVersion()
-				if err != nil {
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), version)
+			return err
+		}
+		o.setDefaultFromRequested = cmd.Flags().Changed("set-default-from")
+		if err := validateAuthenticationFlags(cmd, o); err != nil {
+			return err
+		}
+		if defaultSenderActionCount(o) > 0 {
+			if err := validateDefaultSenderAction(o, recipients); err != nil {
+				return err
+			}
+			if o.setDefaultFromAD {
+				o.passwordPrompt = true
+				if err := validateOptions(o); err != nil {
 					return err
 				}
-				_, err = fmt.Fprintln(cmd.OutOrStdout(), version)
-				return err
 			}
-			o.setDefaultFromRequested = cmd.Flags().Changed("set-default-from")
-			if err := validateAuthenticationFlags(cmd, o); err != nil {
-				return err
-			}
-			if defaultSenderActionCount(o) > 0 {
-				if err := validateDefaultSenderAction(o, recipients); err != nil {
-					return err
-				}
-				if o.setDefaultFromAD {
-					o.passwordPrompt = true
-					if err := validateOptions(o); err != nil {
-						return err
-					}
-				}
-				return manageDefaultSender(cmd.Context(), o, cmd.OutOrStdout(), cmd.ErrOrStderr(), deps.lookupDefaultSender)
-			}
-			if err := validateOptions(o); err != nil {
-				return err
-			}
-			if o.testMode && len(recipients) != 0 {
-				return errors.New("--test does not accept recipients; no email is sent")
-			}
-			return deps.run(cmd.Context(), o, recipients, cmd.InOrStdin(), cmd.ErrOrStderr())
-		},
+			return manageDefaultSender(cmd.Context(), o, cmd.OutOrStdout(), cmd.ErrOrStderr(), deps.lookupDefaultSender)
+		}
+		if err := validateOptions(o); err != nil {
+			return err
+		}
+		if o.testMode && len(recipients) != 0 {
+			return errors.New("--test does not accept recipients; no email is sent")
+		}
+		return deps.run(cmd.Context(), o, recipients, cmd.InOrStdin(), cmd.ErrOrStderr())
 	}
+
 	f := cmd.Flags()
-	f.StringVar(&flags.authMethod, "auth", "gssapi", "SMTP authentication: gssapi, mtls (TLS certificate only), mtls-external (certificate plus AUTH EXTERNAL)")
-	f.StringVar(&flags.clientCertPath, "client-cert", "", "PEM client leaf certificate followed by intermediate certificates")
+	f.StringVar(
+		&flags.authMethod,
+		"auth",
+		authGSSAPI,
+		"SMTP authentication: gssapi, mtls (TLS certificate only), mtls-external (certificate plus AUTH EXTERNAL)",
+	)
+	f.StringVar(
+		&flags.clientCertPath,
+		"client-cert",
+		"",
+		"PEM client leaf certificate followed by intermediate certificates",
+	)
 	f.StringVar(&flags.clientKeyPath, "client-key", "", "Matching unencrypted PEM private key; owner-private on Unix")
-	f.StringVar(&flags.tlsCAPath, "tls-ca", "", "PEM SMTP server CA bundle (independent of LDAP and relay client-CA trust)")
-	f.StringVar(&flags.tlsRootMode, "tls-ca-mode", "", "SMTP server roots: system, append, replace (default: append with --tls-ca, otherwise system)")
-	f.StringArrayVar(&flags.caAllowCert, "tls-ca-allow-cert-sha256", nil, "Allow a server trust anchor by certificate SHA-256 (repeatable)")
-	f.StringArrayVar(&flags.caDenyCert, "tls-ca-deny-cert-sha256", nil, "Deny a server chain CA by certificate SHA-256 (repeatable)")
-	f.StringArrayVar(&flags.caAllowSPKI, "tls-ca-allow-spki-sha256", nil, "Allow a server trust anchor by public-key SHA-256 (repeatable)")
-	f.StringArrayVar(&flags.caDenySPKI, "tls-ca-deny-spki-sha256", nil, "Deny a server chain CA by public-key SHA-256 (repeatable)")
-	f.DurationVar(&flags.expiredServerCertificateGrace, "insecure-tls-allow-expired-server-cert-for", 0, "INSECURE: server leaf expiry grace, e.g. 168h; requires replace roots on Windows/macOS")
-	f.BoolVar(&flags.allowUnverifiableIssuer, "insecure-tls-allow-server-certificate-with-unverifiable-issuer", false, "INSECURE: permit a signature-valid supplied server path to an untrusted anchor; other checks remain required")
-	f.BoolVar(&showVersion, "version", false, "Print semantic version with UTC build time and seven-character commit SHA")
-	f.BoolVar(&flags.testMode, "test", false, "Report DNS/TLS and selected authentication checks; no stdin, envelope or email")
-	f.BoolVar(&flags.testMail, "testmail", false, "Send a generated report; GSSAPI defaults to own AD mail, mTLS needs sender/recipients; never read stdin")
-	f.BoolVar(&flags.debug, "debug", false, "Include observed DC reachability and runtime tables with --test or --testmail")
+	f.StringVar(
+		&flags.tlsCAPath,
+		"tls-ca",
+		"",
+		"PEM SMTP server CA bundle (independent of LDAP and relay client-CA trust)",
+	)
+	f.StringVar(
+		&flags.tlsRootMode,
+		"tls-ca-mode",
+		"",
+		"SMTP server roots: system, append, replace (default: append with --tls-ca, otherwise system)",
+	)
+	f.StringArrayVar(
+		&flags.caAllowCert,
+		"tls-ca-allow-cert-sha256",
+		nil,
+		"Allow a server trust anchor by certificate SHA-256 (repeatable)",
+	)
+	f.StringArrayVar(
+		&flags.caDenyCert,
+		"tls-ca-deny-cert-sha256",
+		nil,
+		"Deny a server chain CA by certificate SHA-256 (repeatable)",
+	)
+	f.StringArrayVar(
+		&flags.caAllowSPKI,
+		"tls-ca-allow-spki-sha256",
+		nil,
+		"Allow a server trust anchor by public-key SHA-256 (repeatable)",
+	)
+	f.StringArrayVar(
+		&flags.caDenySPKI,
+		"tls-ca-deny-spki-sha256",
+		nil,
+		"Deny a server chain CA by public-key SHA-256 (repeatable)",
+	)
+	f.DurationVar(
+		&flags.expiredServerCertificateGrace,
+		"insecure-tls-allow-expired-server-cert-for",
+		0,
+		"INSECURE: server leaf expiry grace, e.g. 168h; requires replace roots on Windows/macOS",
+	)
+	f.BoolVar(
+		&flags.allowUnverifiableIssuer,
+		"insecure-tls-allow-server-certificate-with-unverifiable-issuer",
+		false,
+		"INSECURE: permit a signature-valid supplied server path to an untrusted anchor; other checks remain required",
+	)
+	f.BoolVar(
+		&showVersion,
+		"version",
+		false,
+		"Print semantic version with UTC build time and seven-character commit SHA",
+	)
+	f.BoolVar(
+		&flags.testMode,
+		"test",
+		false,
+		"Report DNS/TLS and selected authentication checks; no stdin, envelope or email",
+	)
+	f.BoolVar(
+		&flags.testMail,
+		"testmail",
+		false,
+		"Send a generated report; GSSAPI defaults to own AD mail, mTLS needs sender/recipients; never read stdin",
+	)
+	f.BoolVar(
+		&flags.debug,
+		"debug",
+		false,
+		"Include observed DC reachability and runtime tables with --test or --testmail",
+	)
 	f.StringVar(&flags.domain, "domain", "", "Override the host DNS domain")
 	f.StringVar(&flags.realm, "realm", "", "Kerberos realm (default: uppercase host domain)")
 	f.StringVar(&flags.relay, "relay", "", "SMTP relay hostname (default: mailgw.<host-domain>)")
-	f.IntVar(&flags.port, "port", 25, "SMTP port; use 465 with --tls implicit")
+	f.IntVar(&flags.port, "port", defaultSMTPPort, "SMTP port; use 465 with --tls implicit")
 	f.StringVar(&flags.hello, "hostname", "", "EHLO hostname (default: discovered host FQDN)")
 	f.StringVar(&flags.spn, "spn", "", "Override the service principal, e.g. smtp/mailgw.example.com")
-	f.StringVar(&flags.auth, "cred-source", "auto", "Credential source: auto, keytab, ccache, sspi")
-	f.BoolVar(&flags.passwordPrompt, "password-prompt", false, "In auto mode, prompt for principal/password only after keytab, cache, and SSPI fail")
-	f.StringVar(&flags.keytab, "keytab", "", "Kerberos keytab file")
-	f.StringVar(&flags.principal, "principal", "", "Require this identity; otherwise try user/host account names from the keytab (not SPNs) or use the cache/SSPI identity")
-	f.StringVar(&flags.ccache, "ccache", "", "FILE credential cache (default on Linux: KRB5CCNAME or /tmp/krb5cc_<uid>)")
-	f.StringSliceVar(&flags.dnsServers, "dns-server", nil, "Numeric DNS bootstrap server(s), IP or IP:port (default: adclient OS discovery)")
-	f.StringVar(&flags.dnsProbeZone, "dns-probe-zone", "example.com", "External zone for optional --test/--testmail DNS failure diagnostics (not probed on success)")
+	f.StringVar(&flags.auth, "cred-source", credentialSourceAuto, "Credential source: auto, keytab, ccache, sspi")
+	f.BoolVar(
+		&flags.passwordPrompt,
+		"password-prompt",
+		false,
+		"In auto mode, prompt for principal/password only after keytab, cache, and SSPI fail",
+	)
+	f.StringVar(&flags.keytab, keytabFlagName, "", "Kerberos keytab file")
+	f.StringVar(
+		&flags.principal,
+		"principal",
+		"",
+		"Require this identity; otherwise try user/host account names from the keytab (not "+
+			"SPNs) or use the cache/SSPI identity",
+	)
+	f.StringVar(
+		&flags.ccache,
+		ccacheFlagName,
+		"",
+		"FILE credential cache (default on Linux: KRB5CCNAME or /tmp/krb5cc_<uid>)",
+	)
+	f.StringSliceVar(
+		&flags.dnsServers,
+		"dns-server",
+		nil,
+		"Numeric DNS bootstrap server(s), IP or IP:port (default: adclient OS discovery)",
+	)
+	f.StringVar(
+		&flags.dnsProbeZone,
+		"dns-probe-zone",
+		"example.com",
+		"External zone for optional --test/--testmail DNS failure diagnostics (not probed on success)",
+	)
 	f.StringVar(&flags.ldapCA, "ldap-ca", "", "Additional trusted CA bundle for verified AD LDAP TLS")
-	f.IntVar(&flags.ldapRaceCandidates, "ldap-race-candidates", 8, "Maximum DCs raced immediately for canonical LDAP mail lookup (1-8)")
+	f.IntVar(
+		&flags.ldapRaceCandidates,
+		"ldap-race-candidates",
+		maxLDAPRaceCandidates,
+		"Maximum DCs raced immediately for canonical LDAP mail lookup (1-8)",
+	)
 	f.BoolVar(&flags.noLDAPRace, "no-ldap-race", false, "Disable LDAP read racing; use ordinary AD server selection")
-	f.StringVarP(&flags.from, "from", "f", "", "Override envelope sender and From header (default: saved sender, then canonical AD mail); <> keeps null envelope and original headers")
-	f.StringVar(&flags.setDefaultFrom, "set-default-from", "", "Save a fully qualified default sender in the user OS config directory; do not send mail")
-	f.BoolVar(&flags.setDefaultFromAD, "set-default-from-ad", false, "Look up and save canonical AD mail once; prompt for a password if existing credentials fail; do not send mail")
-	f.BoolVar(&flags.showDefaultFrom, "show-default-from", false, "Print the saved default sender; do not read message input or contact AD")
+	f.StringVarP(
+		&flags.from,
+		"from",
+		"f",
+		"",
+		"Override envelope sender and From header (default: saved sender, then canonical AD "+
+			"mail); <> keeps null envelope and original headers",
+	)
+	f.StringVar(
+		&flags.setDefaultFrom,
+		"set-default-from",
+		"",
+		"Save a fully qualified default sender in the user OS config directory; do not send mail",
+	)
+	f.BoolVar(
+		&flags.setDefaultFromAD,
+		"set-default-from-ad",
+		false,
+		"Look up and save canonical AD mail once; prompt for a password if existing credentials fail; do not send mail",
+	)
+	f.BoolVar(
+		&flags.showDefaultFrom,
+		"show-default-from",
+		false,
+		"Print the saved default sender; do not read message input or contact AD",
+	)
 	f.BoolVar(&flags.unsetDefaultFrom, "unset-default-from", false, "Remove the saved default sender; do not send mail")
-	f.BoolVar(&flags.noSendmailFallback, "no-sendmail-fallback", false, "Disable Linux local-sendmail fallback when credentials or relay reachability are unavailable")
-	f.StringVar(&flags.sendmailPath, "sendmail-path", "", "Linux fallback sendmail executable (default: standard system locations; never this executable)")
+	f.BoolVar(
+		&flags.noSendmailFallback,
+		"no-sendmail-fallback",
+		false,
+		"Disable Linux local-sendmail fallback when credentials or relay reachability are unavailable",
+	)
+	f.StringVar(
+		&flags.sendmailPath,
+		"sendmail-path",
+		"",
+		"Linux fallback sendmail executable (default: standard system locations; never this executable)",
+	)
 	f.StringVarP(&flags.fullName, "full-name", "F", "", "Accepted for compatibility; does not rewrite message headers")
-	f.BoolVarP(&flags.readHeaders, "read-recipients", "t", false, "Add To/Cc/Bcc recipients (latest Resent block if present)")
+	f.BoolVarP(
+		&flags.readHeaders,
+		"read-recipients",
+		"t",
+		false,
+		"Add To/Cc/Bcc recipients (latest Resent block if present)",
+	)
 	f.BoolVarP(&flags.ignoreDots, "ignore-dots", "i", false, "Do not terminate stdin at a line containing only a dot")
-	f.BoolVarP(&flags.verbose, "verbose", "v", false, "Print submission status and live detailed --test AD/DNS steps before the summary table, without tokens or message content")
-	f.StringVar(&flags.tlsMode, "tls", "required", "TLS mode: required (STARTTLS), implicit, off (no confidentiality)")
-	f.DurationVar(&flags.timeout, "timeout", 60*time.Second, "AD/SMTP timeout; per stage with --password-prompt (excludes message and credential input)")
+	f.BoolVarP(
+		&flags.verbose,
+		"verbose",
+		"v",
+		false,
+		"Print submission status and live detailed --test AD/DNS steps before the summary "+
+			"table, without tokens or message content",
+	)
+	f.StringVar(&flags.tlsMode, "tls", tlsRequired, "TLS mode: required (STARTTLS), implicit, off (no confidentiality)")
+	f.DurationVar(
+		&flags.timeout,
+		"timeout",
+		defaultOperationTimeout,
+		"AD/SMTP timeout; per stage with --password-prompt (excludes message and credential input)",
+	)
 	return cmd
 }
 
 func validateOptions(o operationOptions) error {
-	if o.authMethod != "" && o.authMethod != "gssapi" && o.authMethod != "mtls" && o.authMethod != "mtls-external" {
+	if o.authMethod != "" && o.authMethod != authGSSAPI && o.authMethod != authMTLS &&
+		o.authMethod != authMTLSExternal {
 		return errors.New("--auth must be gssapi, mtls, or mtls-external")
 	}
-	if o.ldapRaceCandidates < 1 || o.ldapRaceCandidates > 8 {
+	if o.ldapRaceCandidates < 1 || o.ldapRaceCandidates > maxLDAPRaceCandidates {
 		return errors.New("--ldap-race-candidates must be between 1 and 8")
 	}
 	if strings.ContainsAny(o.realm, "\r\n\x00 /@") {
@@ -215,28 +390,30 @@ func validateOptions(o operationOptions) error {
 		return errors.New("--timeout must be positive")
 	}
 	switch o.tlsMode {
-	case "required", "implicit", "off":
+	case tlsRequired, tlsImplicit, tlsOff:
 	default:
 		return errors.New("--tls must be required, implicit, or off")
 	}
 	switch o.auth {
-	case "auto", "keytab", "ccache", "sspi":
+	case credentialSourceAuto, credentialSourceKeytab, credentialSourceCCache, credentialSourceSSPI:
 	default:
 		return errors.New("--cred-source must be auto, keytab, ccache, or sspi")
 	}
-	if o.passwordPrompt && o.auth != "auto" {
-		return errors.New("--password-prompt requires --cred-source auto; explicit credential backends do not fall back")
+	if o.passwordPrompt && o.auth != credentialSourceAuto {
+		return errors.New(
+			"--password-prompt requires --cred-source auto; explicit credential backends do not fall back",
+		)
 	}
 	if o.keytab != "" && o.ccache != "" && !o.passwordPrompt {
 		return errors.New("--keytab and --ccache are mutually exclusive")
 	}
-	if o.auth == "keytab" && o.keytab == "" {
+	if o.auth == credentialSourceKeytab && o.keytab == "" {
 		return errors.New("--cred-source keytab requires --keytab")
 	}
-	if o.keytab != "" && o.auth != "auto" && o.auth != "keytab" {
+	if o.keytab != "" && o.auth != credentialSourceAuto && o.auth != credentialSourceKeytab {
 		return errors.New("--keytab conflicts with the selected --cred-source backend")
 	}
-	if o.ccache != "" && o.auth != "auto" && o.auth != "ccache" {
+	if o.ccache != "" && o.auth != credentialSourceAuto && o.auth != credentialSourceCCache {
 		return errors.New("--ccache conflicts with the selected --cred-source backend")
 	}
 	_, err := parseDNSServers(o.dnsServers)
@@ -258,13 +435,13 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 		return err
 	}
 	if o.authMethod == "" {
-		o.authMethod = "gssapi"
+		o.authMethod = authGSSAPI
 	}
 	o, err = loadAuthenticationOptions(o)
 	if err != nil {
 		return err
 	}
-	if o.authMethod != "gssapi" {
+	if o.authMethod != authGSSAPI {
 		o.noSendmailFallback = true
 	}
 	if o.testMode || o.testMail {
@@ -297,7 +474,13 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	}
 	if err != nil {
 		if shouldFallbackToSendmail(parentCtx, o, err) {
-			message, localRecipients, readErr := prepareLocalMessageContext(parentCtx, in, recipients, o.readHeaders, o.ignoreDots)
+			message, localRecipients, readErr := prepareLocalMessageContext(
+				parentCtx,
+				in,
+				recipients,
+				o.readHeaders,
+				o.ignoreDots,
+			)
 			if readErr != nil {
 				return readErr
 			}
@@ -316,7 +499,7 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 		defer cancel()
 		ctx = work
 	}
-	if o.authMethod != "gssapi" {
+	if o.authMethod != authGSSAPI {
 		err = deps.runCertificateSubmission(ctx, o, prepared.recipients, prepared.message, log)
 	} else {
 		err = deps.runGSSAPISubmission(parentCtx, ctx, prepared, log)
@@ -326,10 +509,16 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 
 }
 
-func testmailRecipients(recipients []string, canonical, configuredFrom, domain string, hostWithoutMail bool) ([]string, error) {
+func testmailRecipients(
+	recipients []string,
+	canonical, configuredFrom, domain string,
+	hostWithoutMail bool,
+) ([]string, error) {
 	if hostWithoutMail {
 		if configuredFrom == "" || configuredFrom == "<>" {
-			return nil, errors.New("host account has no canonical AD mailbox; testmail requires a non-null -f address or saved default sender")
+			return nil, errors.New(
+				"host account has no canonical AD mailbox; testmail requires a non-null -f address or saved default sender",
+			)
 		}
 		address, err := envelopeAddress(configuredFrom, domain, false)
 		if err != nil {

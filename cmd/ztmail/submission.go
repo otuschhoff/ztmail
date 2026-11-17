@@ -33,12 +33,18 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 	}
 	targetDetail := fmt.Sprintf("AD domain=%q relay=%q port=%d EHLO=%q TLS=%q auth=%q",
 		o.domain, o.relay, o.port, o.hello, o.tlsMode, o.authMethod)
-	if o.authMethod == "gssapi" {
-		targetDetail += fmt.Sprintf(" realm=%q SPN=%q cred-source=%q requested principal=%q", o.realm, o.spn, o.auth, o.principal)
+	if o.authMethod == authGSSAPI {
+		targetDetail += fmt.Sprintf(
+			" realm=%q SPN=%q cred-source=%q requested principal=%q",
+			o.realm,
+			o.spn,
+			o.auth,
+			o.principal,
+		)
 	}
 	o.report.Step("Target configuration", nil, targetDetail)
 	o.report.Value("Target relay", fmt.Sprintf("%s:%d", o.relay, o.port))
-	if o.tlsMode == "off" {
+	if o.tlsMode == tlsOff {
 		o.report.Value("Transport security", "Disabled; no confidentiality")
 	}
 	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
@@ -91,8 +97,12 @@ func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Conte
 	if err := reportCredentialFailures(o, session, log); err != nil {
 		return err
 	}
-	o.report.Step("Authenticated AD identity", nil, fmt.Sprintf("principal=%q realm=%q krb/gssapi source=%q canonical mail=%q",
-		session.identity.Principal, session.identity.Realm, session.identity.Source, session.mail))
+	o.report.Step(
+		"Authenticated AD identity",
+		nil,
+		fmt.Sprintf("principal=%q realm=%q krb/gssapi source=%q canonical mail=%q",
+			session.identity.Principal, session.identity.Realm, session.identity.Source, session.mail),
+	)
 	o.report.Value("User", session.identity.Principal)
 	o.report.Value("Cred source", string(session.identity.Source))
 	from := session.mail

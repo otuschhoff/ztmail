@@ -27,7 +27,7 @@ func (r *TestReport) authenticationTable() reportTable {
 		}
 	}
 	rows := []table.Row{
-		{"Authentication method", string(auth.Method)},
+		{reportAuthMethod, string(auth.Method)},
 		{"TLS established", fmt.Sprint(auth.TLSEstablished)},
 		{"Client certificate requested", fmt.Sprint(auth.ClientCertificateRequested)},
 		{"Client certificate presented", fmt.Sprint(auth.ClientCertificatePresented)},
@@ -37,21 +37,35 @@ func (r *TestReport) authenticationTable() reportTable {
 		{"Server verification", trust},
 		{"CA policy", fmt.Sprintf("allow configured=%t; deny configured=%t; policy passed=%t",
 			policy.AllowConfigured, policy.DenyConfigured, policy.PolicyPassed)},
-		{"Configured insecure options", fmt.Sprintf("expiry grace=%s; unverifiable issuer=%t", policy.ExpiryGrace, policy.IssuerExceptionConfigured)},
+		{
+			"Configured insecure options",
+			fmt.Sprintf(
+				"expiry grace=%s; unverifiable issuer=%t",
+				policy.ExpiryGrace,
+				policy.IssuerExceptionConfigured,
+			),
+		},
 		{"Used verification exceptions", fmt.Sprintf("expired leaf=%t; expiry age=%s; untrusted issuer=%t",
 			policy.ExpiryExceptionUsed, policy.ExpiredLeafAge, policy.IssuerExceptionUsed)},
 	}
 	if cert := auth.ClientCertificate; cert != nil {
-		rows = append(rows,
+		rows = append(
+			rows,
 			table.Row{"Client certificate subject", cert.Subject},
 			table.Row{"Client certificate issuer", cert.Issuer},
 			table.Row{"Client certificate SHA256", cert.SHA256},
-			table.Row{"Client certificate key", cert.PublicKey},
+			table.Row{reportClientKey, cert.PublicKey},
 			table.Row{"Client certificate signature", cert.SignatureAlgorithm},
-			table.Row{"Client certificate provenance", "Local configured leaf metadata; not proof of relay-side certificate verification or identity mapping"})
+			table.Row{
+				"Client certificate provenance",
+				"Local configured leaf metadata; not proof of relay-side certificate verification or identity mapping",
+			},
+		)
 	}
-	return reportTable{header: table.Row{"Property", "Details"}, rows: rows,
-		configs: []table.ColumnConfig{{Number: 2, WidthMax: 76}}}
+	return reportTable{header: table.Row{reportProperty, "Details"}, rows: rows,
+		configs:        []table.ColumnConfig{reportColumn(reportDetailColumn, reportDetailWidth)},
+		currentDateUTC: "",
+	}
 }
 
 func (r *TestReport) renderAuthenticationTable(format reportFormat, t reportTable) string {

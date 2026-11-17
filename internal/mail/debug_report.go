@@ -90,7 +90,18 @@ func (r *TestReport) Measure(step string) func() {
 			return
 		}
 		r.Trace(context.Background(), observe.TraceEvent{Kind: observe.OperationTrace,
-			Phase: observe.TraceCompleted, Operation: step, Duration: duration})
+			Phase: observe.TraceCompleted, Operation: step, Duration: duration,
+			Scope: observe.Scope{
+				ID:       0,
+				ParentID: 0,
+			},
+			Protocol:  "",
+			Server:    "",
+			Address:   "",
+			Transport: "",
+			Outcome:   "",
+			Response:  false,
+		})
 	}
 }
 
@@ -104,7 +115,18 @@ func (r *TestReport) MarkPasswordPrompted() {
 }
 
 func (r *TestReport) dcObservationTable() reportTable {
-	dcs := reportTable{header: table.Row{"Discovered DC / service", "Protocol", "Observed reachability", "Avg response", "Replies"}}
+	dcs := reportTable{
+		header: table.Row{
+			"Discovered DC / service",
+			"Protocol",
+			"Observed reachability",
+			"Avg response",
+			"Replies",
+		},
+		rows:           nil,
+		configs:        nil,
+		currentDateUTC: "",
+	}
 	seen := make(map[string]discovery.Endpoint)
 	// Rows represent lifetime completed-response evidence, not current
 	// availability. Match identities against all historical addresses without
@@ -115,7 +137,21 @@ func (r *TestReport) dcObservationTable() reportTable {
 				key := endpoint.Address()
 				previous, ok := seen[key]
 				if !ok {
-					previous = discovery.Endpoint{FQDN: endpoint.FQDN, Port: endpoint.Port}
+					previous = discovery.Endpoint{FQDN: endpoint.FQDN, Port: endpoint.Port,
+						Addresses: nil,
+						Role:      0,
+						Priority:  0,
+						Weight:    0,
+						LocalSite: false,
+						Health: discovery.EndpointHealth{
+							Status:     "",
+							Reason:     "",
+							Generation: 0,
+							Revision:   0,
+							At:         time.Time{},
+							NextProbe:  time.Time{},
+						},
+					}
 				}
 				appendDCAddresses(&previous, endpoint.Addresses)
 				seen[key] = previous
@@ -129,8 +165,8 @@ func (r *TestReport) dcObservationTable() reportTable {
 	sort.Strings(keys)
 	for _, key := range keys {
 		endpoint := seen[key]
-		for _, protocol := range []string{"ldap", "kerberos"} {
-			if protocol == "kerberos" && strings.EqualFold(r.values["Cred source"], "sspi") {
+		for _, protocol := range []string{"ldap", reportProtocolKerberos} {
+			if protocol == reportProtocolKerberos && strings.EqualFold(r.values[reportCredentialSource], "sspi") {
 				continue
 			}
 			if row := r.dcObservationRow(key, protocol, endpoint); row != nil {
@@ -140,7 +176,8 @@ func (r *TestReport) dcObservationTable() reportTable {
 	}
 	dnsEndpoints := make(map[string]discovery.Endpoint)
 	for _, event := range r.traces {
-		if event.Protocol != "dns" || (event.Kind != observe.ExchangeTrace && event.Kind != observe.ConnectionTrace) {
+		if event.Protocol != reportProtocolDNS ||
+			(event.Kind != observe.ExchangeTrace && event.Kind != observe.ConnectionTrace) {
 			continue
 		}
 		_, port, err := net.SplitHostPort(event.Server)
@@ -169,7 +206,7 @@ func (r *TestReport) dcObservationTable() reportTable {
 	}
 	sort.Strings(dnsKeys)
 	for _, key := range dnsKeys {
-		if row := r.dcObservationRow(key, "dns", dnsEndpoints[key]); row != nil {
+		if row := r.dcObservationRow(key, reportProtocolDNS, dnsEndpoints[key]); row != nil {
 			dcs.rows = append(dcs.rows, row)
 		}
 	}
@@ -177,7 +214,11 @@ func (r *TestReport) dcObservationTable() reportTable {
 		left, right := fmt.Sprint(dcs.rows[i][0]), fmt.Sprint(dcs.rows[j][0])
 		leftHost, leftPort, _ := net.SplitHostPort(left)
 		rightHost, rightPort, _ := net.SplitHostPort(right)
-		leftHost, rightHost = strings.ToLower(strings.TrimSuffix(leftHost, ".")), strings.ToLower(strings.TrimSuffix(rightHost, "."))
+		leftHost, rightHost = strings.ToLower(
+			strings.TrimSuffix(leftHost, "."),
+		), strings.ToLower(
+			strings.TrimSuffix(rightHost, "."),
+		)
 		if leftHost != rightHost {
 			return leftHost < rightHost
 		}
@@ -193,10 +234,17 @@ func (r *TestReport) dcObservationTable() reportTable {
 }
 
 func (r *TestReport) stepTimingsTable() reportTable {
-	timings := reportTable{header: table.Row{"Step", "Kind", "Scope / parent", "Duration", "Outcome"}}
+	timings := reportTable{header: table.Row{"Step", "Kind", "Scope / parent", "Duration", "Outcome"},
+		rows:           nil,
+		configs:        nil,
+		currentDateUTC: "",
+	}
 	for _, event := range r.traces {
-		timings.rows = append(timings.rows, table.Row{event.Operation, event.Kind, fmt.Sprintf("%d / %d", event.ID, event.ParentID),
-			formatDuration(event.Duration), event.Outcome})
+		timings.rows = append(
+			timings.rows,
+			table.Row{event.Operation, event.Kind, fmt.Sprintf("%d / %d", event.ID, event.ParentID),
+				formatDuration(event.Duration), event.Outcome},
+		)
 	}
 	return timings
 }
@@ -218,7 +266,13 @@ func (r *TestReport) renderDebugTables(format reportFormat, tables reportTables)
 	result.WriteByte('\n')
 	result.WriteString(dcResults)
 	result.WriteByte('\n')
-	result.WriteString(reportNote(format, "SSPI KDC endpoints/wire timing: OS-managed / unavailable. DNS rows use observed resolver endpoints matched to discovered DCs."))
+	result.WriteString(
+		reportNote(
+			format,
+			"SSPI KDC endpoints/wire timing: OS-managed / unavailable. DNS rows use observed "+
+				"resolver endpoints matched to discovered DCs.",
+		),
+	)
 	result.WriteByte('\n')
 	result.WriteString(reportNote(format, "Detailed step timings require --verbose."))
 	if r.verbose {
@@ -310,9 +364,9 @@ func runtimeCategory(event observe.TraceEvent) int {
 		return runtimeSMTPQuit
 	case op == "gssapi cleanup" || op == "smtp connection cleanup" || op == "ad credential cleanup":
 		return runtimeCleanup
-	case event.Protocol == "dns" || strings.Contains(op, "dns"):
+	case event.Protocol == reportProtocolDNS || strings.Contains(op, reportProtocolDNS):
 		return runtimeDNS
-	case event.Protocol == "kerberos" || strings.HasPrefix(op, "credential") ||
+	case event.Protocol == reportProtocolKerberos || strings.HasPrefix(op, "credential") ||
 		strings.HasPrefix(op, "principal") || op == "service_ticket" || op == "security_context":
 		return runtimeKerberos
 	case event.Protocol == "ldap" || strings.HasPrefix(op, "ldap") || op == "ad_search" ||
@@ -359,8 +413,15 @@ func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
 		durations[runtimeOther] = end.Sub(start)
 		return durations
 	}
-	points := make([]point, 0, 2+2*tracked)
-	points = append(points, point{at: r.started}, point{at: end})
+	const intervalEndpointCount = 2
+	points := make([]point, 0, intervalEndpointCount+intervalEndpointCount*tracked)
+	points = append(points, point{at: r.started,
+		category: 0,
+		delta:    0,
+	}, point{at: end,
+		category: 0,
+		delta:    0,
+	})
 	for i, stored := range categories {
 		if stored == 0 {
 			continue
@@ -403,13 +464,29 @@ func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
 
 func (r *TestReport) runtimeBreakdownTable() reportTable {
 	durations := r.runtimeDurations()
-	t := reportTable{header: table.Row{"Runtime breakdown", "Elapsed"}}
+	t := reportTable{header: table.Row{"Runtime breakdown", "Elapsed"},
+		rows:           nil,
+		configs:        nil,
+		currentDateUTC: "",
+	}
 	labels := []string{"DNS", "Kerberos credentials / tickets", "LDAP", "SMTP handshake", "SMTP auth",
 		"SMTP QUIT", "Cleanup", "Host/domain discovery", "Local user lookup", "Credential prompting",
 		"Report preparation / output", "AD setup / orchestration", "Other / untracked"}
-	order := []int{runtimeCredentialPrompt, runtimeADSetup, runtimeDNS, runtimeKerberos, runtimeLDAP, runtimeSMTPHandshake,
-		runtimeSMTPAuth, runtimeSMTPQuit, runtimeCleanup, runtimeHostDiscovery, runtimeUserLookup,
-		runtimeReportPreparation, runtimeOther}
+	order := []int{
+		runtimeCredentialPrompt,
+		runtimeADSetup,
+		runtimeDNS,
+		runtimeKerberos,
+		runtimeLDAP,
+		runtimeSMTPHandshake,
+		runtimeSMTPAuth,
+		runtimeSMTPQuit,
+		runtimeCleanup,
+		runtimeHostDiscovery,
+		runtimeUserLookup,
+		runtimeReportPreparation,
+		runtimeOther,
+	}
 	for _, category := range order {
 		if durations[category] < 100*time.Microsecond {
 			continue
@@ -432,6 +509,10 @@ func (r *TestReport) runtimeBreakdownTableFormat(format reportFormat, t reportTa
 		heading = "Runtime breakdown\n"
 	}
 	return heading + t.render(format, r.color, r.values["AD domain"]) + "\n" +
-		reportNote(format, "Observed wall-time estimate; concurrent work counted once (DNS, then Kerberos, then LDAP precedence). "+
-			"Specific operations take precedence over enclosing AD setup/orchestration. Final report rendering/output is outside this snapshot.")
+		reportNote(
+			format,
+			"Observed wall-time estimate; concurrent work counted once (DNS, then Kerberos, then LDAP precedence). "+
+				"Specific operations take precedence over enclosing AD setup/orchestration. Final "+
+				"report rendering/output is outside this snapshot.",
+		)
 }

@@ -9,6 +9,12 @@ import (
 	"time"
 )
 
+const (
+	tlsRequired = "required"
+	tlsImplicit = "implicit"
+	tlsOff      = "off"
+)
+
 type Config struct {
 	Relay, Hello, SPN, From, TLSMode string
 	Port                             int
@@ -47,7 +53,14 @@ type options struct {
 	dial                             func(context.Context, string, string) (net.Conn, error)
 }
 
-func Deliver(ctx context.Context, c Config, recipients []string, message []byte, backend Resolver, log io.Writer) error {
+func Deliver(
+	ctx context.Context,
+	c Config,
+	recipients []string,
+	message []byte,
+	backend Resolver,
+	log io.Writer,
+) error {
 	if c.TestMail && (c.Test || c.Report == nil) {
 		return errors.New("testmail requires a report and cannot be combined with no-email test mode")
 	}
@@ -57,7 +70,8 @@ func Deliver(ctx context.Context, c Config, recipients []string, message []byte,
 		return err
 	}
 	return deliver(ctx, options{relay: c.Relay, hello: c.Hello, spn: c.SPN, from: c.From,
-		tlsMode: c.TLSMode, port: c.Port, timeout: c.Timeout, testMode: c.Test, testMail: c.TestMail, report: c.Report, warning: c.Warning,
+		tlsMode: c.TLSMode, port: c.Port, timeout: c.Timeout, testMode: c.Test, testMail: c.TestMail,
+		report: c.Report, warning: c.Warning,
 		auth: c.Auth, clientCertificate: c.ClientCertificate, serverTrust: c.ServerTrust, authentication: c.Authentication,
 		preparedTrust: c.preparedTrust, dial: nil},
 		recipients, message, backend, log)

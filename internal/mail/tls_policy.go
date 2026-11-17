@@ -99,7 +99,10 @@ func prepareServerTrust(o ServerTrust, previous *preparedServerTrust) (ServerTru
 	}
 	if o.ExpiredServerCertificateGrace > 0 && o.Mode != RootsReplace &&
 		(runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios") {
-		return ServerTrust{}, nil, fmt.Errorf("%w: expiry grace with native system/append roots; use PEM replace mode", ErrTLSFeatureUnavailable)
+		return ServerTrust{}, nil, fmt.Errorf(
+			"%w: expiry grace with native system/append roots; use PEM replace mode",
+			ErrTLSFeatureUnavailable,
+		)
 	}
 	original := o.Certificates
 	reuse := previous != nil && len(previous.certificates) == len(original)
@@ -115,7 +118,9 @@ func prepareServerTrust(o ServerTrust, previous *preparedServerTrust) (ServerTru
 	if reuse {
 		prepared = previous
 	} else if len(original) > 0 {
-		prepared = &preparedServerTrust{certificates: make([]*x509.Certificate, len(original))}
+		prepared = &preparedServerTrust{certificates: make([]*x509.Certificate, len(original)),
+			replaceRoots: nil,
+		}
 	}
 	o.Certificates = make([][]byte, len(original))
 	for i, der := range original {
@@ -128,7 +133,8 @@ func prepareServerTrust(o ServerTrust, previous *preparedServerTrust) (ServerTru
 		if err != nil {
 			return ServerTrust{}, nil, fmt.Errorf("TLS root certificate %d: %w", i+1, err)
 		}
-		if !cert.IsCA || !cert.BasicConstraintsValid || (cert.KeyUsage != 0 && cert.KeyUsage&x509.KeyUsageCertSign == 0) {
+		if !cert.IsCA || !cert.BasicConstraintsValid ||
+			(cert.KeyUsage != 0 && cert.KeyUsage&x509.KeyUsageCertSign == 0) {
 			return ServerTrust{}, nil, fmt.Errorf("TLS root certificate %d is not a signing CA", i+1)
 		}
 		prepared.certificates[i] = cert
@@ -200,7 +206,8 @@ func acceptableServerChain(chains [][]*x509.Certificate, policy ServerTrust, now
 			continue
 		}
 		anchor := chain[len(chain)-1]
-		if len(policy.Allow) > 0 && !slices.ContainsFunc(policy.Allow, func(s CASelector) bool { return selectorMatches(s, anchor) }) {
+		if len(policy.Allow) > 0 &&
+			!slices.ContainsFunc(policy.Allow, func(s CASelector) bool { return selectorMatches(s, anchor) }) {
 			continue
 		}
 		denied := false
@@ -231,7 +238,11 @@ func verifyServerCertificate(peer []*x509.Certificate, roots *x509.CertPool, pol
 		return serverVerification{}, errors.New("server presented no certificate")
 	}
 	leaf := peer[0]
-	options := x509.VerifyOptions{DNSName: host, Roots: roots, CurrentTime: now, Intermediates: x509.NewCertPool()}
+	options := x509.VerifyOptions{DNSName: host, Roots: roots, CurrentTime: now, Intermediates: x509.NewCertPool(),
+		KeyUsages:                 nil,
+		MaxConstraintComparisions: 0,
+		CertificatePolicies:       nil,
+	}
 	for _, cert := range peer[1:] {
 		options.Intermediates.AddCert(cert)
 	}
@@ -248,7 +259,9 @@ func verifyServerCertificate(peer []*x509.Certificate, roots *x509.CertPool, pol
 	chains, err := checked.Verify(options)
 	if err == nil {
 		chain, err := acceptableServerChain(chains, policy, now)
-		return serverVerification{chain: chain, expiryUsed: usedExpiry}, err
+		return serverVerification{chain: chain, expiryUsed: usedExpiry,
+			issuerUsed: false,
+		}, err
 	}
 	var authority x509.UnknownAuthorityError
 	if !policy.InsecureAllowUnverifiableIssuer || !errors.As(err, &authority) {
@@ -257,7 +270,9 @@ func verifyServerCertificate(peer []*x509.Certificate, roots *x509.CertPool, pol
 	for _, anchor := range peer {
 		selfSignedLeaf := anchor == leaf && bytes.Equal(leaf.RawSubject, leaf.RawIssuer) &&
 			leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature) == nil
-		if !selfSignedLeaf && (!anchor.IsCA || !anchor.BasicConstraintsValid || (anchor.KeyUsage != 0 && anchor.KeyUsage&x509.KeyUsageCertSign == 0)) {
+		if !selfSignedLeaf &&
+			(!anchor.IsCA || !anchor.BasicConstraintsValid ||
+				(anchor.KeyUsage != 0 && anchor.KeyUsage&x509.KeyUsageCertSign == 0)) {
 			continue
 		}
 		if !selfSignedLeaf && slices.ContainsFunc(peer, func(parent *x509.Certificate) bool {
@@ -285,5 +300,8 @@ func verifyServerCertificate(peer []*x509.Certificate, roots *x509.CertPool, pol
 			return serverVerification{chain: chain, expiryUsed: usedExpiry, issuerUsed: true}, nil
 		}
 	}
-	return serverVerification{}, fmt.Errorf("issuer exception could not establish a valid policy-acceptable supplied path: %w", err)
+	return serverVerification{}, fmt.Errorf(
+		"issuer exception could not establish a valid policy-acceptable supplied path: %w",
+		err,
+	)
 }

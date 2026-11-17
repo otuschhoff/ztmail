@@ -15,6 +15,11 @@ import (
 	"time"
 )
 
+const (
+	smtpAuthChallengeCode = 334
+	smtpAuthSuccessCode   = 235
+)
+
 type CertificateInfo struct {
 	Subject              string    `json:"subject"`
 	Issuer               string    `json:"issuer"`
@@ -54,10 +59,17 @@ type AuthenticationResult struct {
 func certificateInfo(cert *x509.Certificate) *CertificateInfo {
 	hash := sha256.Sum256(cert.Raw)
 	key, strength := publicKeyStrength(cert.PublicKey)
-	return &CertificateInfo{Subject: cert.Subject.String(), Issuer: cert.Issuer.String(), SHA256: hex.EncodeToString(hash[:]),
-		NotBefore: cert.NotBefore, NotAfter: cert.NotAfter,
-		PublicKeyAlgorithm: cert.PublicKeyAlgorithm.String(), SignatureAlgorithm: cert.SignatureAlgorithm.String(),
-		PublicKey: key, ClassicalKeyStrength: strength}
+	return &CertificateInfo{
+		Subject:              cert.Subject.String(),
+		Issuer:               cert.Issuer.String(),
+		SHA256:               hex.EncodeToString(hash[:]),
+		NotBefore:            cert.NotBefore,
+		NotAfter:             cert.NotAfter,
+		PublicKeyAlgorithm:   cert.PublicKeyAlgorithm.String(),
+		SignatureAlgorithm:   cert.SignatureAlgorithm.String(),
+		PublicKey:            key,
+		ClassicalKeyStrength: strength,
+	}
 }
 
 func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationResult, error) {
@@ -66,7 +78,9 @@ func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationRe
 	if method == "" {
 		method = AuthGSSAPI
 	}
-	evidence := &AuthenticationResult{Method: method}
+	evidence := new(AuthenticationResult)
+	evidence.Method = method
+
 	evidence.ServerVerification.RootMode = o.serverTrust.Mode
 	if evidence.ServerVerification.RootMode == "" {
 		evidence.ServerVerification.RootMode = RootsSystem
@@ -79,11 +93,19 @@ func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationRe
 	if err != nil {
 		return nil, nil, err
 	}
-	config := &tls.Config{ServerName: o.relay, MinVersion: tls.VersionTLS12, RootCAs: roots}
+	config := new(tls.Config)
+	config.ServerName = o.relay
+	config.MinVersion = tls.VersionTLS12
+	config.RootCAs = roots
+
 	relaxed := o.serverTrust.ExpiredServerCertificateGrace > 0 || o.serverTrust.InsecureAllowUnverifiableIssuer
 	if relaxed {
-		detail := fmt.Sprintf("explicit insecure server TLS options: expiry grace=%s; unverifiable issuer=%t; hostname and non-exempt checks remain required",
-			o.serverTrust.ExpiredServerCertificateGrace, o.serverTrust.InsecureAllowUnverifiableIssuer)
+		detail := fmt.Sprintf(
+			"explicit insecure server TLS options: expiry grace=%s; unverifiable issuer=%t; "+
+				"hostname and non-exempt checks remain required",
+			o.serverTrust.ExpiredServerCertificateGrace,
+			o.serverTrust.InsecureAllowUnverifiableIssuer,
+		)
 		authenticationWarning(o, log, "Server TLS policy", detail)
 		if err := CheckOutput(log, o.report, false); err != nil {
 			return nil, nil, err
@@ -116,9 +138,15 @@ func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationRe
 		}
 		evidence.ServerVerification.IssuerExceptionUsed = verification.issuerUsed
 		if verification.expiryUsed || verification.issuerUsed {
-			detail := fmt.Sprintf("server verification relaxed: expired leaf=%t; expiry age=%s; grace limit=%s; untrusted issuer=%t; server SHA256=%s",
-				verification.expiryUsed, evidence.ServerVerification.ExpiredLeafAge, o.serverTrust.ExpiredServerCertificateGrace,
-				verification.issuerUsed, certificateInfo(state.PeerCertificates[0]).SHA256)
+			detail := fmt.Sprintf(
+				"server verification relaxed: expired leaf=%t; expiry age=%s; grace limit=%s; "+
+					"untrusted issuer=%t; server SHA256=%s",
+				verification.expiryUsed,
+				evidence.ServerVerification.ExpiredLeafAge,
+				o.serverTrust.ExpiredServerCertificateGrace,
+				verification.issuerUsed,
+				certificateInfo(state.PeerCertificates[0]).SHA256,
+			)
 			authenticationWarning(o, log, "Server TLS verification exception", detail)
 		}
 		return CheckOutput(log, o.report, false)
@@ -152,7 +180,11 @@ func authenticationWarning(o options, log io.Writer, step, detail string) {
 
 func externalAuthentication(c *smtp.Client) error {
 	ok, mechanisms := c.Extension("AUTH")
-	if !ok || !slices.ContainsFunc(strings.Fields(mechanisms), func(s string) bool { return strings.EqualFold(s, "EXTERNAL") }) {
+	if !ok ||
+		!slices.ContainsFunc(
+			strings.Fields(mechanisms),
+			func(s string) bool { return strings.EqualFold(s, "EXTERNAL") },
+		) {
 		return errors.New("relay does not advertise AUTH EXTERNAL after TLS")
 	}
 	command := func(value string) (int, string, error) {
@@ -168,7 +200,7 @@ func externalAuthentication(c *smtp.Client) error {
 	if err != nil {
 		return err
 	}
-	if code == 334 {
+	if code == smtpAuthChallengeCode {
 		if message != "" {
 			return errors.New("unexpected non-empty SMTP EXTERNAL challenge")
 		}
@@ -177,7 +209,7 @@ func externalAuthentication(c *smtp.Client) error {
 			return err
 		}
 	}
-	if code != 235 {
+	if code != smtpAuthSuccessCode {
 		return &textproto.Error{Code: code, Msg: message}
 	}
 	return nil
@@ -205,7 +237,7 @@ func (r *TestReport) authenticationResult(result AuthenticationResult) {
 		r.authentication = result
 		if result.Method != AuthGSSAPI {
 			previous := r.values["Authentication"]
-			r.values["Authentication method"] = string(result.Method)
+			r.values[reportAuthMethod] = string(result.Method)
 			switch {
 			case result.SMTPAuthConfirmed:
 				r.values["Authentication"] = "OK (SMTP AUTH EXTERNAL confirmed)"
@@ -222,8 +254,12 @@ func (r *TestReport) authenticationResult(result AuthenticationResult) {
 		}
 		policy := result.ServerVerification
 		if result.TLSEstablished && (policy.ExpiryExceptionUsed || policy.IssuerExceptionUsed) {
-			r.values["Transport security"] = fmt.Sprintf("WARNING: TLS established under explicit exceptions (expired leaf=%t; untrusted issuer=%t); not strict verification",
-				policy.ExpiryExceptionUsed, policy.IssuerExceptionUsed)
+			r.values["Transport security"] = fmt.Sprintf(
+				"WARNING: TLS established under explicit exceptions (expired leaf=%t; untrusted "+
+					"issuer=%t); not strict verification",
+				policy.ExpiryExceptionUsed,
+				policy.IssuerExceptionUsed,
+			)
 		}
 	}
 }
@@ -238,10 +274,10 @@ func (r *TestReport) AuthenticationMethod(method AuthMode) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.authentication.Method = method
-	r.values["Authentication method"] = strings.ToUpper(string(method))
+	r.values[reportAuthMethod] = strings.ToUpper(string(method))
 	if method != AuthGSSAPI {
-		r.values["Authentication method"] = string(method)
-		for _, key := range []string{"User", "SPN", "Cred source"} {
+		r.values[reportAuthMethod] = string(method)
+		for _, key := range []string{reportUser, reportSPN, reportCredentialSource} {
 			r.values[key] = "Not applicable (certificate authentication; no Kerberos)"
 		}
 	}

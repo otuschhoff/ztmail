@@ -24,7 +24,10 @@ func TrackOutput(writer io.Writer) *OutputWriter {
 	if writer == nil {
 		writer = io.Discard
 	}
-	return &OutputWriter{writer: writer}
+	return &OutputWriter{writer: writer,
+		mu:  sync.Mutex{},
+		err: nil,
+	}
 }
 
 func (w *OutputWriter) Write(p []byte) (int, error) {

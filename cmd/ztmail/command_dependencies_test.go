@@ -40,8 +40,11 @@ type commandHarness struct {
 
 func newCommandHarness(t *testing.T) *commandHarness {
 	t.Helper()
-	h := &commandHarness{deps: systemDependencies(),
-		terminal: &fakePasswordTerminal{input: strings.NewReader("\n"), password: []byte("synthetic-secret")}}
+	h := new(commandHarness)
+	h.deps = systemDependencies()
+	h.terminal = new(fakePasswordTerminal)
+	h.terminal.input = strings.NewReader("\n")
+	h.terminal.password = []byte("synthetic-secret")
 	h.deps.discoverHost = func(context.Context, string) (string, string, error) {
 		h.events = append(h.events, "host")
 		return "host.corp.example", "corp.example", h.discoveryErr

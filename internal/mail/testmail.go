@@ -48,12 +48,22 @@ func (r *TestReport) TestMessage(from string, recipients []string) ([]byte, erro
 	if copyReport.debug {
 		subject += " (debug)"
 	}
-	fmt.Fprintf(&message, "Date: %s\r\nMessage-ID: <%s@ztmail.invalid>\r\nFrom: %s\r\nTo: %s\r\n"+
-		"Subject: %s\r\nMIME-Version: 1.0\r\n"+
-		"Content-Type: multipart/mixed; boundary=%q\r\n\r\n",
-		snapshotAt.Format(time.RFC1123Z), rand.Text(), sender, strings.Join(to, ", "), subject, multipartWriter.Boundary())
+	fmt.Fprintf(
+		&message,
+		"Date: %s\r\nMessage-ID: <%s@ztmail.invalid>\r\nFrom: %s\r\nTo: %s\r\n"+
+			"Subject: %s\r\nMIME-Version: 1.0\r\n"+
+			"Content-Type: multipart/mixed; boundary=%q\r\n\r\n",
+		snapshotAt.Format(
+			time.RFC1123Z,
+		),
+		rand.Text(),
+		sender,
+		strings.Join(to, ", "),
+		subject,
+		multipartWriter.Boundary(),
+	)
 	bodyPart, err := multipartWriter.CreatePart(textproto.MIMEHeader{
-		"Content-Type": {fmt.Sprintf("multipart/alternative; boundary=%q", alternativeBoundary)},
+		contentTypeHeader: {fmt.Sprintf("multipart/alternative; boundary=%q", alternativeBoundary)},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create testmail body: %w", err)
@@ -68,15 +78,25 @@ func (r *TestReport) TestMessage(from string, recipients []string) ([]byte, erro
 			contentType = "text/html; charset=UTF-8"
 		}
 		part, err := alternativeWriter.CreatePart(textproto.MIMEHeader{
-			"Content-Type": {contentType}, "Content-Transfer-Encoding": {"quoted-printable"},
+			contentTypeHeader: {contentType}, "Content-Transfer-Encoding": {"quoted-printable"},
 		})
 		if err != nil {
 			return nil, fmt.Errorf("create testmail part: %w", err)
 		}
 		prelude := reportNote(format, "ztmail diagnostic test message") + "\n\n" +
-			reportNote(format, "Snapshot taken after transport authentication, before sending this message (before DATA); TLS-only mode has no SMTP AUTH confirmation.") + "\n" +
-			reportNote(format, "DATA acceptance, QUIT and final cleanup are not included; consult the local report.") + "\n" +
-			reportNote(format, "This message contains account names and internal topology. Review before sharing.") + "\n\n"
+			reportNote(
+				format,
+				"Snapshot taken after transport authentication, before sending this message (before "+
+					"DATA); TLS-only mode has no SMTP AUTH confirmation.",
+			) + "\n" +
+			reportNote(
+				format,
+				"DATA acceptance, QUIT and final cleanup are not included; consult the local report.",
+			) + "\n" +
+			reportNote(
+				format,
+				"This message contains account names and internal topology. Review before sharing.",
+			) + "\n\n"
 		prefix, suffix := "", ""
 		if format == reportHTML {
 			prefix = `<!doctype html><html><head><meta charset="utf-8"><title>ztmail diagnostic test</title></head>` +
@@ -97,7 +117,7 @@ func (r *TestReport) TestMessage(from string, recipients []string) ([]byte, erro
 		return nil, fmt.Errorf("finish testmail alternatives: %w", err)
 	}
 	attachment, err := multipartWriter.CreatePart(textproto.MIMEHeader{
-		"Content-Type":              {"application/json; charset=UTF-8; name=ztmail-report.json"},
+		contentTypeHeader:           {"application/json; charset=UTF-8; name=ztmail-report.json"},
 		"Content-Disposition":       {"attachment; filename=ztmail-report.json"},
 		"Content-Transfer-Encoding": {"quoted-printable"},
 	})
