@@ -120,61 +120,72 @@ func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationRe
 		config.InsecureSkipVerify = true
 	}
 	config.VerifyConnection = func(state tls.ConnectionState) error {
-		now := time.Now()
-		var verification serverVerification
-		var err error
-		if relaxed {
-			verification, err = verifyServerCertificate(state.PeerCertificates, roots, o.serverTrust, o.relay, now)
-		} else {
-			verification.chain, err = acceptableServerChain(state.VerifiedChains, o.serverTrust, now)
-		}
-		if err != nil {
-			return err
-		}
-		if len(verification.chain) == 0 {
-			return errors.New("server verification produced no certificate chain")
-		}
-		anchor := verification.chain[len(verification.chain)-1]
-		evidence.ServerVerification.AnchorSHA256 = certificateInfo(anchor).SHA256
-		evidence.ServerVerification.PolicyPassed = true
-		evidence.ServerVerification.Trusted = !verification.issuerUsed
-		evidence.ServerVerification.ExpiryExceptionUsed = verification.expiryUsed
-		if verification.expiryUsed {
-			evidence.ServerVerification.ExpiredLeafAge = now.Sub(state.PeerCertificates[0].NotAfter)
-		}
-		evidence.ServerVerification.IssuerExceptionUsed = verification.issuerUsed
-		if verification.expiryUsed || verification.issuerUsed {
-			detail := fmt.Sprintf(
-				"server verification relaxed: expired leaf=%t; expiry age=%s; grace limit=%s; "+
-					"untrusted issuer=%t; server SHA256=%s",
-				verification.expiryUsed,
-				evidence.ServerVerification.ExpiredLeafAge,
-				o.serverTrust.ExpiredServerCertificateGrace,
-				verification.issuerUsed,
-				certificateInfo(state.PeerCertificates[0]).SHA256,
-			)
-			authenticationWarning(o, log, "Server TLS verification exception", detail)
-		}
-		return CheckOutput(log, o.report, false)
+		return verifyAuthenticationConnection(state, roots, o, log, evidence, relaxed)
 	}
 	if method != AuthGSSAPI {
-		if err := validateClientCertificate(o.clientCertificate, time.Now()); err != nil {
+		if err := configureClientAuthentication(config, o.clientCertificate, evidence); err != nil {
 			return nil, nil, err
-		}
-		evidence.ClientCertificate = certificateInfo(o.clientCertificate.Leaf)
-		config.GetClientCertificate = func(request *tls.CertificateRequestInfo) (*tls.Certificate, error) {
-			evidence.ClientCertificateRequested = true
-			if err := validateClientCertificate(o.clientCertificate, time.Now()); err != nil {
-				return nil, err
-			}
-			if err := request.SupportsCertificate(o.clientCertificate); err != nil {
-				return nil, fmt.Errorf("client certificate incompatible with relay request: %w", err)
-			}
-			evidence.ClientCertificatePresented = true
-			return o.clientCertificate, nil
 		}
 	}
 	return config, evidence, nil
+}
+
+func verifyAuthenticationConnection(state tls.ConnectionState, roots *x509.CertPool, o options, log io.Writer, evidence *AuthenticationResult, relaxed bool) error {
+	now := time.Now()
+	var verification serverVerification
+	var err error
+	if relaxed {
+		verification, err = verifyServerCertificate(state.PeerCertificates, roots, o.serverTrust, o.relay, now)
+	} else {
+		verification.chain, err = acceptableServerChain(state.VerifiedChains, o.serverTrust, now)
+	}
+	if err != nil {
+		return err
+	}
+	if len(verification.chain) == 0 {
+		return errors.New("server verification produced no certificate chain")
+	}
+	anchor := verification.chain[len(verification.chain)-1]
+	evidence.ServerVerification.AnchorSHA256 = certificateInfo(anchor).SHA256
+	evidence.ServerVerification.PolicyPassed = true
+	evidence.ServerVerification.Trusted = !verification.issuerUsed
+	evidence.ServerVerification.ExpiryExceptionUsed = verification.expiryUsed
+	if verification.expiryUsed {
+		evidence.ServerVerification.ExpiredLeafAge = now.Sub(state.PeerCertificates[0].NotAfter)
+	}
+	evidence.ServerVerification.IssuerExceptionUsed = verification.issuerUsed
+	if verification.expiryUsed || verification.issuerUsed {
+		detail := fmt.Sprintf(
+			"server verification relaxed: expired leaf=%t; expiry age=%s; grace limit=%s; "+
+				"untrusted issuer=%t; server SHA256=%s",
+			verification.expiryUsed,
+			evidence.ServerVerification.ExpiredLeafAge,
+			o.serverTrust.ExpiredServerCertificateGrace,
+			verification.issuerUsed,
+			certificateInfo(state.PeerCertificates[0]).SHA256,
+		)
+		authenticationWarning(o, log, "Server TLS verification exception", detail)
+	}
+	return CheckOutput(log, o.report, false)
+}
+
+func configureClientAuthentication(config *tls.Config, certificate *tls.Certificate, evidence *AuthenticationResult) error {
+	if err := validateClientCertificate(certificate, time.Now()); err != nil {
+		return err
+	}
+	evidence.ClientCertificate = certificateInfo(certificate.Leaf)
+	config.GetClientCertificate = func(request *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		evidence.ClientCertificateRequested = true
+		if err := validateClientCertificate(certificate, time.Now()); err != nil {
+			return nil, err
+		}
+		if err := request.SupportsCertificate(certificate); err != nil {
+			return nil, fmt.Errorf("client certificate incompatible with relay request: %w", err)
+		}
+		evidence.ClientCertificatePresented = true
+		return certificate, nil
+	}
+	return nil
 }
 
 func authenticationWarning(o options, log io.Writer, step, detail string) {
@@ -196,7 +207,7 @@ func externalAuthentication(c *smtp.Client) error {
 	command := func(value string) (int, string, error) {
 		id, err := c.Text.Cmd("%s", value)
 		if err != nil {
-			return 0, "", err
+			return 0, "", err //nolint:wrapcheck // SMTP command errors pass through unchanged, as do ReadResponse errors.
 		}
 		c.Text.StartResponse(id)
 		defer c.Text.EndResponse(id)
@@ -233,30 +244,31 @@ func reportAuthentication(o options, result AuthenticationResult) {
 }
 
 func (r *TestReport) authenticationResult(result AuthenticationResult) {
-	if r != nil {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		if result.ClientCertificate != nil {
-			copyCertificate := *result.ClientCertificate
-			result.ClientCertificate = &copyCertificate
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if result.ClientCertificate != nil {
+		copyCertificate := *result.ClientCertificate
+		result.ClientCertificate = &copyCertificate
+	}
+	r.authentication = result
+	if result.Method != AuthGSSAPI {
+		previous := r.values["Authentication"]
+		r.values[reportAuthMethod] = string(result.Method)
+		switch {
+		case result.SMTPAuthConfirmed:
+			r.values["Authentication"] = "OK (SMTP AUTH EXTERNAL confirmed)"
+		case result.Method == AuthMTLS && result.ClientCertificatePresented:
+			r.values["Authentication"] = "Certificate presented; no SMTP AUTH; relay authorization not independently confirmed"
+		case result.ClientCertificatePresented:
+			r.values["Authentication"] = "Certificate presented; SMTP AUTH not confirmed"
+		default:
+			r.values["Authentication"] = "Client certificate not presented; SMTP AUTH not confirmed"
 		}
-		r.authentication = result
-		if result.Method != AuthGSSAPI {
-			previous := r.values["Authentication"]
-			r.values[reportAuthMethod] = string(result.Method)
-			switch {
-			case result.SMTPAuthConfirmed:
-				r.values["Authentication"] = "OK (SMTP AUTH EXTERNAL confirmed)"
-			case result.Method == AuthMTLS && result.ClientCertificatePresented:
-				r.values["Authentication"] = "Certificate presented; no SMTP AUTH; relay authorization not independently confirmed"
-			case result.ClientCertificatePresented:
-				r.values["Authentication"] = "Certificate presented; SMTP AUTH not confirmed"
-			default:
-				r.values["Authentication"] = "Client certificate not presented; SMTP AUTH not confirmed"
-			}
-			if strings.HasPrefix(previous, "FAILED:") {
-				r.values["Authentication"] = previous + "; " + r.values["Authentication"]
-			}
+		if strings.HasPrefix(previous, "FAILED:") {
+			r.values["Authentication"] = previous + "; " + r.values["Authentication"]
 		}
 		policy := result.ServerVerification
 		if result.TLSEstablished && (policy.ExpiryExceptionUsed || policy.IssuerExceptionUsed) {

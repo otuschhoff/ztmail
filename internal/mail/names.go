@@ -18,7 +18,7 @@ func DNSName(s string) (string, error) {
 			return "", errors.New("invalid DNS label")
 		}
 		for _, c := range label {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
 				return "", errors.New("DNS names must contain ASCII letters, digits, dots, or hyphens")
 			}
 		}

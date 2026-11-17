@@ -14,7 +14,7 @@ func TestSMTPAcceptedCleanupOutputRetainsBothCauses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer closeMailTest(t, listener)
 	results := make(chan smtpResult, 1)
 	go func() {
 		conn, acceptErr := listener.Accept()
@@ -46,7 +46,7 @@ func TestSMTPOutputFailurePreservesRealUncertainty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer closeMailTest(t, listener)
 	reached, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
 	peer := make(chan error, 1)

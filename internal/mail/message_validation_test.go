@@ -93,7 +93,7 @@ func TestHeaderFieldNameBytes(t *testing.T) {
 			continue
 		}
 		t.Run(fmt.Sprintf("byte=%02x", b), func(t *testing.T) {
-			name := "X" + string(byte(b)) + "Field"
+			name := "X" + string(byte(b)) + "Field" //nolint:gosec // range 256 restricts b to 0..255; the full byte-domain test is intentional.
 			raw := []byte(name + ": value\r\nSubject: test\r\n\r\n\x00opaque\nbody\r\n")
 			valid := b >= 33 && b <= 57 || b >= 59 && b <= 126
 			out, _, err := PrepareMessage(bytes.NewReader(raw), []string{"recipient@example.test"}, "example.test", false, true)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	netmail "net/mail"
 	"runtime"
 	"strings"
@@ -200,7 +201,12 @@ func BenchmarkConcurrentTestMessage(b *testing.B) {
 				b.StopTimer()
 				runtime.GC()
 				runtime.ReadMemStats(&after)
-				retained += int64(after.HeapAlloc) - int64(before.HeapAlloc)
+				afterBytes, beforeBytes := after.HeapAlloc, before.HeapAlloc
+				if afterBytes > math.MaxInt64 || beforeBytes > math.MaxInt64 {
+					b.Fatal("heap allocation exceeds signed measurement range")
+					return
+				}
+				retained += int64(afterBytes) - int64(beforeBytes)
 				close(resume)
 				workers.Wait()
 				runtime.KeepAlive(reports)
@@ -250,8 +256,8 @@ func TestBenchmarkTestMessageFixture(t *testing.T) {
 			}
 			bodies, attachment := testmailContents(t, message)
 			var snapshot jsonTestReport
-			if err := json.Unmarshal(attachment, &snapshot); err != nil {
-				t.Fatal(err)
+			if decodeErr := json.Unmarshal(attachment, &snapshot); decodeErr != nil {
+				t.Fatal(decodeErr)
 			}
 			date, err := netmail.ParseDate(message.Header.Get("Date"))
 			if err != nil || !date.Equal(snapshot.SnapshotAt.Truncate(time.Second)) ||

@@ -131,7 +131,7 @@ func TestRelayDNSFailuresDoNotCreateContext(t *testing.T) {
 	}
 }
 
-func (f *fakeBackend) NewSecurityContext(_ context.Context, _ string, state *tls.ConnectionState) (SecurityContext, error) {
+func (f *fakeBackend) NewSecurityContext(_ context.Context, _ string, state *tls.ConnectionState) (SecurityContext, error) { //nolint:ireturn // Implements Backend's mandatory security-provider signature.
 	f.contexts++
 	f.state = state
 	return f.security, nil
@@ -144,7 +144,7 @@ func TestRelayTCPFailureIsUnavailable(t *testing.T) {
 	}
 	_, port, err := net.SplitHostPort(listener.Addr().String())
 	if err != nil {
-		listener.Close()
+		closeMailTest(t, listener)
 		t.Fatal(err)
 	}
 	if closeErr := listener.Close(); closeErr != nil {
@@ -249,7 +249,7 @@ func serveSMTPWithTLS(conn net.Conn, rejectRecipient, quitFailure bool, tlsConfi
 
 func serveSMTPAuthReply(conn net.Conn, rejectRecipient, quitFailure bool, tlsConfig *tls.Config, authReply string) smtpResult {
 	var result smtpResult
-	defer conn.Close()
+	defer conn.Close() //nolint:errcheck // Optional raw peer teardown after QUIT/reset; result.err owns protocol assertions.
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		result.err = err
 		return result
@@ -362,7 +362,7 @@ func TestSMTPSubmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer closeMailTest(t, listener)
 			results := make(chan smtpResult, 1)
 			go func() {
 				conn, acceptErr := listener.Accept()

@@ -52,7 +52,7 @@ func TestSummarizeADFailure(t *testing.T) {
 		t.Fatal("summary lost structured DNS failure")
 	}
 	o.verbose = true
-	if got := summarizeADFailure(o, cause); got != cause {
+	if got := summarizeADFailure(o, cause); got != cause { //nolint:errorlint // This assertion requires identical error identity, not merely a matching wrapped cause.
 		t.Fatal("verbose output did not retain the full error")
 	}
 	o.verbose = false
@@ -61,7 +61,7 @@ func TestSummarizeADFailure(t *testing.T) {
 		errors.Join(cause, errADCleanup), errors.Join(cause, context.Canceled),
 		errors.Join(cause, mail.ErrOutputFailed), errors.Join(cause, mail.ErrAcceptedOutput),
 	} {
-		if got := summarizeADFailure(o, unchanged); got != unchanged {
+		if got := summarizeADFailure(o, unchanged); got != unchanged { //nolint:errorlint // Safety-critical bypasses must return the original error object, not a wrapper.
 			t.Fatalf("unrelated or safety-critical error was summarized: %v", got)
 		}
 	}
@@ -95,7 +95,11 @@ func TestADDNSIPv4OnlyResponse(t *testing.T) {
 					}
 					conn, peer := net.Pipe()
 					workers.Go(func() {
-						defer peer.Close()
+						defer func() {
+							if closeErr := peer.Close(); closeErr != nil {
+								t.Error(closeErr)
+							}
+						}()
 						if deadlineErr := peer.SetDeadline(time.Now().Add(5 * time.Second)); deadlineErr != nil {
 							t.Error(deadlineErr)
 							return
@@ -131,6 +135,12 @@ func TestADDNSIPv4OnlyResponse(t *testing.T) {
 									},
 								}}
 							}
+						case dnsmessage.TypeNS, dnsmessage.TypeCNAME, dnsmessage.TypeSOA,
+							dnsmessage.TypePTR, dnsmessage.TypeMX, dnsmessage.TypeTXT,
+							dnsmessage.TypeSRV, dnsmessage.TypeOPT, dnsmessage.TypeSVCB,
+							dnsmessage.TypeHTTPS, dnsmessage.TypeWKS, dnsmessage.TypeHINFO,
+							dnsmessage.TypeMINFO, dnsmessage.TypeAXFR, dnsmessage.TypeALL:
+							fallthrough
 						default:
 							t.Errorf("unexpected DNS question: %v", question)
 							return
@@ -319,7 +329,7 @@ func TestExternalCacheIsReadOnlyAndIgnoresKrbConfig(t *testing.T) {
 	if session != nil || err == nil || !strings.Contains(err.Error(), "invalid external ccache") {
 		t.Fatalf("expected cache parse error, not config/network work: session=%v err=%v", session, err)
 	}
-	after, err := os.ReadFile(path)
+	after, err := os.ReadFile(path) // #nosec G304 -- path is the synthetic keytab created by this test in t.TempDir.
 	if err != nil || string(after) != string(content) {
 		t.Fatalf("external cache was modified: after=%q err=%v", after, err)
 	}

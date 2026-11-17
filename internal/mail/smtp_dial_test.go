@@ -23,8 +23,8 @@ func TestRelayStalledFirstStartsFallbackWithinOneSecond(t *testing.T) {
 		defer cancel()
 		addresses := relayFixtureAddresses{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.2")}
 		client, server := net.Pipe()
-		defer client.Close()
-		defer server.Close()
+		defer closeMailTest(t, client)
+		defer closeMailTest(t, server)
 		started := time.Now()
 		calls := 0
 		var previous context.Context
@@ -112,8 +112,8 @@ func TestRelayShortAndAbsentDeadlines(t *testing.T) {
 					defer cancel()
 				}
 				client, server := net.Pipe()
-				defer client.Close()
-				defer server.Close()
+				defer closeMailTest(t, client)
+				defer closeMailTest(t, server)
 				addresses := relayFixtureAddresses{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")}
 				begin, calls := time.Now(), 0
 				conn, err := dialRelayWithDialer(ctx, options{port: 25}, addresses,
@@ -184,8 +184,8 @@ func TestRelayRequiredOutputClosesConnectionAndStopsAttempts(t *testing.T) {
 	for _, connected := range []bool{false, true} {
 		t.Run(fmt.Sprintf("connected=%t", connected), func(t *testing.T) {
 			client, server := net.Pipe()
-			defer client.Close()
-			defer server.Close()
+			defer closeMailTest(t, client)
+			defer closeMailTest(t, server)
 			cause := errors.New("TCP notification failed")
 			dialCause := errors.New("connection refused")
 			closeCause := errors.New("connection close failed")

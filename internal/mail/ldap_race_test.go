@@ -77,7 +77,7 @@ func (f *ldapRaceFixture) LookupHost(ctx context.Context, name string) ([]string
 	return nil, fmt.Errorf("unexpected LDAP hostname %q", name)
 }
 
-func (f *ldapRaceFixture) Acquire(ctx context.Context) (adclient.AuthenticationLease, error) {
+func (f *ldapRaceFixture) Acquire(ctx context.Context) (adclient.AuthenticationLease, error) { //nolint:ireturn // Implements the SDK lease-provider interface used by the race fixture.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (l *ldapRaceLease) Release() {
 	l.fixture.released.Add(1)
 }
 
-func (l *ldapRaceLease) NewSecurityContext(ctx context.Context, spn string, state *tls.ConnectionState) (adldap.SecurityContext, error) {
+func (l *ldapRaceLease) NewSecurityContext(ctx context.Context, spn string, state *tls.ConnectionState) (adldap.SecurityContext, error) { //nolint:ireturn // Implements the SDK authentication-lease interface.
 	host := strings.TrimSuffix(strings.TrimPrefix(spn, "ldap/"), "@EXAMPLE.TEST")
 	if state == nil || !state.HandshakeComplete || state.ServerName != host || len(state.VerifiedChains) == 0 {
 		return nil, errors.New("LDAP context did not receive verified TLS state")
@@ -186,7 +186,7 @@ func ldapAttributeEntry(id int64, dn, name string, values ...string) []byte {
 }
 
 func (f *ldapRaceFixture) serve(raw net.Conn, index int) {
-	defer raw.Close()
+	defer closeMailTest(f.t, raw)
 	if err := raw.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		if !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, net.ErrClosed) {
 			f.t.Error(err)
@@ -251,79 +251,13 @@ func (f *ldapRaceFixture) serve(raw net.Conn, index int) {
 			return
 		}
 		root := query.Children[0].Data.Len() == 0
-		scoped := 0
-		if len(request.Children) == 3 {
-			for _, encoded := range request.Children[2].Children {
-				control, err := ldap.DecodeControl(encoded)
-				if err != nil {
-					f.t.Error(err)
-					return
-				}
-				if control.GetControlType() == "1.2.840.113556.1.4.1339" {
-					scoped++
-					value, ok := control.(*ldap.ControlString)
-					if !ok || !value.Criticality || value.ControlValue != "" {
-						f.t.Error("LDAP naming-context protection changed")
-					}
-				}
-				if root && control.GetControlType() == ldap.ControlTypePaging {
-					f.t.Error("RootDSE requested paging")
-				}
-			}
+		scoped, controlsOK := f.scopedControls(request, root)
+		if !controlsOK {
+			return
 		}
-		var body []byte
-		if root {
-			f.roots.Add(1)
-			if scoped != 0 || query.Children[1].Value != int64(ldap.ScopeBaseObject) {
-				f.t.Error("RootDSE was scoped")
-			}
-			body = ldapAttributeEntry(id, "", "defaultNamingContext", base)
-		} else {
-			f.searches.Add(1)
-			filter, err := ldap.DecompileFilter(query.Children[6])
-			if err != nil {
-				f.t.Error(err)
-				return
-			}
-			name, _, _ := strings.Cut(f.identity.Principal, "@")
-			attribute := "sAMAccountName"
-			if strings.Contains(name, "/") {
-				attribute = "servicePrincipalName"
-			}
-			expected := "(&(objectClass=user)(|(userPrincipalName=" + ldap.EscapeFilter(f.identity.Principal) +
-				")(" + attribute + "=" + ldap.EscapeFilter(name) + ")))"
-			var attributes []string
-			for _, attribute := range query.Children[7].Children {
-				attributes = append(attributes, attribute.Data.String())
-			}
-			if scoped != 1 || query.Children[0].Data.String() != base || filter != expected ||
-				query.Children[3].Value != int64(2) || !reflect.DeepEqual(attributes, []string{"mail", "proxyAddresses", "objectClass"}) {
-				f.t.Errorf("LDAP lookup escaped its candidate/policy: base=%q filter=%q scoped=%d attributes=%v",
-					query.Children[0].Data.String(), filter, scoped, attributes)
-			}
-			f.entered <- index
-			if f.hold.Load() {
-				if index == 0 {
-					select {
-					case <-f.winner:
-					case <-f.release:
-					}
-				} else {
-					<-f.release
-				}
-			}
-			count := 1
-			if index == 0 {
-				count = f.winnerRows
-			}
-			for row := range count {
-				dn := fmt.Sprintf("CN=User%d,%s", row, base)
-				if f.mailboxMissing {
-					body = append(body, ldapAttributeEntry(id, dn, "objectClass", f.objectClasses...)...)
-				} else {
-					body = append(body, ldapAttributeEntry(id, dn, "proxyAddresses", "SMTP:alice@example.test")...)
-				}
-			}
+		body, bodyOK := f.searchBody(query, id, index, scoped, base, root)
+		if !bodyOK {
+			return
 		}
 		done := ldapReply(id, 5, 0, "")
 		if !root {
@@ -336,6 +270,92 @@ func (f *ldapRaceFixture) serve(raw net.Conn, index int) {
 			return
 		}
 	}
+}
+
+func (f *ldapRaceFixture) scopedControls(request *ber.Packet, root bool) (int, bool) {
+	scoped := 0
+	if len(request.Children) != 3 {
+		return scoped, true
+	}
+	for _, encoded := range request.Children[2].Children {
+		control, err := ldap.DecodeControl(encoded)
+		if err != nil {
+			f.t.Error(err)
+			return 0, false
+		}
+		if control.GetControlType() == "1.2.840.113556.1.4.1339" {
+			scoped++
+			value, ok := control.(*ldap.ControlString)
+			if !ok || !value.Criticality || value.ControlValue != "" {
+				f.t.Error("LDAP naming-context protection changed")
+			}
+		}
+		if root && control.GetControlType() == ldap.ControlTypePaging {
+			f.t.Error("RootDSE requested paging")
+		}
+	}
+	return scoped, true
+}
+
+func (f *ldapRaceFixture) searchBody(query *ber.Packet, id int64, index, scoped int, base string, root bool) ([]byte, bool) {
+	if root {
+		f.roots.Add(1)
+		if scoped != 0 || query.Children[1].Value != int64(ldap.ScopeBaseObject) {
+			f.t.Error("RootDSE was scoped")
+		}
+		return ldapAttributeEntry(id, "", "defaultNamingContext", base), true
+	}
+	f.searches.Add(1)
+	filter, err := ldap.DecompileFilter(query.Children[6])
+	if err != nil {
+		f.t.Error(err)
+		return nil, false
+	}
+	name, _, _ := strings.Cut(f.identity.Principal, "@")
+	attribute := "sAMAccountName"
+	if strings.Contains(name, "/") {
+		attribute = "servicePrincipalName"
+	}
+	expected := "(&(objectClass=user)(|(userPrincipalName=" + ldap.EscapeFilter(f.identity.Principal) +
+		")(" + attribute + "=" + ldap.EscapeFilter(name) + ")))"
+	var attributes []string
+	for _, attribute := range query.Children[7].Children {
+		attributes = append(attributes, attribute.Data.String())
+	}
+	if scoped != 1 || query.Children[0].Data.String() != base || filter != expected ||
+		query.Children[3].Value != int64(2) || !reflect.DeepEqual(attributes, []string{"mail", "proxyAddresses", "objectClass"}) {
+		f.t.Errorf("LDAP lookup escaped its candidate/policy: base=%q filter=%q scoped=%d attributes=%v",
+			query.Children[0].Data.String(), filter, scoped, attributes)
+	}
+	f.entered <- index
+	if f.hold.Load() {
+		f.waitForSearchRelease(index)
+	}
+	count := 1
+	if index == 0 {
+		count = f.winnerRows
+	}
+	var body []byte
+	for row := range count {
+		dn := fmt.Sprintf("CN=User%d,%s", row, base)
+		if f.mailboxMissing {
+			body = append(body, ldapAttributeEntry(id, dn, "objectClass", f.objectClasses...)...)
+		} else {
+			body = append(body, ldapAttributeEntry(id, dn, "proxyAddresses", "SMTP:alice@example.test")...)
+		}
+	}
+	return body, true
+}
+
+func (f *ldapRaceFixture) waitForSearchRelease(index int) {
+	if index == 0 {
+		select {
+		case <-f.winner:
+		case <-f.release:
+		}
+		return
+	}
+	<-f.release
 }
 
 func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {

@@ -27,7 +27,8 @@ func warn(o options, log io.Writer, err error) {
 	if o.warning != nil {
 		o.warning(err)
 	} else {
-		fmt.Fprintf(log, "Warning: %v\n", err)
+		// TrackOutput retains writer failures for the enclosing operation's output check.
+		fmt.Fprintf(log, "Warning: %v\n", err) //nolint:errcheck // Warning-only output is best effort; tracked writers retain the failure.
 	}
 }
 
@@ -125,41 +126,49 @@ func (a *gssAuth) Next(challenge []byte, more bool) ([]byte, error) {
 	}
 	switch a.stage {
 	case gssStageMutualAuthentication:
-		token, done, err := a.security.Step(challenge)
-		if err != nil {
-			a.localFailure = true
-			a.report.Step("GSSAPI mutual authentication", err, "")
-			return nil, fmt.Errorf("GSSAPI mutual authentication: %w", err)
-		}
-		if done {
-			a.stage = gssStageSASLNegotiation
-			a.report.Step("GSSAPI mutual authentication", nil, "server identity verified")
-		}
-		if err := CheckOutput(nil, a.report, false); err != nil {
-			a.localFailure = true
-			return nil, err
-		}
-		// net/smtp treats nil as end-of-AUTH, not as an empty GSSAPI token.
-		if token == nil {
-			token = []byte{}
-		}
-		return token, nil
+		return a.nextMutualToken(challenge)
 	case gssStageSASLNegotiation:
-		response, err := a.security.Negotiate(challenge)
-		if err == nil && len(response) == 0 {
-			err = errors.New("empty GSSAPI SASL negotiation response")
-		}
-		a.report.Step("GSSAPI SASL negotiation", err, "no-layer selection protected by GSSAPI")
-		err = JoinOutput(err, nil, a.report, false)
-		if err != nil {
-			a.localFailure = true
-			return nil, fmt.Errorf("AD GSSAPI SASL negotiation: %w", err)
-		}
-		a.stage = gssStageComplete
-		return response, nil
+		return a.nextSASLToken(challenge)
 	default:
 		return nil, errors.New("unexpected extra SMTP AUTH challenge")
 	}
+}
+
+func (a *gssAuth) nextMutualToken(challenge []byte) ([]byte, error) {
+	token, done, err := a.security.Step(challenge)
+	if err != nil {
+		a.localFailure = true
+		a.report.Step("GSSAPI mutual authentication", err, "")
+		return nil, fmt.Errorf("GSSAPI mutual authentication: %w", err)
+	}
+	if done {
+		a.stage = gssStageSASLNegotiation
+		a.report.Step("GSSAPI mutual authentication", nil, "server identity verified")
+	}
+	if err := CheckOutput(nil, a.report, false); err != nil {
+		a.localFailure = true
+		return nil, err
+	}
+	// net/smtp treats nil as end-of-AUTH, not as an empty GSSAPI token.
+	if token == nil {
+		token = []byte{}
+	}
+	return token, nil
+}
+
+func (a *gssAuth) nextSASLToken(challenge []byte) ([]byte, error) {
+	response, err := a.security.Negotiate(challenge)
+	if err == nil && len(response) == 0 {
+		err = errors.New("empty GSSAPI SASL negotiation response")
+	}
+	a.report.Step("GSSAPI SASL negotiation", err, "no-layer selection protected by GSSAPI")
+	err = JoinOutput(err, nil, a.report, false)
+	if err != nil {
+		a.localFailure = true
+		return nil, fmt.Errorf("AD GSSAPI SASL negotiation: %w", err)
+	}
+	a.stage = gssStageComplete
+	return response, nil
 }
 
 func deliver(ctx context.Context, o options, recipients []string, message []byte, backend Resolver, log io.Writer) (err error) {
@@ -192,13 +201,9 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 		}
 		reportAuthentication(o, *evidence)
 	}()
-	if o.tlsMode != tlsOff {
-		var configured *AuthenticationResult
-		tlsConfig, configured, err = authenticationTLS(o, log)
-		if err != nil {
-			return fmt.Errorf("SMTP TLS configuration: %w", err)
-		}
-		evidence = configured
+	tlsConfig, evidence, err = deliveryTLS(o, log, evidence)
+	if err != nil {
+		return err
 	}
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
@@ -214,37 +219,134 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	conn.Conn = raw
 	var clientCloseErr, reportedCloseErr error
 	defer func() {
-		done := o.report.Measure(smtpConnectionCleanup)
-		defer done()
-		closeErr := smtpCloseErrors(clientCloseErr, conn.Close())
-		if closeErr == nil || errors.Is(reportedCloseErr, closeErr) {
-			return
-		}
-		o.report.Step(smtpConnectionCleanup, closeErr, "")
-		if !accepted {
-			if !errors.Is(err, closeErr) {
-				err = errors.Join(err, closeErr)
-			}
-			return
-		}
-		warn(o, log, fmt.Errorf("message accepted, but SMTP connection cleanup failed: %w", closeErr))
-		if CheckOutput(log, o.report, true) != nil {
-			err = errors.Join(err, closeErr)
-		}
+		err = finishSMTPConnection(&conn, o, log, accepted, clientCloseErr, reportedCloseErr, err)
 	}()
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
 	}
 	if deadline, ok := ctx.Deadline(); ok {
-		if err := conn.SetDeadline(deadline); err != nil {
-			return fmt.Errorf("set SMTP deadline: %w", err)
+		if deadlineErr := conn.SetDeadline(deadline); deadlineErr != nil {
+			return fmt.Errorf("set SMTP deadline: %w", deadlineErr)
 		}
 	}
 	stop := context.AfterFunc(ctx, conn.close)
 	defer stop()
-	var transport net.Conn = &conn
+	c, err := openSMTPClient(ctx, o, &conn, tlsConfig, evidence, &tlsEstablished, log)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		done := o.report.Measure(smtpConnectionCleanup)
+		defer done()
+		clientCloseErr = c.Close()
+	}()
+	return runSMTPExchange(ctx, c, o, backend, recipients, message, tlsConfig, evidence, log, &tlsEstablished, &accepted, &reportedCloseErr)
+}
+
+func deliveryTLS(o options, log io.Writer, evidence *AuthenticationResult) (*tls.Config, *AuthenticationResult, error) {
+	if o.tlsMode == tlsOff {
+		return nil, evidence, nil
+	}
+	config, configured, err := authenticationTLS(o, log)
+	if err != nil {
+		return nil, evidence, fmt.Errorf("SMTP TLS configuration: %w", err)
+	}
+	return config, configured, nil
+}
+
+func runSMTPExchange(ctx context.Context, c *smtp.Client, o options, backend Resolver, recipients []string, message []byte, tlsConfig *tls.Config, evidence *AuthenticationResult, log io.Writer, tlsEstablished, accepted *bool, reportedCloseErr *error) (err error) {
+	state, err := prepareSMTPTransport(ctx, c, o, tlsConfig, evidence, log, tlsEstablished)
+	if err != nil {
+		return err
+	}
+	if evidence.Method != AuthGSSAPI {
+		if authErr := authenticateSMTPCertificate(ctx, c, o, evidence, log); authErr != nil {
+			return authErr
+		}
+		reportAuthentication(o, *evidence)
+		return deliverSMTPMessage(ctx, c, o, recipients, message, log, accepted, reportedCloseErr)
+	}
+	gssBackend, ok := backend.(Backend)
+	if !ok {
+		return errors.New("GSSAPI authentication requires a security-context backend")
+	}
+	security, contextErr := gssBackend.NewSecurityContext(ctx, o.spn, state)
+	o.report.Step(
+		"SMTP GSSAPI security context",
+		contextErr,
+		fmt.Sprintf("SPN=%q TLS channel binding available=%t", o.spn, state != nil),
+	)
+	if contextErr != nil {
+		return fmt.Errorf("AD SMTP security context: %w", contextErr)
+	}
+	defer func() {
+		err = closeSMTPSecurity(security, o, log, *accepted, err)
+	}()
+	if authErr := authenticateSMTPGSSAPI(ctx, c, o, security, log); authErr != nil {
+		return authErr
+	}
+	evidence.SMTPAuthConfirmed = true
+	reportAuthentication(o, *evidence)
+	return deliverSMTPMessage(ctx, c, o, recipients, message, log, accepted, reportedCloseErr)
+}
+
+func prepareSMTPTransport(ctx context.Context, c *smtp.Client, o options, tlsConfig *tls.Config, evidence *AuthenticationResult, log io.Writer, tlsEstablished *bool) (*tls.ConnectionState, error) {
+	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
+		return nil, outputErr
+	}
+	helloDone := o.report.Measure("SMTP EHLO")
+	err := smtpIOCause(ctx, c.Hello(o.hello))
+	helloDone()
+	o.report.Step("SMTP EHLO", err, fmt.Sprintf("hostname=%q", o.hello))
+	if err != nil {
+		return nil, fmt.Errorf("SMTP EHLO: %w", err)
+	}
+	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
+		return nil, outputErr
+	}
+	err = upgradeSMTPTransport(ctx, c, o, tlsConfig, evidence)
+	*tlsEstablished = evidence.TLSEstablished
+	if err != nil {
+		return nil, err
+	}
+	var state *tls.ConnectionState
+	if tlsState, ok := c.TLSConnectionState(); ok {
+		*tlsEstablished = tlsState.HandshakeComplete
+		evidence.TLSEstablished = *tlsEstablished
+		state = &tlsState
+		o.report.TLS(tlsState)
+	}
+	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
+		return nil, outputErr
+	}
+	return state, nil
+}
+
+func finishSMTPConnection(conn *smtpConnection, o options, log io.Writer, accepted bool, clientCloseErr, reportedCloseErr, err error) error {
+	done := o.report.Measure(smtpConnectionCleanup)
+	defer done()
+	closeErr := smtpCloseErrors(clientCloseErr, conn.Close())
+	if closeErr == nil || errors.Is(reportedCloseErr, closeErr) {
+		return err
+	}
+	o.report.Step(smtpConnectionCleanup, closeErr, "")
+	if !accepted {
+		if !errors.Is(err, closeErr) {
+			err = errors.Join(err, closeErr)
+		}
+		return err
+	}
+	warn(o, log, fmt.Errorf("message accepted, but SMTP connection cleanup failed: %w", closeErr))
+	if CheckOutput(log, o.report, true) != nil {
+		err = errors.Join(err, closeErr)
+	}
+	return err
+}
+
+func openSMTPClient(ctx context.Context, o options, conn *smtpConnection, tlsConfig *tls.Config, evidence *AuthenticationResult, tlsEstablished *bool, log io.Writer) (*smtp.Client, error) {
+	var transport net.Conn = conn
 	if o.tlsMode == tlsImplicit {
-		secure := tls.Client(&conn, tlsConfig)
+		secure := tls.Client(conn, tlsConfig)
 		tlsDone := o.report.Measure("SMTP implicit TLS")
 		// The connection deadline and cancellation closer interrupt TLS while
 		// retaining its I/O error (HandshakeContext can replace it with ctx.Err).
@@ -252,15 +354,15 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 		tlsDone()
 		if err != nil {
 			o.report.Step("Implicit TLS", err, "")
-			return fmt.Errorf("TLS handshake: %w", err)
+			return nil, fmt.Errorf("TLS handshake: %w", err)
 		}
 		o.report.Step("Implicit TLS", nil, "server TLS policy passed; TLS established")
-		tlsEstablished = true
+		*tlsEstablished = true
 		evidence.TLSEstablished = true
 		transport = secure
 	}
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
-		return outputErr
+		return nil, outputErr
 	}
 	greetingDone := o.report.Measure("SMTP greeting")
 	c, err := smtp.NewClient(transport, o.relay)
@@ -268,75 +370,18 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	greetingDone()
 	o.report.Step("SMTP greeting", err, "relay greeting received")
 	if err != nil {
-		return fmt.Errorf("SMTP greeting: %w", err)
+		return nil, fmt.Errorf("SMTP greeting: %w", err)
 	}
-	defer func() {
-		done := o.report.Measure(smtpConnectionCleanup)
-		defer done()
-		clientCloseErr = c.Close()
-	}()
-	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
-		return outputErr
-	}
-	helloDone := o.report.Measure("SMTP EHLO")
-	err = smtpIOCause(ctx, c.Hello(o.hello))
-	helloDone()
-	o.report.Step("SMTP EHLO", err, fmt.Sprintf("hostname=%q", o.hello))
-	if err != nil {
-		return fmt.Errorf("SMTP EHLO: %w", err)
-	}
-	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
-		return outputErr
-	}
-	err = upgradeSMTPTransport(ctx, c, o, tlsConfig, evidence)
-	tlsEstablished = evidence.TLSEstablished
-	if err != nil {
-		return err
-	}
-	var state *tls.ConnectionState
-	if tlsState, ok := c.TLSConnectionState(); ok {
-		tlsEstablished = tlsState.HandshakeComplete
-		evidence.TLSEstablished = tlsEstablished
-		state = &tlsState
-		o.report.TLS(tlsState)
-	}
-	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
-		return outputErr
-	}
-	if evidence.Method == AuthGSSAPI {
-		gssBackend, ok := backend.(Backend)
-		if !ok {
-			return errors.New("GSSAPI authentication requires a security-context backend")
-		}
-		var security SecurityContext
-		security, err = gssBackend.NewSecurityContext(ctx, o.spn, state)
-		o.report.Step(
-			"SMTP GSSAPI security context",
-			err,
-			fmt.Sprintf("SPN=%q TLS channel binding available=%t", o.spn, state != nil),
-		)
-		if err != nil {
-			return fmt.Errorf("AD SMTP security context: %w", err)
-		}
-		defer func() {
-			err = closeSMTPSecurity(security, o, log, accepted, err)
-		}()
-		if authErr := authenticateSMTPGSSAPI(ctx, c, o, security, log); authErr != nil {
-			return authErr
-		}
-		evidence.SMTPAuthConfirmed = true
-	} else {
-		if authErr := authenticateSMTPCertificate(ctx, c, o, evidence, log); authErr != nil {
-			return authErr
-		}
-	}
-	reportAuthentication(o, *evidence)
+	return c, nil
+}
+
+func deliverSMTPMessage(ctx context.Context, c *smtp.Client, o options, recipients []string, message []byte, log io.Writer, accepted *bool, reportedCloseErr *error) error {
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
 	}
 	if o.testMode {
 		quitDone := o.report.Measure("SMTP QUIT")
-		err = smtpIOCause(ctx, c.Quit())
+		err := smtpIOCause(ctx, c.Quit())
 		quitDone()
 		o.report.Step("SMTP QUIT", err, "disconnected without MAIL FROM, RCPT TO or DATA")
 		if err != nil {
@@ -345,6 +390,7 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 		return nil
 	}
 	if o.testMail {
+		var err error
 		message, err = o.report.TestMessage(o.from, recipients)
 		if err != nil {
 			return fmt.Errorf("build testmail: %w", err)
@@ -356,18 +402,22 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 	if err := sendSMTPData(ctx, c, o.from, recipients, message); err != nil {
 		return err
 	}
-	accepted = true
+	*accepted = true
 	if o.testMail {
 		o.report.Value("Testmail delivery", "Accepted by relay (not mailbox delivery proof)")
 		o.report.Step("SMTP DATA", nil, "testmail accepted by relay")
 	}
+	return quitAcceptedSMTP(ctx, c, o, log, reportedCloseErr)
+}
+
+func quitAcceptedSMTP(ctx context.Context, c *smtp.Client, o options, log io.Writer, reportedCloseErr *error) error {
 	// A QUIT failure after a positive DATA reply must not cause the caller to resend.
 	quitDone := o.report.Measure("SMTP QUIT")
 	quitErr := smtpIOCause(ctx, c.Quit())
 	quitDone()
 	if err := quitErr; err != nil {
 		warn(o, log, fmt.Errorf("message accepted, but SMTP QUIT failed: %w", err))
-		reportedCloseErr = err
+		*reportedCloseErr = err
 		if o.testMail {
 			o.report.Line("WARN", "SMTP QUIT", "testmail accepted, but disconnect failed: "+err.Error())
 		}
@@ -604,59 +654,72 @@ func dialRelayWithDialer(ctx context.Context, o options, backend Resolver, dial 
 			failures = append(failures, err)
 			break
 		}
-		if !address.IsValid() || address.IsUnspecified() || address.IsMulticast() {
-			err := errors.New("AD DNS relay lookup returned an invalid unicast IP")
-			o.report.Step("Relay address validation", err, "")
-			return nil, err
+		conn, terminal, attemptErr := dialRelayAttempt(ctx, o, address, len(addresses)-i, dial, failures)
+		if terminal || attemptErr == nil {
+			return conn, attemptErr
 		}
-		work := ctx
-		cancel := func() {}
-		limit := relayFallbackAttemptLimit
-		deadline, hasDeadline := ctx.Deadline()
-		if hasDeadline {
-			share := time.Until(deadline) / time.Duration(len(addresses)-i)
-			if i == len(addresses)-1 {
-				limit = share
-			} else {
-				limit = min(limit, share)
-			}
-		}
-		// Only earlier candidates are capped; the last/single address keeps the remaining budget.
-		if hasDeadline || i < len(addresses)-1 {
-			work, cancel = context.WithTimeout(ctx, limit)
-		}
-		conn, err := dial(work, "tcp", net.JoinHostPort(address.String(), strconv.Itoa(o.port)))
-		cancel()
-		if err == nil {
-			o.report.Step(
-				"SMTP TCP connection",
-				nil,
-				fmt.Sprintf("target=%q peer=%q", o.relay, conn.RemoteAddr().String()),
-			)
-		} else {
-			o.report.Step("SMTP TCP connection", err, "")
-		}
-		if outputErr := CheckOutput(nil, o.report, false); outputErr != nil {
-			var closeErr error
-			if conn != nil {
-				if err := conn.Close(); err != nil {
-					closeErr = fmt.Errorf("close rejected relay connection: %w", err)
-				}
-			}
-			return nil, errors.Join(outputErr, err, errors.Join(failures...), closeErr)
-		}
-		if err == nil {
-			return conn, nil
-		}
-		failures = append(failures, err)
+		failures = append(failures, attemptErr)
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			if !errors.Is(err, ctxErr) {
+			if !errors.Is(attemptErr, ctxErr) {
 				failures = append(failures, ctxErr)
 			}
 			break
 		}
 	}
 	return nil, fmt.Errorf("%w: %w", ErrRelayUnavailable, errors.Join(failures...))
+}
+
+func dialRelayAttempt(ctx context.Context, o options, address netip.Addr, remaining int, dial func(context.Context, string, string) (net.Conn, error), failures []error) (net.Conn, bool, error) {
+	if !address.IsValid() || address.IsUnspecified() || address.IsMulticast() {
+		err := errors.New("AD DNS relay lookup returned an invalid unicast IP")
+		o.report.Step("Relay address validation", err, "")
+		return nil, true, err
+	}
+	work, cancel := relayAttemptContext(ctx, remaining)
+	conn, err := dial(work, "tcp", net.JoinHostPort(address.String(), strconv.Itoa(o.port)))
+	cancel()
+	if err == nil {
+		o.report.Step(
+			"SMTP TCP connection",
+			nil,
+			fmt.Sprintf("target=%q peer=%q", o.relay, conn.RemoteAddr().String()),
+		)
+	} else {
+		o.report.Step("SMTP TCP connection", err, "")
+	}
+	if outputErr := CheckOutput(nil, o.report, false); outputErr != nil {
+		closeErr := closeRejectedRelay(conn)
+		return nil, true, errors.Join(outputErr, err, errors.Join(failures...), closeErr)
+	}
+	return conn, false, err
+}
+
+func relayAttemptContext(ctx context.Context, remaining int) (context.Context, context.CancelFunc) {
+	limit := relayFallbackAttemptLimit
+	deadline, hasDeadline := ctx.Deadline()
+	if hasDeadline {
+		share := time.Until(deadline) / time.Duration(remaining)
+		if remaining == 1 {
+			limit = share
+		} else {
+			limit = min(limit, share)
+		}
+	}
+	// Only earlier candidates are capped; the last/single address keeps the remaining budget.
+	if hasDeadline || remaining > 1 {
+		return context.WithTimeout(ctx, limit)
+	}
+	return ctx, func() {}
+}
+
+func closeRejectedRelay(conn net.Conn) error {
+	if conn == nil {
+		return nil
+	}
+	if err := conn.Close(); err != nil {
+		return fmt.Errorf("close rejected relay connection: %w", err)
+	}
+	return nil
 }
 
 var _ smtp.Auth = (*gssAuth)(nil)

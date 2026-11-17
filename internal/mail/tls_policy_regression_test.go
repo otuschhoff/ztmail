@@ -186,41 +186,7 @@ func TestSystemAppendReplaceRootIsolation(t *testing.T) {
 		t.Skip("deterministic system-store injection uses Linux SSL_CERT_FILE/SSL_CERT_DIR; native stores are operator checks")
 	}
 	if directory := os.Getenv("ZTMAIL_TEST_SYSTEM_ROOT_DIR"); directory != "" {
-		systemPEM, err := os.ReadFile(filepath.Join(directory, "system.pem"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		block, _ := pem.Decode(systemPEM)
-		system, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		custom, err := LoadServerCAs(filepath.Join(directory, "custom.pem"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, mode := range []RootMode{RootsSystem, RootsAppend, RootsReplace} {
-			policy := ServerTrust{Mode: mode}
-			if mode != RootsSystem {
-				policy.Certificates = custom
-			}
-			roots, err := serverRoots(policy)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = system.Verify(x509.VerifyOptions{Roots: roots})
-			if (err == nil) != (mode != RootsReplace) {
-				t.Fatalf("%s silently changed system trust: %v", mode, err)
-			}
-			customCA, err := x509.ParseCertificate(custom[0])
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = customCA.Verify(x509.VerifyOptions{Roots: roots})
-			if (err == nil) != (mode != RootsSystem) {
-				t.Fatalf("%s custom trust mismatch: %v", mode, err)
-			}
-		}
+		checkIsolatedSystemRoots(t, directory)
 		return
 	}
 	directory := t.TempDir()
@@ -238,9 +204,48 @@ func TestSystemAppendReplaceRootIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command(executable, "-test.run=^TestSystemAppendReplaceRootIsolation$")
+	command := exec.Command(executable, "-test.run=^TestSystemAppendReplaceRootIsolation$") //nolint:gosec // os.Executable identifies this test binary; fixed arguments isolate process-global trust roots.
 	command.Env = append(os.Environ(), "ZTMAIL_TEST_SYSTEM_ROOT_DIR="+directory, "SSL_CERT_FILE="+filepath.Join(directory, "system.pem"), "SSL_CERT_DIR="+t.TempDir())
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("isolated system-root verifier: %v: %s", err, output)
+	}
+}
+
+func checkIsolatedSystemRoots(t *testing.T, directory string) {
+	t.Helper()
+	systemPEM, err := os.ReadFile(filepath.Join(directory, "system.pem")) //nolint:gosec // Parent test supplies its generated system-store fixture directory.
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(systemPEM)
+	system, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom, err := LoadServerCAs(filepath.Join(directory, "custom.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []RootMode{RootsSystem, RootsAppend, RootsReplace} {
+		policy := ServerTrust{Mode: mode}
+		if mode != RootsSystem {
+			policy.Certificates = custom
+		}
+		roots, rootsErr := serverRoots(policy)
+		if rootsErr != nil {
+			t.Fatal(rootsErr)
+		}
+		_, verifyErr := system.Verify(x509.VerifyOptions{Roots: roots})
+		if (verifyErr == nil) != (mode != RootsReplace) {
+			t.Fatalf("%s silently changed system trust: %v", mode, verifyErr)
+		}
+		customCA, parseErr := x509.ParseCertificate(custom[0])
+		if parseErr != nil {
+			t.Fatal(parseErr)
+		}
+		_, verifyErr = customCA.Verify(x509.VerifyOptions{Roots: roots})
+		if (verifyErr == nil) != (mode != RootsSystem) {
+			t.Fatalf("%s custom trust mismatch: %v", mode, verifyErr)
+		}
 	}
 }

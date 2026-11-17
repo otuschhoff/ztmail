@@ -30,36 +30,146 @@ initialization/readability findings from approved production and test debt.
 Phase 10 is also complete under its approved measured-simplification scope;
 its [execution record](#phase-10-execution-record) accounts for all 37 diagnostic
 identities and the three approved fixture-only allocation dispositions.
-Phase 11 remains open. Its approved analysis-repair/formatting,
+Phase 11 is now complete under the user's explicit full-reconciliation and
+per-occurrence exception approval. Its approved analysis-repair/formatting,
 fixed-baseline reconciliation, test-fixture assertion, API-documentation,
 naming-only, diagnostics-summary, report-cell formatter, table-classification,
 JSON table-conversion, security-report construction, authentication trust-wording,
 formatter result-name disposition, TLS certificate-chain, TLS-recording,
 promoted curve-selector, fifty-finding test-shadow and fifty-finding fixture-return
-slices are complete;
-the complete backlog is not yet a clean full-tree gate.
+slices and the remaining full-tree reconciliation are complete. The
+[completion record](#phase-11-full-reconciliation-completion-2026-11-17)
+separates code changes from accepted exceptions and records the final verification.
 
-**Latest lint status (2026-11-17):** the
-[approved fifty-finding fixture-return slice](#approved-fifty-finding-fixture-return-slice-2026-11-17)
-corrects **50 additional distinct findings**: 34 naked returns, eight named
-results and eight shadow warnings across six test files. Every production file
-and the tagged LDAP race test remain unchanged.
-Full reports now contain **329/325/324 findings**, with
-**0/0/0 fixed-baseline findings**, on
-Linux/Windows/Darwin. All three incremental gates pass.
-Full configured `make test TEST_SHUFFLE=21433` passes before and after the
-latest slice, including formatting, the Linux lint gate, release-note tests,
-the full race suite and vet. Complete three-platform diagnostic comparisons
-prove exactly the approved 50 removals per platform, with no added or collateral
-removed findings. Normalized fixture-AST, semantic binding and exact reverse-edit
-proofs preserve behavior and every production byte. The initial validation
-exposed one directly coupled shadow; it was corrected and the full suite rerun.
-The preceding accepted contracts, zero revive/forcetypeassert findings and
-eight visible NilAway diagnostics remain unchanged. The analyzer selection,
-opt-in struct enforcement, exclusions and fixed adoption baseline are unchanged.
+**Latest lint status (2026-11-17):** complete full reports and incremental
+reports both contain **0/0/0 findings** on Linux/Windows/Darwin. The final
+reconciliation accounts for all **337 logical original source occurrences**:
+**202 resolved through code changes and 135 narrowly justified exceptions**.
+These are diagnostic dispositions, not a claim of 337 application defects.
+All eight remaining NilAway diagnostics are resolved through explicit,
+behavior-preserving control flow, without NilAway suppression. Full configured
+`make test TEST_SHUFFLE=21434`, all three platform gates, `go build ./...`,
+Linux offline native smoke and six-target native-tag test linking pass.
+The 37 enabled analyzers, opt-in struct enforcement, exclusions and fixed
+adoption baseline are unchanged. Earlier checkpoints below describe their
+pre-reconciliation state; their references to an open phase or visible backlog
+are historical, not current status.
 The [initial updated-policy reassessment](#updated-lint-policy-reassessment-2026-11-17)
 and earlier phase counts/gates remain historical evidence under their recorded
 configurations, not current clean-gate claims.
+
+## Phase 11 full-reconciliation completion (2026-11-17)
+
+The user authorized committing the preceding fifty-finding fixture-return slice
+and then completing the remaining Phase 11 work, with repeated re-evaluation
+before the final commit. That preceding slice is committed as `06a71e3`.
+The user explicitly selected all remaining Linux/Windows/Darwin findings and
+approved real code changes first, with narrowly documented per-occurrence
+exceptions for verified intentional contracts and false positives.
+
+### Complete diagnostic accounting
+
+| Platform | Original full findings | Code-change dispositions | Justified exceptions | Final full | Final incremental |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux | 329 | 201 | 128 | 0 | 0 |
+| Windows | 325 | 199 | 126 | 0 | 0 |
+| Darwin | 324 | 198 | 126 | 0 | 0 |
+
+| Source scope | Logical original occurrences | Code-change dispositions | Justified exceptions |
+| --- | ---: | ---: | ---: |
+| Public library and root tests | 40 | 22 | 18 |
+| CLI | 132 | 59 | 73 |
+| Internal mail | 165 | 121 | 44 |
+| Total | 337 | 202 | 135 |
+
+The complete disposition ledger matches all 978 original platform occurrences
+exactly, including same-line, different-column G103/G115 findings. Five
+cross-platform NilAway column variations explain the difference between 342 raw
+column-specific identities and 337 logical source occurrences; only those
+identical-trace column variations are normalized for accounting. Raw reports
+are retained. This normalization does not filter or modify lint output.
+
+### Implemented changes and retained contracts
+
+- Split library configuration, message preparation, authentication and reporting
+  into ordered stages. Keep operation cancellation, final report handling and
+  credential-release defers in their original owning function and registration
+  order. Preserve partial results, mTLS's credential-free path, GSSAPI acquisition
+  order and accepted-message/no-replay semantics.
+- Split CLI default-sender management, credential/password selection, local
+  sendmail, submission and mTLS orchestration into focused stages. Preserve
+  interactive behavior, validation and output order, cancellation and credential
+  ownership; add canonical-mail branch coverage.
+- Simplify internal message, SMTP, TLS, credential-cache and report paths without
+  hiding complexity behind new suppressions. Make cache allocation/reuse/empty
+  cases explicit and make the sender-rewrite nil short-circuit explicit, resolving
+  all eight NilAway diagnostics while preserving nil/empty behavior, cache
+  ownership and validation precedence.
+- Check meaningful fixture teardown/output failures, retain protocol-owned
+  cleanup outcomes, replace avoidable shadowing and equivalent if-chains, make
+  return paths explicit, and use checked conversions or proven bounded ranges.
+  Keep assertions and synchronization while separating independent test concerns.
+- Retain specifically justified exceptions for exact SDK/stdlib error adapters,
+  report-finalization named returns, mandatory interface signatures,
+  operator-selected certificate/key paths, intentional negative tests,
+  deterministic fixture randomness and controlled subprocess isolation.
+  DeepEqual snapshot tests contain no error values despite generic reachability
+  through the configuration type. Exact `bufio.ErrBufferFull` identity remains
+  deliberate: a reader error wrapping that sentinel must fail once, not replay
+  input. New characterization verifies this against original production.
+
+The 202 code-change dispositions include structural/readability improvements
+and analyzer-proof improvements, not just bug fixes. The 135 exceptions are
+visible, local and justified; they are not blanket package/file exemptions.
+No cognitive-complexity, nesting or NilAway suppressions were introduced.
+
+### Re-evaluation and final verification
+
+Package-level race, coverage and three-platform analyses preceded the final
+integration run. Re-evaluation identified an avoidable CLI exhaustive-switch
+exception; it was replaced with explicit unsupported DNS types falling through
+to the existing rejection path. Focused DNS race tests were repeated three
+times and all three package reports rerun. Final accounting also preserved both
+same-line conversion findings and the platform-specific NilAway coordinates.
+Two DeepEqual diagnostics were retained as verified false positives rather than
+weakening their full snapshot/ownership assertions.
+
+The final integrated source passed:
+
+1. `make test TEST_SHUFFLE=21434`: formatting, Linux lint gate, release-note
+   extraction tests, the complete shuffled race suite and `go vet ./...`.
+2. Serial Windows and Darwin fixed-baseline gates, followed by direct checks that
+   all six authoritative full/incremental reports contain zero findings.
+   The enabled/disabled analyzer inventories match their pre-change inventories.
+3. `go build ./...` and Linux
+   `go test -race -tags=native_smoke -run NativeSmoke -count=1 ./...`.
+4. Compilation and linking of all three packages' native-tag test binaries for
+   Linux/Windows/Darwin on amd64 and arm64: 18 successful binaries, without
+   executing foreign binaries.
+5. Root and internal-mail current tests against archived original production via
+   Go overlays. Root coverage is 94.8% after extraction (93.1% before);
+   internal-mail coverage remains 95.4%. Baseline profiles were rendered against
+   original source and final profiles against matching final source, never by
+   attributing an overlay profile to a changed AST.
+6. Exact final source fingerprints, complete original-occurrence disposition
+   matching, unchanged protected policy/dependency/entrypoint hashes, and
+   `git diff --check`.
+
+The fixed adoption baseline remains
+`10f974b02c984122789c558e1ee594b49d1297cd`; no baseline retirement,
+analyzer/threshold/exclusion changes, SDK/toolchain changes or CI/Make entrypoint
+changes were used to reach zero. Session evidence retains source snapshots,
+raw reports, complete dispositions, matching coverage profiles and validation
+logs. Unrelated user changes remain excluded from the commit.
+
+This completion is scoped to the configured Phase 11 reports and preserved
+behavior, not every possible defect or editor advisory. Existing Markdown and
+dependency-editor advisories and canonical-path workspace-alias diagnostics are
+not clean-lint claims. Runtime validation in this reconciliation was Linux-only:
+no new Windows/macOS native execution, performance claim, live corporate
+DNS/AD/delivery pilot, push, tag or release is asserted.
+
+### Historical commit checkpoints
 
 **Report-refactoring commit checkpoint (2026-11-17):** the user authorized
 committing the six completed report slices together after their separate

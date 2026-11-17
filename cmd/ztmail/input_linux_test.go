@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -15,28 +16,33 @@ import (
 func TestSIGINTWhileWaitingForMessage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// #nosec G204 G702 -- Re-executes only this test binary with a literal helper selector; no shell or user command input.
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSIGINTMessageHelper$")
 	cmd.Env = append(os.Environ(), "ZTMAIL_TEST_SIGINT_INPUT=1")
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer input.Close()
+	defer func() {
+		if closeErr := input.Close(); closeErr != nil && !errors.Is(closeErr, os.ErrClosed) {
+			t.Error(closeErr)
+		}
+	}()
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	if startErr := cmd.Start(); startErr != nil {
+		t.Fatal(startErr)
 	}
 	ready, err := bufio.NewReader(output).ReadString('\n')
 	if err != nil || ready != "reading message\n" {
 		t.Fatalf("input not reached: %q, %v", ready, err)
 	}
-	if err := cmd.Process.Signal(os.Interrupt); err != nil {
-		t.Fatal(err)
+	if signalErr := cmd.Process.Signal(os.Interrupt); signalErr != nil {
+		t.Fatal(signalErr)
 	}
 	err = cmd.Wait()
 	if ctx.Err() != nil {

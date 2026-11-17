@@ -41,8 +41,8 @@ func discoverHost(ctx context.Context, override string) (string, string, error) 
 	if domain := hostDomain(host); domain != "" {
 		return host, domain, nil
 	}
-	if err := ctx.Err(); err != nil {
-		return "", "", err
+	if contextErr := ctx.Err(); contextErr != nil {
+		return "", "", contextErr //nolint:wrapcheck // Discovery cancellation must retain its existing CLI diagnostic and cause.
 	}
 	domain, suffixErr := platformDomain()
 	if suffixErr == nil && domain != "" {

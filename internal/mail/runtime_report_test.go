@@ -52,7 +52,7 @@ func TestRuntimeDurationsMatchesScan(t *testing.T) {
 		"SMTP QUIT", "GSSAPI cleanup", "Host/domain discovery", "Local user lookup", "Credential prompt",
 		"Report preparation", "AD client setup", "untracked",
 	}
-	random := rand.New(rand.NewPCG(4, 733420))
+	random := rand.New(rand.NewPCG(4, 733420)) //nolint:gosec // Fixed-seed test schedule generation, not security-sensitive randomness.
 	for _, count := range []int{0, 1, 2, 10, 100, 1000} {
 		for trial := range 10 {
 			report := &TestReport{started: fixtureEpoch, snapshotAt: fixtureEpoch.Add(time.Duration(trial-3) * time.Millisecond)}

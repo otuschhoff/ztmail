@@ -79,7 +79,7 @@ func localSendmailPath(override string) (string, error) {
 func submitLocalSendmail(ctx context.Context, executable, from string, recipients []string, message []byte, log io.Writer) error {
 	log = mail.TrackOutput(log)
 	if err := mail.CheckOutput(log, nil, false); err != nil {
-		return err
+		return err //nolint:wrapcheck // Preserve required-output classification before starting a non-replayable subprocess.
 	}
 	if len(recipients) == 0 {
 		return errors.New(
@@ -115,7 +115,7 @@ func submitLocalSendmail(ctx context.Context, executable, from string, recipient
 		if waitErr != nil && outputErr == nil {
 			return fmt.Errorf("%w: host sendmail status: %w", mail.ErrAcceptedOutput, waitErr)
 		}
-		return mail.JoinOutput(waitErr, log, nil, true)
+		return mail.JoinOutput(waitErr, log, nil, true) //nolint:wrapcheck // Preserve accepted-output classification so local acceptance is never retried.
 	}
 	if waitErr != nil {
 		return fmt.Errorf("%w: host sendmail failed; do not blindly retry: %w", mail.ErrDeliveryUncertain,
@@ -127,7 +127,7 @@ func submitLocalSendmail(ctx context.Context, executable, from string, recipient
 func sendmailFallback(ctx context.Context, o operationOptions, recipients []string, message []byte, from string, cause error, log io.Writer) error {
 	log = mail.TrackOutput(log)
 	if err := mail.CheckOutput(log, o.report, false); err != nil {
-		return mail.JoinOutput(cause, log, o.report, false)
+		return mail.JoinOutput(cause, log, o.report, false) //nolint:wrapcheck // Preserve both the primary failure and required-output classification before fallback.
 	}
 	if !shouldFallbackToSendmail(ctx, o, cause) {
 		return fmt.Errorf("host sendmail fallback is not permitted: %w", cause)
@@ -156,19 +156,11 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 			false,
 		)
 	}
-	if o.verbose {
-		if _, err := fmt.Fprintf(log, "Primary submission failed: %v\n", cause); err != nil {
-			//nolint:wrapcheck // JoinOutput preserves the contextual diagnostic error and output classification.
-			return mail.JoinOutput(
-				errors.Join(cause, fmt.Errorf("report primary submission failure: %w", err)),
-				log,
-				o.report,
-				false,
-			)
-		}
+	if err := reportPrimaryFailure(log, o, cause); err != nil {
+		return err
 	}
 	if err := mail.CheckOutput(log, o.report, false); err != nil {
-		return mail.JoinOutput(cause, log, o.report, false)
+		return mail.JoinOutput(cause, log, o.report, false) //nolint:wrapcheck // Preserve both primary/output causes without launching host sendmail after output failure.
 	}
 	work, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
@@ -178,8 +170,19 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 	if o.verbose {
 		if _, err := fmt.Fprintln(log, "Message accepted by host sendmail "+
 			"(local acceptance, not mailbox delivery proof)."); err != nil {
-			return mail.CheckOutput(log, o.report, true)
+			return mail.CheckOutput(log, o.report, true) //nolint:wrapcheck // Preserve accepted-output classification after host sendmail success.
 		}
 	}
-	return mail.CheckOutput(log, o.report, true)
+	return mail.CheckOutput(log, o.report, true) //nolint:wrapcheck // Preserve accepted-output classification; delivery has already been accepted locally.
+}
+
+func reportPrimaryFailure(log io.Writer, o operationOptions, cause error) error {
+	if !o.verbose {
+		return nil
+	}
+	if _, err := fmt.Fprintf(log, "Primary submission failed: %v\n", cause); err != nil {
+		//nolint:wrapcheck // JoinOutput preserves the contextual diagnostic error and output classification.
+		return mail.JoinOutput(errors.Join(cause, fmt.Errorf("report primary submission failure: %w", err)), log, o.report, false)
+	}
+	return nil
 }

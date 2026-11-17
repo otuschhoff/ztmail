@@ -181,12 +181,12 @@ func repeatedCertificateDeliveryFixture(tb testing.TB, method AuthMode, bundle, 
 		tb.Fatal(err)
 	}
 	var workers sync.WaitGroup
-	tb.Cleanup(func() { listener.Close(); workers.Wait() })
+	tb.Cleanup(func() { closeMailTest(tb, listener); workers.Wait() })
 	results := make(chan smtpResult, 1)
 	workers.Go(func() {
 		for {
-			conn, err := listener.Accept()
-			if err != nil {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
 				return
 			}
 			results <- serveCertificateSMTP(conn, fixture, true, true, false)
@@ -239,7 +239,7 @@ func repeatedCertificateDeliveryFixture(tb testing.TB, method AuthMode, bundle, 
 			!auth.TLSEstablished || !auth.ClientCertificatePresented || !auth.ServerVerification.Trusted ||
 			auth.SMTPAuthConfirmed != (method == AuthMTLSExternal) {
 			return fmt.Errorf("incorrect repeated TLS delivery: server=%v DATA=%d bytes=%d authentication=%+v",
-				result.err, dataCount, len(result.message), auth)
+				result.err, dataCount, len(result.message), auth) //nolint:errorlint // Fixture diagnostics print a possibly nil server error alongside failed non-error assertions.
 		}
 		return nil
 	}
@@ -251,8 +251,8 @@ func TestBenchmarkRepeatedCertificateDeliveryFixture(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/roots=%d", method, bundle), func(t *testing.T) {
 				config, deliver := repeatedCertificateDeliveryFixture(t, method, bundle, 1<<10)
 				for range 2 {
-					if err := deliver(t.Context(), config); err != nil {
-						t.Fatal(err)
+					if deliveryErr := deliver(t.Context(), config); deliveryErr != nil {
+						t.Fatal(deliveryErr)
 					}
 				}
 			})
@@ -267,37 +267,16 @@ func TestBenchmarkTLSCredentialsFixtures(t *testing.T) {
 				input := tlsBenchConfig(t, chain, bundle)
 				snapshot := tlsBenchConfig(t, chain, bundle)
 				out, err := PrepareAuthentication(input)
-				if err != nil || !reflect.DeepEqual(input, snapshot) {
+				if err != nil || !reflect.DeepEqual(input, snapshot) { //nolint:govet // These synthetic configs have nil reports/callbacks and no error values; compare complete fixture ownership.
 					t.Fatalf("authentication error or input mutation: %v", err)
 				}
 				if chain > 0 {
-					if err := validateClientCertificate(out.ClientCertificate, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
-						t.Fatal(err)
-					}
-					for i, der := range out.ClientCertificate.Certificate {
-						cert, err := x509.ParseCertificate(der)
-						if err != nil {
-							t.Fatal(err)
-						}
-						if i+1 < chain {
-							parent, err := x509.ParseCertificate(out.ClientCertificate.Certificate[i+1])
-							if err != nil {
-								t.Fatal(err)
-							}
-							if err := cert.CheckSignatureFrom(parent); err != nil {
-								t.Fatal(err)
-							}
-						} else if err := cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature); err != nil {
-							t.Fatal(err)
-						}
-						input.ClientCertificate.Certificate[i][0] ^= 1
-					}
-					input.ClientCertificate.SupportedSignatureAlgorithms[0] = tls.PSSWithSHA256
+					checkTLSBenchChain(t, out.ClientCertificate, input.ClientCertificate, chain)
 				}
 				if bundle > 0 {
-					roots, err := serverRoots(out.ServerTrust)
-					if err != nil || len(roots.Subjects()) != bundle {
-						t.Fatalf("distinct replacement roots: %v", err)
+					roots, rootsErr := serverRoots(out.ServerTrust)
+					if rootsErr != nil || len(roots.Subjects()) != bundle { //nolint:staticcheck // Replacement roots are constructed with NewCertPool, never SystemCertPool; Subjects counts this fixture's distinct roots.
+						t.Fatalf("distinct replacement roots: %v", rootsErr)
 					}
 					for i, der := range out.ServerTrust.Certificates {
 						ca, err := x509.ParseCertificate(der)
@@ -310,12 +289,13 @@ func TestBenchmarkTLSCredentialsFixtures(t *testing.T) {
 						input.ServerTrust.Deny[i].Digest[0] ^= 1
 					}
 				}
-				expected, err := PrepareAuthentication(snapshot)
+				expected, expectedErr := PrepareAuthentication(snapshot)
 				actualView, expectedView := out, expected
 				actualView.preparedTrust, expectedView.preparedTrust = nil, nil
-				if err != nil || !reflect.DeepEqual(actualView, expectedView) {
-					t.Fatalf("prepared output aliases mutable fixture input: %v", err)
+				if expectedErr != nil || !reflect.DeepEqual(actualView, expectedView) { //nolint:govet // Synthetic configs contain no reports or error values; full metadata equality detects aliasing.
+					t.Fatalf("prepared output aliases mutable fixture input: %v", expectedErr)
 				}
+
 				if bundle > 0 && (!reflect.DeepEqual(out.preparedTrust.certificates, expected.preparedTrust.certificates) ||
 					!out.preparedTrust.replaceRoots.Equal(expected.preparedTrust.replaceRoots)) {
 					t.Fatal("prepared CA parser data aliases mutable fixture input")
@@ -323,4 +303,30 @@ func TestBenchmarkTLSCredentialsFixtures(t *testing.T) {
 			})
 		}
 	}
+}
+
+func checkTLSBenchChain(t *testing.T, out, input *tls.Certificate, chain int) {
+	t.Helper()
+	if err := validateClientCertificate(out, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	for i, der := range out.Certificate {
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i+1 < chain {
+			parent, parseErr := x509.ParseCertificate(out.Certificate[i+1])
+			if parseErr != nil {
+				t.Fatal(parseErr)
+			}
+			if signatureErr := cert.CheckSignatureFrom(parent); signatureErr != nil {
+				t.Fatal(signatureErr)
+			}
+		} else if signatureErr := cert.CheckSignature(cert.SignatureAlgorithm, cert.RawTBSCertificate, cert.Signature); signatureErr != nil {
+			t.Fatal(signatureErr)
+		}
+		input.Certificate[i][0] ^= 1
+	}
+	input.SupportedSignatureAlgorithms[0] = tls.PSSWithSHA256
 }

@@ -69,6 +69,11 @@ func cloneClientCertificate(input *tls.Certificate) (*tls.Certificate, error) {
 		if value.IsNil() {
 			return nil, errors.New("client private key must not be nil")
 		}
+	case reflect.Invalid, reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Array,
+		reflect.String, reflect.Struct, reflect.UnsafePointer:
+		// Other kinds cannot contain a typed nil signer.
 	}
 	result := *input
 	result.Certificate = make([][]byte, len(input.Certificate))
@@ -88,7 +93,7 @@ func cloneClientCertificate(input *tls.Certificate) (*tls.Certificate, error) {
 	}
 	leafPublic, err := x509.MarshalPKIXPublicKey(result.Leaf.PublicKey)
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // Preserve the leaf public-key marshaler's existing error contract.
 	}
 	if !bytes.Equal(public, leafPublic) {
 		return nil, errors.New("client certificate does not match private key")
@@ -119,7 +124,7 @@ func validateClientCertificate(cert *tls.Certificate, now time.Time) error {
 // LoadClientCertificate reads a PEM certificate chain and matching signing key.
 // The key must be a regular file, with no group/world access on non-Windows systems.
 func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
-	certPEM, err := os.ReadFile(certPath)
+	certPEM, err := os.ReadFile(certPath) //nolint:gosec // This API intentionally reads the operator-selected certificate file.
 	if err != nil {
 		return nil, fmt.Errorf("read client certificate: %w", err)
 	}
@@ -136,8 +141,8 @@ func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
 			keyPEM, statErr = io.ReadAll(keyFile)
 		}
 	}
-	if err := errors.Join(statErr, keyFile.Close()); err != nil {
-		return nil, fmt.Errorf("read client private key: %w", err)
+	if readErr := errors.Join(statErr, keyFile.Close()); readErr != nil {
+		return nil, fmt.Errorf("read client private key: %w", readErr)
 	}
 	defer clear(keyPEM)
 	cert, err := tls.X509KeyPair(certPEM, keyPEM)
@@ -151,45 +156,53 @@ func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
 // bundle, rejecting malformed entries and extraneous non-certificate content.
 // Signing-CA suitability is checked later when preparing trust.
 func LoadServerCAs(path string) ([][]byte, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // The caller explicitly selects the CA bundle path; no confinement boundary is intended.
 	if err != nil {
 		return nil, fmt.Errorf("read SMTP CA bundle: %w", err)
 	}
 	var result [][]byte
 	for len(bytes.TrimSpace(data)) > 0 {
 		data = bytes.TrimSpace(data)
-		begin, end := []byte("-----BEGIN CERTIFICATE-----"), []byte("-----END CERTIFICATE-----")
-		if !bytes.HasPrefix(data, begin) {
-			return nil, errors.New("SMTP CA bundle contains non-certificate or malformed PEM")
+		der, rest, decodeErr := decodeServerCA(data)
+		if decodeErr != nil {
+			return nil, decodeErr
 		}
-		// pem.Decode skips malformed blocks, so give it exactly one framed entry.
-		endIndex := bytes.Index(data[len(begin):], end)
-		if endIndex < 0 {
-			return nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
-		}
-		endIndex += len(begin)
-		body := data[len(begin):endIndex]
-		if bytes.Contains(body, []byte("-----BEGIN")) || bytes.Contains(body, []byte("-----END")) {
-			return nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
-		}
-		blockEnd := endIndex + len(end)
-		endRest, rest, _ := bytes.Cut(data[blockEnd:], []byte("\n"))
-		if len(bytes.TrimSpace(endRest)) != 0 {
-			return nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
-		}
-		block, blockRest := pem.Decode(data[:blockEnd])
-		if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 ||
-			len(bytes.TrimSpace(blockRest)) != 0 {
-			return nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
-		}
-		if _, err := x509.ParseCertificate(block.Bytes); err != nil {
-			return nil, fmt.Errorf("SMTP CA certificate: %w", err)
-		}
-		result = append(result, bytes.Clone(block.Bytes))
+		result = append(result, bytes.Clone(der))
 		data = rest
 	}
 	if len(result) == 0 {
 		return nil, errors.New("SMTP CA bundle contains no certificates")
 	}
 	return result, nil
+}
+
+func decodeServerCA(data []byte) ([]byte, []byte, error) {
+	begin, end := []byte("-----BEGIN CERTIFICATE-----"), []byte("-----END CERTIFICATE-----")
+	if !bytes.HasPrefix(data, begin) {
+		return nil, nil, errors.New("SMTP CA bundle contains non-certificate or malformed PEM")
+	}
+	// pem.Decode skips malformed blocks, so give it exactly one framed entry.
+	endIndex := bytes.Index(data[len(begin):], end)
+	if endIndex < 0 {
+		return nil, nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
+	}
+	endIndex += len(begin)
+	body := data[len(begin):endIndex]
+	if bytes.Contains(body, []byte("-----BEGIN")) || bytes.Contains(body, []byte("-----END")) {
+		return nil, nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
+	}
+	blockEnd := endIndex + len(end)
+	endRest, rest, _ := bytes.Cut(data[blockEnd:], []byte("\n"))
+	if len(bytes.TrimSpace(endRest)) != 0 {
+		return nil, nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
+	}
+	block, blockRest := pem.Decode(data[:blockEnd])
+	if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 ||
+		len(bytes.TrimSpace(blockRest)) != 0 {
+		return nil, nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
+	}
+	if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+		return nil, nil, fmt.Errorf("SMTP CA certificate: %w", err)
+	}
+	return block.Bytes, rest, nil
 }

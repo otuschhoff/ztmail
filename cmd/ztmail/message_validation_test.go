@@ -47,12 +47,12 @@ func TestQuotedDefaultSenderRoundTripAndNativeWire(t *testing.T) {
 				if submissionErr := submitLocalSendmail(t.Context(), executable, from, recipients, message, io.Discard); submissionErr != nil {
 					t.Fatal(submissionErr)
 				}
-				captured, err := os.ReadFile(argsPath)
+				captured, err := os.ReadFile(argsPath) // #nosec G304 -- argsPath is the test-owned sendmail argument capture in t.TempDir.
 				got := strings.Split(strings.TrimSuffix(string(captured), "\n"), "\n")
 				if err != nil || !reflect.DeepEqual(got, []string{"-i", "-f", address, "--", address}) {
 					t.Fatalf("native argv=%q err=%v", got, err)
 				}
-				body, err := os.ReadFile(messagePath)
+				body, err := os.ReadFile(messagePath) // #nosec G304 -- messagePath is the test-owned message capture in t.TempDir.
 				if err != nil || bytes.Contains(body, []byte("Bcc:")) || !bytes.HasSuffix(body, []byte(".\r\nbody\r\n")) ||
 					!bytes.Contains(body, []byte("From: <"+address+">")) {
 					t.Fatalf("native message=%q err=%v", body, err)

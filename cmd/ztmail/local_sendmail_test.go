@@ -101,7 +101,7 @@ func TestSendmailFallbackPreservesOrOverridesSender(t *testing.T) {
 		if err := sendmailFallback(context.Background(), o, recipients, original, from, errADCredentialsUnavailable, &log); err != nil {
 			t.Fatal(err)
 		}
-		gotArgs, err := os.ReadFile(argsPath)
+		gotArgs, err := os.ReadFile(argsPath) // #nosec G304 -- argsPath is the test-owned sendmail capture in t.TempDir.
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +113,7 @@ func TestSendmailFallbackPreservesOrOverridesSender(t *testing.T) {
 		if got := strings.Split(strings.TrimSuffix(string(gotArgs), "\n"), "\n"); !reflect.DeepEqual(got, wantArgs) {
 			t.Fatalf("from=%q: args=%q, want=%q", from, got, wantArgs)
 		}
-		gotMessage, err := os.ReadFile(messagePath)
+		gotMessage, err := os.ReadFile(messagePath) // #nosec G304 -- messagePath is the test-owned message capture in t.TempDir.
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,10 +154,11 @@ func TestCommandMissingCredentialsUsesOnlyFakeSendmail(t *testing.T) {
 					}
 					from = "saved@example.com"
 				}
-				if sender == "explicit" {
+				switch sender {
+				case "explicit":
 					args = append(args, "-f", "explicit@example.com")
 					from = "explicit@example.com"
-				} else if sender == "null" {
+				case "null":
 					args = append(args, "-f", "<>")
 					from = "original@example.com"
 				}
@@ -169,7 +170,7 @@ func TestCommandMissingCredentialsUsesOnlyFakeSendmail(t *testing.T) {
 				if err := cmd.Execute(); err != nil {
 					t.Fatalf("command fallback: %v; log=%s", err, &log)
 				}
-				data, err := os.ReadFile(messagePath)
+				data, err := os.ReadFile(messagePath) // #nosec G304 -- messagePath is the test-owned message capture in t.TempDir.
 				headerFrom := from
 				if sender == "saved" || sender == "explicit" {
 					headerFrom = "<" + from + ">"
@@ -179,7 +180,7 @@ func TestCommandMissingCredentialsUsesOnlyFakeSendmail(t *testing.T) {
 					bytes.Contains(data, []byte("Bcc:")) || !bytes.HasSuffix(data, []byte("\n.\n")) {
 					t.Fatalf("native message=%q, err=%v", data, err)
 				}
-				captured, err := os.ReadFile(argsPath)
+				captured, err := os.ReadFile(argsPath) // #nosec G304 -- argsPath is the test-owned sendmail capture in t.TempDir.
 				if err != nil || !bytes.Contains(captured, []byte("--\nto@example.com\nblind@example.com\n")) {
 					t.Fatalf("native recipients=%q, err=%v", captured, err)
 				}

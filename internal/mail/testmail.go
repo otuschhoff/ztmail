@@ -74,75 +74,89 @@ func (r *TestReport) TestMessage(from string, recipients []string) ([]byte, erro
 		return nil, fmt.Errorf("create testmail body: %w", err)
 	}
 	alternativeWriter := multipart.NewWriter(bodyPart)
-	if err := alternativeWriter.SetBoundary(alternativeBoundary); err != nil {
-		return nil, fmt.Errorf("set testmail alternative boundary: %w", err)
+	if boundaryErr := alternativeWriter.SetBoundary(alternativeBoundary); boundaryErr != nil {
+		return nil, fmt.Errorf("set testmail alternative boundary: %w", boundaryErr)
 	}
 	for _, format := range []reportFormat{reportPlain, reportHTML} {
-		contentType := "text/plain; charset=UTF-8"
-		if format == reportHTML {
-			contentType = "text/html; charset=UTF-8"
-		}
-		part, err := alternativeWriter.CreatePart(textproto.MIMEHeader{
-			contentTypeHeader: {contentType}, "Content-Transfer-Encoding": {"quoted-printable"},
-		})
-		if err != nil {
-			return nil, fmt.Errorf("create testmail part: %w", err)
-		}
-		prelude := reportNote(format, "ztmail diagnostic test message") + "\n\n" +
-			reportNote(
-				format,
-				"Snapshot taken after transport authentication, before sending this message (before "+
-					"DATA); TLS-only mode has no SMTP AUTH confirmation.",
-			) + "\n" +
-			reportNote(
-				format,
-				"DATA acceptance, QUIT and final cleanup are not included; consult the local report.",
-			) + "\n" +
-			reportNote(
-				format,
-				"This message contains account names and internal topology. Review before sharing.",
-			) + "\n\n"
-		prefix, suffix := "", ""
-		if format == reportHTML {
-			prefix = `<!doctype html><html><head><meta charset="utf-8"><title>ztmail diagnostic test</title></head>` +
-				`<body style="font-family:Arial,sans-serif;color:#111827;background:#ffffff;line-height:1.5">`
-			suffix = "</body></html>"
-		}
-		writer := quotedprintable.NewWriter(part)
-		for _, chunk := range []string{prefix, prelude, copyReport.renderTables(format, tables), "\n", suffix} {
-			if _, err := io.WriteString(writer, chunk); err != nil {
-				return nil, fmt.Errorf("encode testmail part: %w", err)
-			}
-		}
-		if err := writer.Close(); err != nil {
-			return nil, fmt.Errorf("finish testmail part: %w", err)
+		if partErr := copyReport.writeTestMessagePart(alternativeWriter, format, tables); partErr != nil {
+			return nil, partErr
 		}
 	}
-	if err := alternativeWriter.Close(); err != nil {
-		return nil, fmt.Errorf("finish testmail alternatives: %w", err)
+	if closeErr := alternativeWriter.Close(); closeErr != nil {
+		return nil, fmt.Errorf("finish testmail alternatives: %w", closeErr)
 	}
+	if attachmentErr := writeTestMessageAttachment(multipartWriter, jsonData); attachmentErr != nil {
+		return nil, attachmentErr
+	}
+	if closeErr := multipartWriter.Close(); closeErr != nil {
+		return nil, fmt.Errorf("finish testmail: %w", closeErr)
+	}
+	if outputErr := r.OutputError(); outputErr != nil {
+		return nil, outputErr
+	}
+	return message.Bytes(), nil
+}
+
+func (r *TestReport) writeTestMessagePart(alternativeWriter *multipart.Writer, format reportFormat, tables reportTables) error {
+	contentType := "text/plain; charset=UTF-8"
+	if format == reportHTML {
+		contentType = "text/html; charset=UTF-8"
+	}
+	part, err := alternativeWriter.CreatePart(textproto.MIMEHeader{
+		contentTypeHeader: {contentType}, "Content-Transfer-Encoding": {"quoted-printable"},
+	})
+	if err != nil {
+		return fmt.Errorf("create testmail part: %w", err)
+	}
+	prelude := reportNote(format, "ztmail diagnostic test message") + "\n\n" +
+		reportNote(
+			format,
+			"Snapshot taken after transport authentication, before sending this message (before "+
+				"DATA); TLS-only mode has no SMTP AUTH confirmation.",
+		) + "\n" +
+		reportNote(
+			format,
+			"DATA acceptance, QUIT and final cleanup are not included; consult the local report.",
+		) + "\n" +
+		reportNote(
+			format,
+			"This message contains account names and internal topology. Review before sharing.",
+		) + "\n\n"
+	prefix, suffix := "", ""
+	if format == reportHTML {
+		prefix = `<!doctype html><html><head><meta charset="utf-8"><title>ztmail diagnostic test</title></head>` +
+			`<body style="font-family:Arial,sans-serif;color:#111827;background:#ffffff;line-height:1.5">`
+		suffix = "</body></html>"
+	}
+	writer := quotedprintable.NewWriter(part)
+	for _, chunk := range []string{prefix, prelude, r.renderTables(format, tables), "\n", suffix} {
+		if _, writeErr := io.WriteString(writer, chunk); writeErr != nil {
+			return fmt.Errorf("encode testmail part: %w", writeErr)
+		}
+	}
+	if closeErr := writer.Close(); closeErr != nil {
+		return fmt.Errorf("finish testmail part: %w", closeErr)
+	}
+	return nil
+}
+
+func writeTestMessageAttachment(multipartWriter *multipart.Writer, jsonData []byte) error {
 	attachment, err := multipartWriter.CreatePart(textproto.MIMEHeader{
 		contentTypeHeader:           {"application/json; charset=UTF-8; name=ztmail-report.json"},
 		"Content-Disposition":       {"attachment; filename=ztmail-report.json"},
 		"Content-Transfer-Encoding": {"quoted-printable"},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create testmail JSON attachment: %w", err)
+		return fmt.Errorf("create testmail JSON attachment: %w", err)
 	}
 	writer := quotedprintable.NewWriter(attachment)
-	if _, err := writer.Write(jsonData); err != nil {
-		return nil, fmt.Errorf("encode testmail JSON attachment: %w", err)
+	if _, writeErr := writer.Write(jsonData); writeErr != nil {
+		return fmt.Errorf("encode testmail JSON attachment: %w", writeErr)
 	}
-	if err := writer.Close(); err != nil {
-		return nil, fmt.Errorf("finish testmail JSON attachment: %w", err)
+	if closeErr := writer.Close(); closeErr != nil {
+		return fmt.Errorf("finish testmail JSON attachment: %w", closeErr)
 	}
-	if err := multipartWriter.Close(); err != nil {
-		return nil, fmt.Errorf("finish testmail: %w", err)
-	}
-	if err := r.OutputError(); err != nil {
-		return nil, err
-	}
-	return message.Bytes(), nil
+	return nil
 }
 
 func (r *TestReport) testMessageSnapshot(from string, recipients []string) (*TestReport, string, []string, error) {

@@ -20,7 +20,7 @@ type dnsOwner interface {
 type adDNSOwner struct{ *adclient.Client }
 
 func (o adDNSOwner) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
-	return (mail.ADResolver{Client: o.Client}).Resolve(ctx, host)
+	return (mail.ADResolver{Client: o.Client}).Resolve(ctx, host) //nolint:wrapcheck // Resolver adapter preserves DNS failure receipts and SDK diagnostic text for delivery classification.
 }
 
 type commandDependencies struct {
@@ -42,7 +42,7 @@ func systemDependencies() commandDependencies {
 		newDNSOwner: func(settings adclient.ADOptions) (dnsOwner, error) {
 			client, err := adclient.NewAD(settings)
 			if err != nil {
-				return nil, err
+				return nil, err //nolint:wrapcheck // The certificate-submission caller adds the DNS-only owner construction context.
 			}
 			return adDNSOwner{Client: client}, nil
 		},

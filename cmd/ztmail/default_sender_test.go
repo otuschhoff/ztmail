@@ -37,7 +37,7 @@ func TestDefaultSenderStorageAndPrecedence(t *testing.T) {
 	if stored, err := writeDefaultSender("User <saved@example.com>"); err != nil || stored != path {
 		t.Fatalf("save: %q, %v", stored, err)
 	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != "saved@example.com\n" {
+	if data, err := os.ReadFile(path); err != nil || string(data) != "saved@example.com\n" { // #nosec G304 -- path belongs to the test-isolated user configuration directory.
 		t.Fatalf("plaintext file: %q, %v", data, err)
 	}
 	if runtime.GOOS != "windows" {

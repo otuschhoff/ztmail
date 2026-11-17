@@ -50,12 +50,12 @@ func FuzzReportJSONSchema(f *testing.F) {
 			t.Fatal(err)
 		}
 		var snapshot jsonTestReport
-		if err := json.Unmarshal(data, &snapshot); err != nil {
-			t.Fatal(err)
+		if decodeErr := json.Unmarshal(data, &snapshot); decodeErr != nil {
+			t.Fatal(decodeErr)
 		}
 		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(data, &fields); err != nil {
-			t.Fatal(err)
+		if decodeErr := json.Unmarshal(data, &fields); decodeErr != nil {
+			t.Fatal(decodeErr)
 		}
 		keys := []string{"schema_version", "snapshot_at", "snapshot_phase", "notes", "tables", "authentication"}
 		if len(fields) != len(keys) {

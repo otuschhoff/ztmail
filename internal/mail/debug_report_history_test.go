@@ -106,7 +106,7 @@ func TestDCInventoryRenderingDoesNotMutateStoredAddresses(t *testing.T) {
 	// independently of the ingestion copy's allocation strategy.
 	addresses := make([]netip.Addr, 1, 4)
 	addresses[0] = netip.MustParseAddr("192.0.2.10")
-	addresses[:cap(addresses)][1] = netip.MustParseAddr("192.0.2.99")
+	addresses[:cap(addresses)][1] = netip.MustParseAddr("192.0.2.99") //nolint:gosec // Capacity is explicitly four; seed the spare backing array to detect append aliasing.
 	other := discovery.Endpoint{FQDN: "dc.corp.example", Port: 88, Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.20")}}
 	report.inventory = []discovery.InventoryEvent{{Advertised: []discovery.Endpoint{
 		{FQDN: "dc.corp.example", Port: 389, Addresses: addresses}, other,

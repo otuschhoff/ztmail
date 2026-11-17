@@ -42,7 +42,7 @@ func readDefaultSender() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- path is the fixed ztmail/default-from.txt under the current user's configuration directory.
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -57,12 +57,12 @@ func readDefaultSender() (string, error) {
 	return address, nil
 }
 
-func writeDefaultSender(value string) (path string, err error) {
+func writeDefaultSender(value string) (_ string, err error) {
 	address, err := defaultSenderAddress(value)
 	if err != nil {
 		return "", err
 	}
-	path, err = defaultSenderPath()
+	path, err := defaultSenderPath()
 	if err != nil {
 		return "", err
 	}
@@ -133,29 +133,21 @@ func manageDefaultSender(ctx context.Context, o operationOptions, out, log io.Wr
 	lookup func(context.Context, operationOptions, io.Writer) (string, error),
 ) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return err //nolint:wrapcheck // Local management returns the cancellation cause without altering its CLI text.
 	}
 	if o.showDefaultFrom {
-		address, err := readDefaultSender()
-		if err != nil {
-			return err
-		}
-		if address == "" {
-			address = "No default sender configured."
-		}
-		_, err = fmt.Fprintln(out, address)
-		return err
+		return showDefaultSender(out)
 	}
 	if o.unsetDefaultFrom {
 		path, err := defaultSenderPath()
 		if err != nil {
 			return err
 		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("unset default sender %q: %w", path, err)
+		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			return fmt.Errorf("unset default sender %q: %w", path, removeErr)
 		}
 		_, err = fmt.Fprintln(out, "Default sender unset.")
-		return err
+		return err //nolint:wrapcheck // Preserve the management output writer's failure without changing CLI diagnostics.
 	}
 	address := o.setDefaultFrom
 	if o.setDefaultFromAD {
@@ -170,15 +162,27 @@ func manageDefaultSender(ctx context.Context, o operationOptions, out, log io.Wr
 	if err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	if contextErr := ctx.Err(); contextErr != nil {
+		return contextErr //nolint:wrapcheck // Preserve the cancellation cause at this command boundary.
 	}
 	path, err := writeDefaultSender(address)
 	if err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "Saved default sender: %s\nFile: %s\n", address, path)
-	return err
+	return err //nolint:wrapcheck // Preserve the management output writer's failure after the sender has been saved.
+}
+
+func showDefaultSender(out io.Writer) error {
+	address, err := readDefaultSender()
+	if err != nil {
+		return err
+	}
+	if address == "" {
+		address = "No default sender configured."
+	}
+	_, err = fmt.Fprintln(out, address)
+	return err //nolint:wrapcheck // Preserve the CLI writer's exact failure without changing output diagnostics.
 }
 
 func (deps commandDependencies) lookupDefaultSender(

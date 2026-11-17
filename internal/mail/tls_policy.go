@@ -100,63 +100,13 @@ func prepareServerTrust(o ServerTrust, previous *preparedServerTrust) (ServerTru
 			o.Mode = RootsAppend
 		}
 	}
-	switch o.Mode {
-	case RootsSystem:
-		if len(o.Certificates) != 0 {
-			return ServerTrust{}, nil, errors.New("system root mode cannot include custom CA certificates")
-		}
-	case RootsAppend, RootsReplace:
-		if len(o.Certificates) == 0 {
-			return ServerTrust{}, nil, errors.New("append/replace root mode requires CA certificates")
-		}
-	default:
-		return ServerTrust{}, nil, errors.New("TLS root mode must be system, append, or replace")
+	if err := validateServerTrust(o); err != nil {
+		return ServerTrust{}, nil, err
 	}
-	if o.ExpiredServerCertificateGrace < 0 {
-		return ServerTrust{}, nil, errors.New("server certificate expiry grace cannot be negative")
-	}
-	if o.ExpiredServerCertificateGrace > 0 && o.Mode != RootsReplace &&
-		(runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios") {
-		return ServerTrust{}, nil, fmt.Errorf(
-			"%w: expiry grace with native system/append roots; use PEM replace mode",
-			ErrTLSFeatureUnavailable,
-		)
-	}
-	original := o.Certificates
-	reuse := previous != nil && len(previous.certificates) == len(original)
-	if reuse {
-		for i, der := range original {
-			if !bytes.Equal(der, previous.certificates[i].Raw) {
-				reuse = false
-				break
-			}
-		}
-	}
-	var prepared *preparedServerTrust
-	if reuse {
-		prepared = previous
-	} else if len(original) > 0 {
-		prepared = &preparedServerTrust{
-			certificates: make([]*x509.Certificate, len(original)),
-			replaceRoots: nil,
-		}
-	}
-	o.Certificates = make([][]byte, len(original))
-	for i, der := range original {
-		o.Certificates[i] = bytes.Clone(der)
-		if reuse {
-			continue
-		}
-		// Cached parser data owns bytes independently of returned, mutable trust input.
-		cert, err := x509.ParseCertificate(bytes.Clone(der))
-		if err != nil {
-			return ServerTrust{}, nil, fmt.Errorf("TLS root certificate %d: %w", i+1, err)
-		}
-		if !cert.IsCA || !cert.BasicConstraintsValid ||
-			(cert.KeyUsage != 0 && cert.KeyUsage&x509.KeyUsageCertSign == 0) {
-			return ServerTrust{}, nil, fmt.Errorf("TLS root certificate %d is not a signing CA", i+1)
-		}
-		prepared.certificates[i] = cert
+	var err error
+	o.Certificates, previous, err = prepareTrustCertificates(o.Certificates, previous)
+	if err != nil {
+		return ServerTrust{}, nil, err
 	}
 	o.Allow, o.Deny = slices.Clone(o.Allow), slices.Clone(o.Deny)
 	for _, selector := range append(slices.Clone(o.Allow), o.Deny...) {
@@ -164,14 +114,81 @@ func prepareServerTrust(o ServerTrust, previous *preparedServerTrust) (ServerTru
 			return ServerTrust{}, nil, errors.New("invalid CA selector kind")
 		}
 	}
-	if o.Mode == RootsReplace && prepared.replaceRoots == nil {
+	if o.Mode == RootsReplace && previous != nil && previous.replaceRoots == nil {
 		// Do not mutate previously shared material when changing root mode.
-		prepared = &preparedServerTrust{certificates: prepared.certificates, replaceRoots: x509.NewCertPool()}
-		for _, cert := range prepared.certificates {
-			prepared.replaceRoots.AddCert(cert)
+		previous = &preparedServerTrust{certificates: previous.certificates, replaceRoots: x509.NewCertPool()}
+		for _, cert := range previous.certificates {
+			previous.replaceRoots.AddCert(cert)
 		}
 	}
-	return o, prepared, nil
+	return o, previous, nil
+}
+
+func validateServerTrust(o ServerTrust) error {
+	switch o.Mode {
+	case RootsSystem:
+		if len(o.Certificates) != 0 {
+			return errors.New("system root mode cannot include custom CA certificates")
+		}
+	case RootsAppend, RootsReplace:
+		if len(o.Certificates) == 0 {
+			return errors.New("append/replace root mode requires CA certificates")
+		}
+	default:
+		return errors.New("TLS root mode must be system, append, or replace")
+	}
+	if o.ExpiredServerCertificateGrace < 0 {
+		return errors.New("server certificate expiry grace cannot be negative")
+	}
+	if o.ExpiredServerCertificateGrace > 0 && o.Mode != RootsReplace &&
+		(runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios") {
+		return fmt.Errorf(
+			"%w: expiry grace with native system/append roots; use PEM replace mode",
+			ErrTLSFeatureUnavailable,
+		)
+	}
+	return nil
+}
+
+func trustCertificatesMatch(original [][]byte, previous *preparedServerTrust) bool {
+	if previous == nil || len(previous.certificates) != len(original) {
+		return false
+	}
+	for i, der := range original {
+		if !bytes.Equal(der, previous.certificates[i].Raw) {
+			return false
+		}
+	}
+	return true
+}
+
+func prepareTrustCertificates(original [][]byte, previous *preparedServerTrust) ([][]byte, *preparedServerTrust, error) {
+	owned := make([][]byte, len(original))
+	reuse := trustCertificatesMatch(original, previous)
+	if reuse {
+		for i, der := range original {
+			owned[i] = bytes.Clone(der)
+		}
+		return owned, previous, nil
+	}
+	if len(original) == 0 {
+		return owned, nil, nil
+	}
+	prepared := &preparedServerTrust{certificates: make([]*x509.Certificate, len(original))}
+	for i, der := range original {
+		owned[i] = bytes.Clone(der)
+		// Cached parser data owns bytes independently of returned, mutable trust input.
+		cert, err := x509.ParseCertificate(bytes.Clone(der))
+		if err != nil {
+			return nil, nil, fmt.Errorf("TLS root certificate %d: %w", i+1, err)
+		}
+		if !cert.IsCA || !cert.BasicConstraintsValid ||
+			(cert.KeyUsage != 0 && cert.KeyUsage&x509.KeyUsageCertSign == 0) {
+			return nil, nil, fmt.Errorf("TLS root certificate %d is not a signing CA", i+1)
+		}
+		prepared.certificates[i] = cert
+	}
+	return owned, prepared, nil
 }
 
 func serverRoots(o ServerTrust) (*x509.CertPool, error) {
@@ -229,21 +246,24 @@ func acceptableServerChain(chains [][]*x509.Certificate, policy ServerTrust, now
 			!slices.ContainsFunc(policy.Allow, func(s CASelector) bool { return selectorMatches(s, anchor) }) {
 			continue
 		}
-		denied := false
-		for i, cert := range chain {
-			if i != 0 || cert.IsCA || len(chain) == 1 {
-				if now.Before(cert.NotBefore) || now.After(cert.NotAfter) ||
-					slices.ContainsFunc(policy.Deny, func(s CASelector) bool { return selectorMatches(s, cert) }) {
-					denied = true
-					break
-				}
-			}
-		}
-		if !denied {
+		if !serverChainDenied(chain, policy, now) {
 			return chain, nil
 		}
 	}
 	return nil, errors.New("no server certificate chain satisfies CA allow/deny and CA validity policy")
+}
+
+func serverChainDenied(chain []*x509.Certificate, policy ServerTrust, now time.Time) bool {
+	for i, cert := range chain {
+		if i == 0 && !cert.IsCA && len(chain) != 1 {
+			continue
+		}
+		if now.Before(cert.NotBefore) || now.After(cert.NotAfter) ||
+			slices.ContainsFunc(policy.Deny, func(s CASelector) bool { return selectorMatches(s, cert) }) {
+			return true
+		}
+	}
+	return false
 }
 
 type serverVerification struct {
@@ -278,33 +298,24 @@ func verifyServerCertificate(peer []*x509.Certificate, roots *x509.CertPool, pol
 	}
 	chains, err := checked.Verify(options)
 	if err == nil {
-		chain, err := acceptableServerChain(chains, policy, now)
+		chain, policyErr := acceptableServerChain(chains, policy, now)
 		return serverVerification{
 			chain: chain, expiryUsed: usedExpiry,
 			issuerUsed: false,
-		}, err
+		}, policyErr
 	}
 	var authority x509.UnknownAuthorityError
 	if !policy.InsecureAllowUnverifiableIssuer || !errors.As(err, &authority) {
-		return serverVerification{}, err
+		return serverVerification{}, err //nolint:wrapcheck // Preserve the verifier's original error identity and diagnostic text.
 	}
+	return verifySuppliedServerPath(peer, checked, options, policy, now, usedExpiry, err)
+}
+
+func verifySuppliedServerPath(peer []*x509.Certificate, checked *x509.Certificate, options x509.VerifyOptions, policy ServerTrust, now time.Time, usedExpiry bool, originalErr error) (serverVerification, error) {
 	for _, anchor := range peer {
-		selfSignedLeaf := anchor == leaf && bytes.Equal(leaf.RawSubject, leaf.RawIssuer) &&
-			leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature) == nil
-		if !selfSignedLeaf &&
-			(!anchor.IsCA || !anchor.BasicConstraintsValid ||
-				(anchor.KeyUsage != 0 && anchor.KeyUsage&x509.KeyUsageCertSign == 0)) {
+		selfSignedLeaf, usable := usableSuppliedAnchor(anchor, peer, now, usedExpiry)
+		if !usable {
 			continue
-		}
-		if !selfSignedLeaf && slices.ContainsFunc(peer, func(parent *x509.Certificate) bool {
-			return parent != anchor && bytes.Equal(anchor.RawIssuer, parent.RawSubject)
-		}) {
-			continue
-		}
-		if now.Before(anchor.NotBefore) || now.After(anchor.NotAfter) {
-			if !selfSignedLeaf || !usedExpiry {
-				continue
-			}
 		}
 		options.Roots = x509.NewCertPool()
 		if selfSignedLeaf {
@@ -323,6 +334,26 @@ func verifyServerCertificate(peer []*x509.Certificate, roots *x509.CertPool, pol
 	}
 	return serverVerification{}, fmt.Errorf(
 		"issuer exception could not establish a valid policy-acceptable supplied path: %w",
-		err,
+		originalErr,
 	)
+}
+
+func usableSuppliedAnchor(anchor *x509.Certificate, peer []*x509.Certificate, now time.Time, usedExpiry bool) (bool, bool) {
+	leaf := peer[0]
+	selfSignedLeaf := anchor == leaf && bytes.Equal(leaf.RawSubject, leaf.RawIssuer) &&
+		leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature) == nil
+	if !selfSignedLeaf &&
+		(!anchor.IsCA || !anchor.BasicConstraintsValid ||
+			(anchor.KeyUsage != 0 && anchor.KeyUsage&x509.KeyUsageCertSign == 0)) {
+		return selfSignedLeaf, false
+	}
+	if !selfSignedLeaf && slices.ContainsFunc(peer, func(parent *x509.Certificate) bool {
+		return parent != anchor && bytes.Equal(anchor.RawIssuer, parent.RawSubject)
+	}) {
+		return selfSignedLeaf, false
+	}
+	if (now.Before(anchor.NotBefore) || now.After(anchor.NotAfter)) && (!selfSignedLeaf || !usedExpiry) {
+		return selfSignedLeaf, false
+	}
+	return selfSignedLeaf, true
 }

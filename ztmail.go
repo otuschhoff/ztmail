@@ -76,7 +76,7 @@ var ErrTLSFeatureUnavailable = mail.ErrTLSFeatureUnavailable
 // ParseCASelector parses a 32-byte hexadecimal SHA-256 digest, allowing colons.
 // It rejects unknown kinds, invalid encoding and incorrect digest lengths.
 func ParseCASelector(kind CASelectorKind, value string) (CASelector, error) {
-	return mail.ParseCASelector(kind, value)
+	return mail.ParseCASelector(kind, value) //nolint:wrapcheck // This public alias preserves the selector parser's error unchanged.
 }
 
 // Options is copied by New. AD must have been created with adclient.NewAD.
@@ -166,14 +166,22 @@ type borrowedSession struct {
 	ldapRaceCandidates int
 }
 
-func (s *borrowedSession) identity() (kerberos.Identity, error) { return s.Lease.Identity() }
+func (s *borrowedSession) identity() (kerberos.Identity, error) {
+	return s.Lease.Identity() //nolint:wrapcheck // The borrowed-session adapter preserves the SDK identity error.
+}
+
 func (s *borrowedSession) ticket(ctx context.Context, spn string) error {
 	_, err := s.Lease.ServiceTicket(ctx, spn)
-	return err
+	return err //nolint:wrapcheck // The borrowed-session adapter preserves the SDK ticket error.
 }
 
 func (s *borrowedSession) canonical(ctx context.Context, identity kerberos.Identity) (mail.CanonicalMailbox, error) {
-	return mail.LookupCanonicalMail(ctx, s.Client, identity, s.ldapRaceCandidates)
+	return mail.LookupCanonicalMail( //nolint:wrapcheck // Preserve canonical lookup and cleanup error identity.
+		ctx,
+		s.Client,
+		identity,
+		s.ldapRaceCandidates,
+	)
 }
 func (s *borrowedSession) release() { s.Lease.Release() }
 
@@ -192,56 +200,13 @@ func New(o Options) (*Client, error) {
 	if _, err := o.AD.DNS(); err != nil {
 		return nil, fmt.Errorf("AD client must support AD-aware DNS (use adclient.NewAD): %w", err)
 	}
-	var err error
-	o.Domain, err = mail.DNSName(o.Domain)
+	o, err := normalizeLibraryNames(o)
 	if err != nil {
-		return nil, fmt.Errorf("AD domain: %w", err)
+		return nil, err
 	}
-	if o.Realm == "" && o.Auth == AuthGSSAPI {
-		o.Realm = strings.ToUpper(o.Domain)
-	}
-	if strings.ContainsAny(o.Realm, "\r\n\x00 /@") {
-		return nil, errors.New("invalid Kerberos realm")
-	}
-	if o.Relay == "" {
-		o.Relay = "mailgw." + o.Domain
-	}
-	o.Relay, err = mail.DNSName(o.Relay)
+	o, err = normalizeLibraryTransport(o)
 	if err != nil {
-		return nil, fmt.Errorf("relay: %w", err)
-	}
-	if o.Hostname == "" {
-		o.Hostname = "localhost"
-	}
-	o.Hostname, err = mail.DNSName(o.Hostname)
-	if err != nil {
-		return nil, fmt.Errorf("EHLO hostname: %w", err)
-	}
-	if o.SPN == "" && o.Auth == AuthGSSAPI {
-		o.SPN = "smtp/" + o.Relay
-	}
-	if strings.ContainsAny(o.SPN, "\r\n\x00") {
-		return nil, errors.New("invalid SMTP service principal")
-	}
-	if o.Port == 0 {
-		o.Port = 25
-	}
-	if o.Port < 1 || o.Port > 65535 {
-		return nil, errors.New("SMTP port must be between 1 and 65535")
-	}
-	if o.TLS == "" {
-		o.TLS = TLSRequired
-	}
-	switch o.TLS {
-	case TLSRequired, TLSImplicit, TLSOff:
-	default:
-		return nil, errors.New("TLS mode must be required, implicit, or off")
-	}
-	if o.Timeout == 0 {
-		o.Timeout = time.Minute
-	}
-	if o.Timeout < 0 {
-		return nil, errors.New("timeout must be positive")
+		return nil, err
 	}
 	prepared, err := mail.PrepareAuthentication(mail.Config{
 		Auth: o.Auth, ClientCertificate: o.ClientCertificate,
@@ -259,7 +224,7 @@ func New(o Options) (*Client, error) {
 		Authentication: nil,
 	})
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // Keep authentication validation errors identical at the public constructor boundary.
 	}
 	o.Auth, o.ClientCertificate, o.ServerTrust = prepared.Auth, prepared.ClientCertificate, prepared.ServerTrust
 	if o.LDAPRaceCandidates < 0 || o.LDAPRaceCandidates > 8 {
@@ -275,7 +240,7 @@ func New(o Options) (*Client, error) {
 		client.acquire = func(ctx context.Context) (session, error) {
 			lease, err := o.AD.Credentials().Acquire(ctx)
 			if err != nil {
-				return nil, err
+				return nil, err //nolint:wrapcheck // Acquire failures retain their SDK identity for callers and diagnostics.
 			}
 			return &borrowedSession{
 				ADBackend:          mail.ADBackend{Client: o.AD, Lease: lease},
@@ -284,6 +249,65 @@ func New(o Options) (*Client, error) {
 		}
 	}
 	return client, nil
+}
+
+func normalizeLibraryNames(o Options) (Options, error) {
+	var err error
+	o.Domain, err = mail.DNSName(o.Domain)
+	if err != nil {
+		return o, fmt.Errorf("AD domain: %w", err)
+	}
+	if o.Realm == "" && o.Auth == AuthGSSAPI {
+		o.Realm = strings.ToUpper(o.Domain)
+	}
+	if strings.ContainsAny(o.Realm, "\r\n\x00 /@") {
+		return o, errors.New("invalid Kerberos realm")
+	}
+	if o.Relay == "" {
+		o.Relay = "mailgw." + o.Domain
+	}
+	o.Relay, err = mail.DNSName(o.Relay)
+	if err != nil {
+		return o, fmt.Errorf("relay: %w", err)
+	}
+	if o.Hostname == "" {
+		o.Hostname = "localhost"
+	}
+	o.Hostname, err = mail.DNSName(o.Hostname)
+	if err != nil {
+		return o, fmt.Errorf("EHLO hostname: %w", err)
+	}
+	if o.SPN == "" && o.Auth == AuthGSSAPI {
+		o.SPN = "smtp/" + o.Relay
+	}
+	if strings.ContainsAny(o.SPN, "\r\n\x00") {
+		return o, errors.New("invalid SMTP service principal")
+	}
+	return o, nil
+}
+
+func normalizeLibraryTransport(o Options) (Options, error) {
+	if o.Port == 0 {
+		o.Port = 25
+	}
+	if o.Port < 1 || o.Port > 65535 {
+		return o, errors.New("SMTP port must be between 1 and 65535")
+	}
+	if o.TLS == "" {
+		o.TLS = TLSRequired
+	}
+	switch o.TLS {
+	case TLSRequired, TLSImplicit, TLSOff:
+	default:
+		return o, errors.New("TLS mode must be required, implicit, or off")
+	}
+	if o.Timeout == 0 {
+		o.Timeout = time.Minute
+	}
+	if o.Timeout < 0 {
+		return o, errors.New("timeout must be positive")
+	}
+	return o, nil
 }
 
 // Send validates the message before authentication. It does not retry SMTP
@@ -309,6 +333,7 @@ func (c *Client) Test(ctx context.Context, report io.Writer) (Result, error) {
 	}, report, true)
 }
 
+//nolint:nonamedreturns // Deferred report.Finish must update the returned error; both result fields must remain named together.
 func (c *Client) send(ctx context.Context, message Message, output io.Writer, test bool) (result Result, err error) {
 	if c == nil || (c.acquire == nil && c.resolver == nil) {
 		return result, errors.New("ztmail client must be constructed with New")
@@ -316,66 +341,39 @@ func (c *Client) send(ctx context.Context, message Message, output io.Writer, te
 	if ctx == nil {
 		return result, errors.New("context is required")
 	}
-	if err := ctx.Err(); err != nil {
-		return result, err
+	if contextErr := ctx.Err(); contextErr != nil {
+		return result, contextErr //nolint:wrapcheck // Preserve the context cancellation/deadline error unchanged.
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.options.Timeout)
 	defer cancel()
 	var report *mail.TestReport
 	if test {
-		report = mail.NewTestReport(output, false)
-		report.AuthenticationMethod(c.options.Auth)
-		report.Value("Hostname", c.options.Hostname)
-		report.Value("AD domain", c.options.Domain)
-		report.Value("Target relay", fmt.Sprintf("%s:%d", c.options.Relay, c.options.Port))
-		if c.options.Auth == "" || c.options.Auth == AuthGSSAPI {
-			report.Value("SPN", c.options.SPN)
-		}
-		if c.options.TLS == TLSOff {
-			report.Value("Transport security", "Disabled; no confidentiality")
-		}
+		report = c.newOperationReport(output)
 		defer report.Finish(&err)
-		targetDetail := fmt.Sprintf("AD domain=%q relay=%q port=%d EHLO=%q TLS=%q auth=%q",
-			c.options.Domain, c.options.Relay, c.options.Port, c.options.Hostname, c.options.TLS, c.options.Auth)
-		if c.options.Auth == "" || c.options.Auth == AuthGSSAPI {
-			targetDetail += fmt.Sprintf(" realm=%q SPN=%q", c.options.Realm, c.options.SPN)
-		}
-		report.Line("INFO", "Target configuration", targetDetail)
-		report.Line(
-			"INFO",
-			"Borrowed AD owner",
-			"owner and observation hooks remain application-owned; no credential prompting or owner closure",
+		c.reportTarget(report)
+	}
+	data, from, err := c.prepareMessage(message, test, &result)
+	if err != nil {
+		return result, err
+	}
+	if c.options.Auth != "" && c.options.Auth != AuthGSSAPI {
+		data, err = c.prepareCertificateMessage(
+			data,
+			from,
+			test,
+			&result,
 		)
-	}
-	var data []byte
-	from := message.From
-	if from != "" && from != "<>" {
-		from, err = mail.EnvelopeAddress(from, c.options.Domain, false)
-		if err != nil {
-			return result, fmt.Errorf("sender: %w", err)
-		}
-	}
-	if !test {
-		data, result.Recipients, err = mail.PrepareMessageBytes(message.Data,
-			message.Recipients, c.options.Domain, message.ReadRecipients)
 		if err != nil {
 			return result, err
 		}
-	}
-	if c.options.Auth != "" && c.options.Auth != AuthGSSAPI {
-		if !test {
-			if from == "" {
-				return result, errors.New("mTLS submission requires Message.From; no canonical AD mailbox is available")
-			}
-			if len(result.Recipients) == 0 {
-				return result, errors.New("mTLS submission requires explicit or header recipients")
-			}
-			data, result.From, err = mail.ApplySender(data, from, "", c.options.Domain)
-			if err != nil {
-				return result, err
-			}
-		}
-		return c.submit(ctx, data, report, test, result, c.resolver)
+		return c.submit(
+			ctx,
+			data,
+			report,
+			test,
+			result,
+			c.resolver,
+		)
 	}
 	credentials, err := c.acquire(ctx)
 	report.Step("Acquire credential lease", err, "borrowed credential lease acquired")
@@ -387,6 +385,118 @@ func (c *Client) send(ctx context.Context, message Message, output io.Writer, te
 		defer done()
 		credentials.release()
 	}()
+	if err = c.authenticateSession(
+		ctx,
+		credentials,
+		report,
+		&result,
+	); err != nil {
+		return result, err
+	}
+	data, err = c.prepareGSSAPIMessage(
+		ctx,
+		credentials,
+		report,
+		&result,
+		data,
+		from,
+		test,
+	)
+	if err != nil {
+		return result, err
+	}
+	return c.submit(
+		ctx,
+		data,
+		report,
+		test,
+		result,
+		credentials,
+	)
+}
+
+func (c *Client) newOperationReport(output io.Writer) *mail.TestReport {
+	report := mail.NewTestReport(output, false)
+	report.AuthenticationMethod(c.options.Auth)
+	report.Value("Hostname", c.options.Hostname)
+	report.Value("AD domain", c.options.Domain)
+	report.Value("Target relay", fmt.Sprintf("%s:%d", c.options.Relay, c.options.Port))
+	if c.options.Auth == "" || c.options.Auth == AuthGSSAPI {
+		report.Value("SPN", c.options.SPN)
+	}
+	if c.options.TLS == TLSOff {
+		report.Value("Transport security", "Disabled; no confidentiality")
+	}
+	return report
+}
+
+func (c *Client) reportTarget(report *mail.TestReport) {
+	targetDetail := fmt.Sprintf(
+		"AD domain=%q relay=%q port=%d EHLO=%q TLS=%q auth=%q",
+		c.options.Domain,
+		c.options.Relay,
+		c.options.Port,
+		c.options.Hostname,
+		c.options.TLS,
+		c.options.Auth,
+	)
+	if c.options.Auth == "" || c.options.Auth == AuthGSSAPI {
+		targetDetail += fmt.Sprintf(" realm=%q SPN=%q", c.options.Realm, c.options.SPN)
+	}
+	report.Line("INFO", "Target configuration", targetDetail)
+	report.Line(
+		"INFO",
+		"Borrowed AD owner",
+		"owner and observation hooks remain application-owned; no credential prompting or owner closure",
+	)
+}
+
+func (c *Client) prepareMessage(message Message, test bool, result *Result) ([]byte, string, error) {
+	var data []byte
+	var err error
+	from := message.From
+	if from != "" && from != "<>" {
+		from, err = mail.EnvelopeAddress(from, c.options.Domain, false)
+		if err != nil {
+			return nil, from, fmt.Errorf("sender: %w", err)
+		}
+	}
+	if !test {
+		data, result.Recipients, err = mail.PrepareMessageBytes(
+			message.Data,
+			message.Recipients,
+			c.options.Domain,
+			message.ReadRecipients,
+		)
+		if err != nil {
+			return data, from, err //nolint:wrapcheck // Preserve the public message-validation error and partial recipient state.
+		}
+	}
+	return data, from, nil
+}
+
+func (c *Client) prepareCertificateMessage(data []byte, from string, test bool, result *Result) ([]byte, error) {
+	if test {
+		return data, nil
+	}
+	if from == "" {
+		return data, errors.New("mTLS submission requires Message.From; no canonical AD mailbox is available")
+	}
+	if len(result.Recipients) == 0 {
+		return data, errors.New("mTLS submission requires explicit or header recipients")
+	}
+	var err error
+	data, result.From, err = mail.ApplySender(data, from, "", c.options.Domain)
+	return data, err //nolint:wrapcheck // Preserve sender-validation errors at the public Send boundary.
+}
+
+func (c *Client) authenticateSession(
+	ctx context.Context,
+	credentials session,
+	report *mail.TestReport,
+	result *Result,
+) error {
+	var err error
 	result.Identity, err = credentials.identity()
 	if err == nil && !strings.EqualFold(result.Identity.Realm, c.options.Realm) {
 		err = fmt.Errorf(
@@ -400,48 +510,80 @@ func (c *Client) send(ctx context.Context, message Message, output io.Writer, te
 	report.Value("User", result.Identity.Principal)
 	report.Value("Cred source", string(result.Identity.Source))
 	if err != nil {
-		return result, err
+		return err
 	}
 	err = credentials.ticket(ctx, c.options.SPN)
 	report.Step("SMTP service ticket", err, fmt.Sprintf("SPN=%q", c.options.SPN))
 	if err != nil {
-		return result, fmt.Errorf("SMTP service ticket: %w", err)
+		return fmt.Errorf("SMTP service ticket: %w", err)
 	}
+	return nil
+}
+
+func (c *Client) prepareGSSAPIMessage(
+	ctx context.Context,
+	credentials session,
+	report *mail.TestReport,
+	result *Result,
+	data []byte,
+	from string,
+	test bool,
+) ([]byte, error) {
+	var err error
 	canonical := ""
 	if from == "" || (!test && len(result.Recipients) == 0) {
-		var mailbox mail.CanonicalMailbox
-		mailbox, err = credentials.canonical(ctx, result.Identity)
+		mailbox, lookupErr := c.readCanonicalMailbox(
+			ctx,
+			credentials,
+			report,
+			result.Identity,
+			!test && from == "",
+		)
 		canonical = mailbox.Address
-		if err == nil && mailbox.HostWithoutMail {
-			report.Line(
-				"WARN",
-				"Canonical AD mail lookup",
-				"host directory account has no canonical mailbox; authenticated host credentials retained",
-			)
-		} else {
-			report.Step("Canonical AD mail lookup", err, fmt.Sprintf("mail=%q", canonical))
-		}
-		if err != nil {
-			return result, fmt.Errorf("canonical AD mail: %w", err)
-		}
-		if !test && mailbox.HostWithoutMail && from == "" {
-			return result, errors.New("host account has no canonical AD mailbox; specify Message.From")
+		if lookupErr != nil {
+			return data, lookupErr
 		}
 	}
 	if !test {
 		result.Recipients, err = mail.RecipientFallback(result.Recipients, canonical, c.options.Domain)
 		if err != nil {
-			return result, err
+			return data, err //nolint:wrapcheck // Preserve recipient-fallback validation errors unchanged.
 		}
 		data, result.From, err = mail.ApplySender(data, from, canonical, c.options.Domain)
 		if err != nil {
-			return result, err
+			return data, err //nolint:wrapcheck // Preserve sender validation and partial Result.From semantics.
 		}
 	}
 	if test {
 		report.Value("Mail (from)", canonical)
 	}
-	return c.submit(ctx, data, report, test, result, credentials)
+	return data, nil
+}
+
+func (c *Client) readCanonicalMailbox(
+	ctx context.Context,
+	credentials session,
+	report *mail.TestReport,
+	identity kerberos.Identity,
+	requireSender bool,
+) (mail.CanonicalMailbox, error) {
+	mailbox, err := credentials.canonical(ctx, identity)
+	if err == nil && mailbox.HostWithoutMail {
+		report.Line(
+			"WARN",
+			"Canonical AD mail lookup",
+			"host directory account has no canonical mailbox; authenticated host credentials retained",
+		)
+	} else {
+		report.Step("Canonical AD mail lookup", err, fmt.Sprintf("mail=%q", mailbox.Address))
+	}
+	if err != nil {
+		return mailbox, fmt.Errorf("canonical AD mail: %w", err)
+	}
+	if requireSender && mailbox.HostWithoutMail {
+		return mailbox, errors.New("host account has no canonical AD mailbox; specify Message.From")
+	}
+	return mailbox, nil
 }
 
 func (c *Client) submit(
@@ -461,7 +603,11 @@ func (c *Client) submit(
 		Warning:        func(warning error) { result.Warnings = append(result.Warnings, warning) },
 		TestMail:       false,
 	}.WithPreparedTrust(c.preparedTrust),
-		result.Recipients, data, backend, io.Discard)
+		result.Recipients,
+		data,
+		backend,
+		io.Discard,
+	)
 	result.Accepted = !test && (err == nil || errors.Is(err, mail.ErrAcceptedOutput))
-	return result, err
+	return result, err //nolint:wrapcheck // Transport sentinels, acceptance and output-error identity are part of Send/Test's contract.
 }

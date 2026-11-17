@@ -77,7 +77,7 @@ func JoinOutput(err error, writer io.Writer, report *TestReport, accepted bool) 
 		err = errors.Join(err, writerCause)
 	}
 	if reportCause != nil && !errors.Is(err, reportCause) &&
-		!(writerCause != nil && errors.Is(reportCause, writerCause) && errors.Is(err, writerCause)) {
+		(writerCause == nil || !errors.Is(reportCause, writerCause) || !errors.Is(err, writerCause)) {
 		err = errors.Join(err, reportCause)
 	}
 	marker := ErrOutputFailed

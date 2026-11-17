@@ -56,11 +56,11 @@ func CanonicalMail(
 ) (CanonicalMailbox, error) {
 	selector, err := directory.UserByPrincipal(identity.Principal, identity.Realm)
 	if err != nil {
-		return CanonicalMailbox{}, err
+		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve the directory selector's pass-through error identity and text.
 	}
 	entry, err := client.FindUnique(ctx, selector, []string{"mail", "proxyAddresses", "objectClass"})
 	if err != nil {
-		return CanonicalMailbox{}, err
+		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve the finder's pass-through error identity and text.
 	}
 	address, mailErr := directory.CanonicalMail(entry)
 	if errors.Is(mailErr, directory.ErrInvalidMail) {
@@ -91,43 +91,13 @@ func canonicalQuotedMail(entry *adldap.Entry) (string, error) {
 	if entry == nil {
 		return "", directory.ErrMalformed
 	}
-	var proxies [][]byte
-	found := false
-	for _, attribute := range entry.Attributes {
-		name, _, optioned := strings.Cut(attribute.Name, ";")
-		if !strings.EqualFold(name, "proxyAddresses") {
-			continue
-		}
-		if optioned {
-			return "", directory.ErrIncompleteAttribute
-		}
-		if found {
-			return "", directory.ErrAmbiguousAttribute
-		}
-		found, proxies = true, attribute.Values
+	proxies, err := quotedMailProxies(entry)
+	if err != nil {
+		return "", err
 	}
-	primary := ""
-	for _, value := range proxies {
-		proxy := string(value)
-		if proxy == "" || !utf8.Valid(value) || strings.ContainsAny(proxy, "\r\n\x00") {
-			return "", directory.ErrInvalidMail
-		}
-		if len(proxy) < 5 || !strings.EqualFold(proxy[:5], "smtp:") {
-			continue
-		}
-		if proxy[:5] != "SMTP:" && proxy[:5] != "smtp:" {
-			return "", directory.ErrInvalidMail
-		}
-		address, err := directoryMailboxSpec(proxy[5:])
-		if err != nil {
-			return "", err
-		}
-		if proxy[:5] == "SMTP:" {
-			if primary != "" {
-				return "", directory.ErrAmbiguousAttribute
-			}
-			primary = address
-		}
+	primary, err := quotedPrimaryMail(proxies)
+	if err != nil {
+		return "", err
 	}
 	fallback, err := directory.SingleValue(entry, "mail")
 	if err == nil {
@@ -140,6 +110,64 @@ func canonicalQuotedMail(entry *adldap.Entry) (string, error) {
 		return primary, nil
 	}
 	return fallback, err
+}
+
+func quotedMailProxies(entry *adldap.Entry) ([][]byte, error) {
+	var proxies [][]byte
+	found := false
+	for _, attribute := range entry.Attributes {
+		name, _, optioned := strings.Cut(attribute.Name, ";")
+		if !strings.EqualFold(name, "proxyAddresses") {
+			continue
+		}
+		if optioned {
+			return nil, directory.ErrIncompleteAttribute
+		}
+		if found {
+			return nil, directory.ErrAmbiguousAttribute
+		}
+		found, proxies = true, attribute.Values
+	}
+	return proxies, nil
+}
+
+func quotedPrimaryMail(proxies [][]byte) (string, error) {
+	primary := ""
+	for _, value := range proxies {
+		proxy, err := validatedSMTPProxy(value)
+		if err != nil {
+			return "", err
+		}
+		if proxy == "" {
+			continue
+		}
+		address, err := directoryMailboxSpec(proxy[5:])
+		if err != nil {
+			return "", err
+		}
+		if proxy[:5] != "SMTP:" {
+			continue
+		}
+		if primary != "" {
+			return "", directory.ErrAmbiguousAttribute
+		}
+		primary = address
+	}
+	return primary, nil
+}
+
+func validatedSMTPProxy(value []byte) (string, error) {
+	proxy := string(value)
+	if proxy == "" || !utf8.Valid(value) || strings.ContainsAny(proxy, "\r\n\x00") {
+		return "", directory.ErrInvalidMail
+	}
+	if len(proxy) < 5 || !strings.EqualFold(proxy[:5], "smtp:") {
+		return "", nil
+	}
+	if proxy[:5] != "SMTP:" && proxy[:5] != "smtp:" {
+		return "", directory.ErrInvalidMail
+	}
+	return proxy, nil
 }
 
 func directoryMailboxSpec(value string) (string, error) {
@@ -220,10 +248,10 @@ func LookupCanonicalMail(
 func (s *ADBackend) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	dns, err := s.Client.DNS()
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // This borrowed-client adapter preserves SDK errors unchanged.
 	}
 	result, err := dns.LookupHost(ctx, host)
-	return result.Addresses, err
+	return result.Addresses, err //nolint:wrapcheck // Preserve the SDK resolver's error and result shapes.
 }
 
 // NewSecurityContext creates an SPN-bound GSSAPI context using the supplied TLS channel binding.
@@ -237,7 +265,7 @@ func (s *ADBackend) NewSecurityContext(
 ) (SecurityContext, error) {
 	security, err := s.Lease.NewSecurityContextWithTLS(ctx, spn, state)
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // Backend delegates provider errors without altering their identity or text.
 	}
 	return &adSecurityContext{context: security, target: spn}, nil
 }
@@ -252,19 +280,21 @@ func (c *adSecurityContext) Start() ([]byte, error) {
 	if err == nil && !more {
 		return nil, errors.New("AD context completed before mutual authentication")
 	}
-	return token, err
+	return token, err //nolint:wrapcheck // SecurityContext preserves the provider's token/error contract.
 }
 
 func (c *adSecurityContext) Step(input []byte) ([]byte, bool, error) {
 	token, more, err := c.context.InitSecContext(c.target, input)
-	return token, !more, err
+	return token, !more, err //nolint:wrapcheck // SecurityContext preserves the provider's token/error contract.
 }
 
 func (c *adSecurityContext) Negotiate(input []byte) ([]byte, error) {
-	return c.context.NegotiateSaslAuth(input, "")
+	return c.context.NegotiateSaslAuth(input, "") //nolint:wrapcheck // Preserve SASL provider errors at this interface adapter.
 }
 
-func (c *adSecurityContext) Close() error { return c.context.DeleteSecContext() }
+func (c *adSecurityContext) Close() error {
+	return c.context.DeleteSecContext() //nolint:wrapcheck // Cleanup callers retain the original provider error for joining and inspection.
+}
 
 func (c *adSecurityContext) TicketMetadata() kerberos.TicketMetadata {
 	return kerberos.SecurityContextTicketMetadata(c.context)

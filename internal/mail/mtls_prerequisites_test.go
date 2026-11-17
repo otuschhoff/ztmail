@@ -47,18 +47,18 @@ func TestMTLSPrerequisiteDNSWithoutCredentialMethods(t *testing.T) {
 				client, server := net.Pipe()
 				if deadline, ok := ctx.Deadline(); ok {
 					if err := client.SetDeadline(deadline); err != nil {
-						client.Close()
-						server.Close()
+						closeMailTest(t, client)
+						closeMailTest(t, server)
 						return nil, err
 					}
 					if err := server.SetDeadline(deadline); err != nil {
-						client.Close()
-						server.Close()
+						closeMailTest(t, client)
+						closeMailTest(t, server)
 						return nil, err
 					}
 				}
 				workers.Go(func() {
-					defer server.Close()
+					defer closeMailTest(t, server)
 					if err := prerequisiteDNSReply(server, network, &queries); err != nil {
 						if errors.Is(err, io.EOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed) {
 							t.Logf("SDK canceled an unelected synthetic DNS lane: %v", err)
@@ -114,12 +114,9 @@ func prerequisiteDNSReply(conn net.Conn, network string, queries *atomic.Int32) 
 	packet := make([]byte, 65535)
 	var size int
 	if network == "tcp" {
-		var prefix [2]byte
-		if _, err := io.ReadFull(conn, prefix[:]); err != nil {
-			return err
-		}
-		size = int(binary.BigEndian.Uint16(prefix[:]))
-		if _, err := io.ReadFull(conn, packet[:size]); err != nil {
+		var err error
+		size, err = readPrerequisiteDNSPacket(conn, packet)
+		if err != nil {
 			return err
 		}
 	} else {
@@ -152,6 +149,10 @@ func prerequisiteDNSReply(conn net.Conn, network string, queries *atomic.Int32) 
 			body = &dnsmessage.NSResource{NS: dnsmessage.MustNewName("dc.example.test.")}
 		case dnsmessage.TypeSRV:
 			body = &dnsmessage.SRVResource{Target: dnsmessage.MustNewName("dc.example.test."), Port: 389}
+		case dnsmessage.TypeCNAME, dnsmessage.TypePTR, dnsmessage.TypeMX, dnsmessage.TypeTXT,
+			dnsmessage.TypeOPT, dnsmessage.TypeSVCB, dnsmessage.TypeHTTPS, dnsmessage.TypeWKS,
+			dnsmessage.TypeHINFO, dnsmessage.TypeMINFO, dnsmessage.TypeAXFR, dnsmessage.TypeALL:
+			fallthrough
 		default:
 			return fmt.Errorf("unexpected DNS question type %v", question.Type)
 		}
@@ -162,10 +163,24 @@ func prerequisiteDNSReply(conn net.Conn, network string, queries *atomic.Int32) 
 		return err
 	}
 	if network == "tcp" {
-		response = append(binary.BigEndian.AppendUint16(nil, uint16(len(response))), response...)
+		responseLength := len(response)
+		if responseLength > 65535 {
+			return errors.New("DNS fixture response exceeds TCP framing limit")
+		}
+		response = append(binary.BigEndian.AppendUint16(nil, uint16(responseLength)), response...)
 	}
 	_, err = conn.Write(response)
 	return err
+}
+
+func readPrerequisiteDNSPacket(conn net.Conn, packet []byte) (int, error) {
+	var prefix [2]byte
+	if _, err := io.ReadFull(conn, prefix[:]); err != nil {
+		return 0, err
+	}
+	size := int(binary.BigEndian.Uint16(prefix[:]))
+	_, err := io.ReadFull(conn, packet[:size])
+	return size, err
 }
 
 func TestMTLSPrerequisiteExternalWire(t *testing.T) {
@@ -184,7 +199,7 @@ func TestMTLSPrerequisiteExternalWire(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			client, server := net.Pipe()
-			defer client.Close()
+			defer closeMailTest(t, client)
 			deadline := time.Now().Add(2 * time.Second)
 			if err := client.SetDeadline(deadline); err != nil {
 				t.Fatal(err)
@@ -194,7 +209,7 @@ func TestMTLSPrerequisiteExternalWire(t *testing.T) {
 			}
 			result := make(chan error, 1)
 			go func() {
-				defer server.Close()
+				defer closeMailTest(t, server)
 				reader := bufio.NewReader(server)
 				exchange := func(reply, expected string) error {
 					if _, err := fmt.Fprintf(server, "%s\r\n", reply); err != nil {

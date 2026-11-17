@@ -25,8 +25,16 @@ func (r *startedReader) Read(p []byte) (int, error) {
 
 func TestMessageInputCancellation(t *testing.T) {
 	input, writer := io.Pipe()
-	defer input.Close()
-	defer writer.Close()
+	defer func() {
+		if err := input.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	defer func() {
+		if err := writer.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	reader := &startedReader{Reader: input, started: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

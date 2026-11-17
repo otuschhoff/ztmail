@@ -70,7 +70,7 @@ func newCertificateSMTPFixture(t testing.TB) certificateSMTPFixture {
 
 func serveCertificateSMTP(conn net.Conn, fixture certificateSMTPFixture, implicit, external, rejectAuth bool) smtpResult {
 	var result smtpResult
-	defer conn.Close()
+	defer conn.Close() //nolint:errcheck // Optional raw peer teardown after TLS shutdown/failure; result.err owns protocol assertions.
 	if err := conn.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
 		result.err = err
 		return result
@@ -166,7 +166,7 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					defer listener.Close()
+					defer closeMailTest(t, listener)
 					results := make(chan smtpResult, 1)
 					go func() {
 						conn, acceptErr := listener.Accept()
@@ -220,7 +220,7 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer closeMailTest(t, listener)
 			results := make(chan smtpResult, 1)
 			go func() {
 				conn, acceptErr := listener.Accept()

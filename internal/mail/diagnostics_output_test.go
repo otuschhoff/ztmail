@@ -50,60 +50,7 @@ func (e *callbackReportError) Error() string {
 
 func TestReportWriterReentry(t *testing.T) {
 	if mode := os.Getenv("ZTMAIL_REPORT_WRITER_CALLBACK"); mode != "" {
-		writer := &callbackReportWriter{
-			recursive: strings.Contains(mode, "recursive"),
-			fail:      mode == "line-error" || mode == "finish-error",
-		}
-		verbose := strings.HasPrefix(mode, "line")
-		report := NewTestReport(writer, verbose)
-		writer.report = report
-		if mode == "slow-value" {
-			writer.entered, writer.resume = make(chan struct{}), make(chan struct{})
-			report.verbose = true
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				report.Line("INFO", "Outer", "payload")
-			}()
-			<-writer.entered
-			report.Value("Concurrent observer", "recorded before writer returned")
-			close(writer.resume)
-			<-done
-		} else if verbose {
-			report.Line("INFO", "Outer", "payload")
-		}
-		var err error
-		if mode == "finish-operation-error" {
-			err = &callbackReportError{report}
-		}
-		report.Finish(&err)
-		if writer.fail || mode == "finish-operation-error" {
-			var callbackErr *callbackReportError
-			if !errors.As(err, &callbackErr) || report.values["Error callback"] != "recorded" {
-				t.Fatalf("reentrant error identity/state lost: %v", err)
-			}
-			return
-		}
-		if err != nil || report.values["Writer callback"] != "recorded" {
-			t.Fatalf("callback/error lost: err=%v values=%v", err, report.values)
-		}
-		if writer.recursive {
-			found := false
-			for _, row := range report.rows {
-				found = found || row.step == "Nested"
-			}
-			if !found {
-				t.Fatal("recursive Line was dropped")
-			}
-			if verbose {
-				output := writer.output.String()
-				first := strings.Index(output, "[INFO] Outer: payload\n")
-				nested := strings.Index(output, "[WARN] Nested: callback\n")
-				if first < 0 || nested <= first || strings.Count(output, "[WARN] Nested: callback\n") != 1 {
-					t.Fatalf("output not ordered/exactly once: %q", output)
-				}
-			}
-		}
+		testReportWriterReentryMode(t, mode)
 		return
 	}
 	for _, mode := range []string{
@@ -113,13 +60,72 @@ func TestReportWriterReentry(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 			defer cancel()
-			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestReportWriterReentry$", "-test.timeout=3s")
+			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestReportWriterReentry$", "-test.timeout=3s") //nolint:gosec // Re-execute this test binary with fixed arguments to bound deadlock regressions; no shell or external input.
 			command.Env = append(os.Environ(), "ZTMAIL_REPORT_WRITER_CALLBACK="+mode)
 			output, err := command.CombinedOutput()
 			if err != nil {
 				t.Fatalf("writer callback failed or deadlocked: %v\n%s", err, output)
 			}
 		})
+	}
+}
+
+func testReportWriterReentryMode(t *testing.T, mode string) {
+	t.Helper()
+	writer := &callbackReportWriter{
+		recursive: strings.Contains(mode, "recursive"),
+		fail:      mode == "line-error" || mode == "finish-error",
+	}
+	verbose := strings.HasPrefix(mode, "line")
+	report := NewTestReport(writer, verbose)
+	writer.report = report
+	if mode == "slow-value" {
+		writer.entered, writer.resume = make(chan struct{}), make(chan struct{})
+		report.verbose = true
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			report.Line("INFO", "Outer", "payload")
+		}()
+		<-writer.entered
+		report.Value("Concurrent observer", "recorded before writer returned")
+		close(writer.resume)
+		<-done
+	} else if verbose {
+		report.Line("INFO", "Outer", "payload")
+	}
+	var err error
+	if mode == "finish-operation-error" {
+		err = &callbackReportError{report}
+	}
+	report.Finish(&err)
+	if writer.fail || mode == "finish-operation-error" {
+		var callbackErr *callbackReportError
+		if !errors.As(err, &callbackErr) || report.values["Error callback"] != "recorded" {
+			t.Fatalf("reentrant error identity/state lost: %v", err)
+		}
+		return
+	}
+	if err != nil || report.values["Writer callback"] != "recorded" {
+		t.Fatalf("callback/error lost: err=%v values=%v", err, report.values)
+	}
+	if !writer.recursive {
+		return
+	}
+	found := false
+	for _, row := range report.rows {
+		found = found || row.step == "Nested"
+	}
+	if !found {
+		t.Fatal("recursive Line was dropped")
+	}
+	if verbose {
+		output := writer.output.String()
+		first := strings.Index(output, "[INFO] Outer: payload\n")
+		nested := strings.Index(output, "[WARN] Nested: callback\n")
+		if first < 0 || nested <= first || strings.Count(output, "[WARN] Nested: callback\n") != 1 {
+			t.Fatalf("output not ordered/exactly once: %q", output)
+		}
 	}
 }
 

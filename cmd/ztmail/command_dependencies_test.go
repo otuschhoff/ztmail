@@ -268,7 +268,7 @@ func TestCommandTimeoutStageBudgets(t *testing.T) {
 				attempt := h.deps.attemptAD
 				h.deps.attemptAD = func(ctx context.Context, o operationOptions, settings adclient.ADOptions) (*adSession, error) {
 					deadline, ok := ctx.Deadline()
-					if !ok || deadline.Sub(time.Now()) != time.Second {
+					if !ok || time.Until(deadline) != time.Second {
 						t.Fatalf("stage did not get a fresh deadline: %v present=%t", deadline, ok)
 					}
 					if password && settings.Credentials.Source != kerberos.SourcePassword {
@@ -441,9 +441,10 @@ func TestCommandSenderAndOwnRecipientPolicy(t *testing.T) {
 					t.Fatal(err)
 				}
 				wantFrom = "saved@corp.example"
-				if mode == "explicit" {
+				switch mode {
+				case "explicit":
 					args, wantFrom = append(args, "--from=explicit@corp.example"), "explicit@corp.example"
-				} else if mode == "null" {
+				case "null":
 					args, wantFrom = append(args, "--from=<>"), ""
 				}
 			case "own-recipient":

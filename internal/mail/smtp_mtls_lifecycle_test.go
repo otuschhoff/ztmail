@@ -21,7 +21,7 @@ func TestCertificateExternalCancellationAndFreshEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer closeMailTest(t, listener)
 	wire := make(chan smtpResult, 1)
 	go func() {
 		conn, acceptErr := listener.Accept()
@@ -69,7 +69,7 @@ func TestCertificateExternalCancellationAndFreshEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener2.Close()
+	defer closeMailTest(t, listener2)
 	fixture.server = fixture.server.Clone()
 	fixture.server.ClientAuth = 0
 	wire2 := make(chan smtpResult, 1)

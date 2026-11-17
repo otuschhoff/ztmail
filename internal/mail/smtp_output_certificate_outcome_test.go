@@ -19,7 +19,7 @@ func TestCertificateAcceptedReportOutput(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer listener.Close()
+				defer closeMailTest(t, listener)
 				results := make(chan smtpResult, 1)
 				go func() {
 					conn, acceptErr := listener.Accept()

@@ -42,7 +42,7 @@ func TestSMTPFinalAuthFailureIsNotReportedAsQuitFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer closeMailTest(t, listener)
 	results := make(chan smtpResult, 1)
 	go func() {
 		conn, acceptErr := listener.Accept()
@@ -91,7 +91,7 @@ func TestSMTPTestAuthenticatesWithoutSendingEmail(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer closeMailTest(t, listener)
 			results := make(chan smtpResult, 1)
 			go func() {
 				conn, acceptErr := listener.Accept()
@@ -131,21 +131,7 @@ func TestSMTPTestAuthenticatesWithoutSendingEmail(t *testing.T) {
 			assertMeasuredOperation(t, o.report, "GSSAPI cleanup", securityCleanupCount)
 			assertMeasuredOperation(t, o.report, "SMTP connection cleanup", 2)
 			if mode == "success" {
-				if err != nil || result.err != nil {
-					t.Fatalf("client=%v server=%v", err, result.err)
-				}
-				for _, expected := range []string{
-					"[OK] Relay DNS lookup", "[OK] SMTP TCP connection", "[OK] SMTP greeting",
-					"[OK] SMTP EHLO", "[OK] GSSAPI mutual authentication", "[OK] GSSAPI SASL negotiation",
-					"[OK] SMTP AUTH GSSAPI", "[OK] SMTP QUIT", "[OK] GSSAPI cleanup",
-				} {
-					if !strings.Contains(output.String(), expected) {
-						t.Fatalf("missing %q in %s", expected, &output)
-					}
-				}
-				if result.commands[len(result.commands)-1] != "QUIT" {
-					t.Fatal("test did not disconnect after authentication")
-				}
+				assertSMTPNoEmailSuccess(t, err, result, output.String())
 			} else if err == nil {
 				t.Fatal("failed test stage returned success")
 			}
@@ -196,7 +182,7 @@ func TestSMTPTestTLS(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer closeMailTest(t, listener)
 			results := make(chan smtpResult, 1)
 			go func() {
 				conn, acceptErr := listener.Accept()
@@ -213,37 +199,61 @@ func TestSMTPTestTLS(t *testing.T) {
 			// Isolate test trust roots rather than changing the parent process's TLS policy.
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSMTPTestTLSHelper$")
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSMTPTestTLSHelper$") //nolint:gosec // Re-execute this test binary with a fixed test selector to isolate system trust; no shell.
 			cmd.Env = append(os.Environ(), "ZTMAIL_TEST_TLS_MODE="+mode, "ZTMAIL_TEST_TLS_CA="+certPath,
 				fmt.Sprintf("ZTMAIL_TEST_TLS_PORT=%d", smtpTCPPort(t, listener)))
 			output, err := cmd.CombinedOutput()
-			listener.Close()
+			closeMailTest(t, listener)
 			result := <-results
 			if err != nil {
 				t.Fatalf("TLS test helper failed: %v\n%s", err, output)
 			}
 			assertNoEmailCommands(t, result)
-			if mode != "untrusted" {
-				if result.err != nil || !strings.Contains(string(output), "[OK] SMTP AUTH GSSAPI") {
-					t.Fatalf("TLS authentication failed: %v\n%s", result.err, output)
-				}
-				hellos := 0
-				for _, command := range result.commands {
-					if strings.HasPrefix(command, "EHLO ") {
-						hellos++
-					}
-				}
-				if (mode == "required" || mode == "required12") && hellos != 2 {
-					t.Fatalf("expected pre/post-TLS EHLO, got %d", hellos)
-				}
-			} else {
-				for _, command := range result.commands {
-					if strings.HasPrefix(command, "AUTH ") {
-						t.Fatal("authenticated before certificate verification")
-					}
-				}
-			}
+			assertSMTPTestTLSResult(t, mode, result, output)
 		})
+	}
+}
+
+func assertSMTPNoEmailSuccess(t *testing.T, clientErr error, result smtpResult, output string) {
+	t.Helper()
+	if clientErr != nil || result.err != nil {
+		t.Fatalf("client=%v server=%v", clientErr, result.err)
+	}
+	for _, expected := range []string{
+		"[OK] Relay DNS lookup", "[OK] SMTP TCP connection", "[OK] SMTP greeting",
+		"[OK] SMTP EHLO", "[OK] GSSAPI mutual authentication", "[OK] GSSAPI SASL negotiation",
+		"[OK] SMTP AUTH GSSAPI", "[OK] SMTP QUIT", "[OK] GSSAPI cleanup",
+	} {
+		if !strings.Contains(output, expected) {
+			t.Fatalf("missing %q in %s", expected, output)
+		}
+	}
+	if result.commands[len(result.commands)-1] != "QUIT" {
+		t.Fatal("test did not disconnect after authentication")
+	}
+}
+
+func assertSMTPTestTLSResult(t *testing.T, mode string, result smtpResult, output []byte) {
+	t.Helper()
+	if mode == "untrusted" {
+		for _, command := range result.commands {
+			if strings.HasPrefix(command, "AUTH ") {
+				t.Fatal("authenticated before certificate verification")
+			}
+		}
+		return
+	}
+	if result.err != nil || !strings.Contains(string(output), "[OK] SMTP AUTH GSSAPI") {
+		t.Fatalf("TLS authentication failed: %v\n%s", result.err, output)
+	}
+	hellos := 0
+	for _, command := range result.commands {
+		if strings.HasPrefix(command, "EHLO ") {
+			hellos++
+		}
+	}
+	if (mode == "required" || mode == "required12") && hellos != 2 {
+		t.Fatalf("expected pre/post-TLS EHLO, got %d", hellos)
 	}
 }
 
@@ -253,7 +263,7 @@ func TestSMTPTestTLSHelper(t *testing.T) {
 		t.Skip("subprocess TLS helper")
 	}
 	roots := x509.NewCertPool()
-	cert, err := os.ReadFile(os.Getenv("ZTMAIL_TEST_TLS_CA"))
+	cert, err := os.ReadFile(os.Getenv("ZTMAIL_TEST_TLS_CA")) //nolint:gosec // Parent test supplies its generated CA file to this isolated helper process.
 	if err != nil {
 		t.Fatal(err)
 	}

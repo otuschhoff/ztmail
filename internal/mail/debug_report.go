@@ -138,6 +138,32 @@ func (r *TestReport) dcObservationTable() reportTable {
 		configs:        nil,
 		currentDateUTC: "",
 	}
+	seen := r.observedDCEndpoints()
+	keys := sortedEndpointKeys(seen)
+	for _, key := range keys {
+		endpoint := seen[key]
+		for _, protocol := range []string{"ldap", reportProtocolKerberos} {
+			if protocol == reportProtocolKerberos && strings.EqualFold(r.values[reportCredentialSource], "sspi") {
+				continue
+			}
+			if row := r.dcObservationRow(key, protocol, endpoint); row != nil {
+				dcs.rows = append(dcs.rows, row)
+			}
+		}
+	}
+	dnsEndpoints := r.observedDNSEndpoints(seen, keys)
+	for _, key := range sortedEndpointKeys(dnsEndpoints) {
+		if row := r.dcObservationRow(key, reportProtocolDNS, dnsEndpoints[key]); row != nil {
+			dcs.rows = append(dcs.rows, row)
+		}
+	}
+	sort.SliceStable(dcs.rows, func(i, j int) bool {
+		return dcObservationRowLess(dcs.rows[i], dcs.rows[j])
+	})
+	return dcs
+}
+
+func (r *TestReport) observedDCEndpoints() map[string]discovery.Endpoint {
 	seen := make(map[string]discovery.Endpoint)
 	// Rows represent lifetime completed-response evidence, not current
 	// availability. Match identities against all historical addresses without
@@ -170,22 +196,19 @@ func (r *TestReport) dcObservationTable() reportTable {
 			}
 		}
 	}
-	keys := make([]string, 0, len(seen))
-	for key := range seen {
+	return seen
+}
+
+func sortedEndpointKeys(endpoints map[string]discovery.Endpoint) []string {
+	keys := make([]string, 0, len(endpoints))
+	for key := range endpoints {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	for _, key := range keys {
-		endpoint := seen[key]
-		for _, protocol := range []string{"ldap", reportProtocolKerberos} {
-			if protocol == reportProtocolKerberos && strings.EqualFold(r.values[reportCredentialSource], "sspi") {
-				continue
-			}
-			if row := r.dcObservationRow(key, protocol, endpoint); row != nil {
-				dcs.rows = append(dcs.rows, row)
-			}
-		}
-	}
+	return keys
+}
+
+func (r *TestReport) observedDNSEndpoints(seen map[string]discovery.Endpoint, keys []string) map[string]discovery.Endpoint {
 	dnsEndpoints := make(map[string]discovery.Endpoint)
 	for _, event := range r.traces {
 		if event.Protocol != reportProtocolDNS ||
@@ -212,37 +235,28 @@ func (r *TestReport) dcObservationTable() reportTable {
 			}
 		}
 	}
-	dnsKeys := make([]string, 0, len(dnsEndpoints))
-	for key := range dnsEndpoints {
-		dnsKeys = append(dnsKeys, key)
+	return dnsEndpoints
+}
+
+func dcObservationRowLess(leftRow, rightRow table.Row) bool {
+	left, right := fmt.Sprint(leftRow[0]), fmt.Sprint(rightRow[0])
+	leftHost, leftPort, _ := net.SplitHostPort(left)
+	rightHost, rightPort, _ := net.SplitHostPort(right)
+	leftHost, rightHost = strings.ToLower(
+		strings.TrimSuffix(leftHost, "."),
+	), strings.ToLower(
+		strings.TrimSuffix(rightHost, "."),
+	)
+	if leftHost != rightHost {
+		return leftHost < rightHost
 	}
-	sort.Strings(dnsKeys)
-	for _, key := range dnsKeys {
-		if row := r.dcObservationRow(key, reportProtocolDNS, dnsEndpoints[key]); row != nil {
-			dcs.rows = append(dcs.rows, row)
-		}
+	leftMethod, rightMethod := fmt.Sprint(leftRow[1]), fmt.Sprint(rightRow[1])
+	if leftMethod != rightMethod {
+		return leftMethod < rightMethod
 	}
-	sort.SliceStable(dcs.rows, func(i, j int) bool {
-		left, right := fmt.Sprint(dcs.rows[i][0]), fmt.Sprint(dcs.rows[j][0])
-		leftHost, leftPort, _ := net.SplitHostPort(left)
-		rightHost, rightPort, _ := net.SplitHostPort(right)
-		leftHost, rightHost = strings.ToLower(
-			strings.TrimSuffix(leftHost, "."),
-		), strings.ToLower(
-			strings.TrimSuffix(rightHost, "."),
-		)
-		if leftHost != rightHost {
-			return leftHost < rightHost
-		}
-		leftMethod, rightMethod := fmt.Sprint(dcs.rows[i][1]), fmt.Sprint(dcs.rows[j][1])
-		if leftMethod != rightMethod {
-			return leftMethod < rightMethod
-		}
-		leftNumber, _ := strconv.Atoi(leftPort)
-		rightNumber, _ := strconv.Atoi(rightPort)
-		return leftNumber < rightNumber
-	})
-	return dcs
+	leftNumber, _ := strconv.Atoi(leftPort)
+	rightNumber, _ := strconv.Atoi(rightPort)
+	return leftNumber < rightNumber
 }
 
 func (r *TestReport) stepTimingsTable() reportTable {
@@ -400,26 +414,33 @@ func (r *TestReport) runtimeBreakdown() string {
 	return r.runtimeBreakdownFormat(reportTerminal)
 }
 
-func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
-	type point struct {
-		at              time.Time
-		category, delta int
-	}
-	var durations [runtimeOther + 1]time.Duration
-	end := r.snapshotTime()
+type runtimePoint struct {
+	at              time.Time
+	category, delta int
+}
+
+func (r *TestReport) runtimeTraceCategories() ([]int, int) {
 	tracked := 0
 	var categories []int
 	for i, event := range r.traces {
 		category := runtimeCategory(event)
-		if category != runtimeOther {
-			if categories == nil {
-				categories = make([]int, len(r.traces))
-			}
-			// Zero marks untracked entries; offset IDs so DNS remains distinct.
-			categories[i] = category + 1
-			tracked++
+		if category == runtimeOther {
+			continue
 		}
+		if categories == nil {
+			categories = make([]int, len(r.traces))
+		}
+		// Zero marks untracked entries; offset IDs so DNS remains distinct.
+		categories[i] = category + 1
+		tracked++
 	}
+	return categories, tracked
+}
+
+func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
+	var durations [runtimeOther + 1]time.Duration
+	end := r.snapshotTime()
+	categories, tracked := r.runtimeTraceCategories()
 	if tracked == 0 {
 		start := r.started
 		if end.Before(start) {
@@ -429,12 +450,12 @@ func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
 		return durations
 	}
 	const intervalEndpointCount = 2
-	points := make([]point, 0, intervalEndpointCount+intervalEndpointCount*tracked)
-	points = append(points, point{
+	points := make([]runtimePoint, 0, intervalEndpointCount+intervalEndpointCount*tracked)
+	points = append(points, runtimePoint{
 		at:       r.started,
 		category: 0,
 		delta:    0,
-	}, point{
+	}, runtimePoint{
 		at:       end,
 		category: 0,
 		delta:    0,
@@ -455,8 +476,13 @@ func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
 		if start.Before(finish) {
 			delta = 1
 		}
-		points = append(points, point{start, category, delta}, point{finish, category, -delta})
+		points = append(points, runtimePoint{start, category, delta}, runtimePoint{finish, category, -delta})
 	}
+	return runtimePointDurations(points)
+}
+
+func runtimePointDurations(points []runtimePoint) [runtimeOther + 1]time.Duration {
+	var durations [runtimeOther + 1]time.Duration
 	sort.Slice(points, func(i, j int) bool { return points[i].at.Before(points[j].at) })
 	var active [runtimeOther + 1]int
 	previous := points[0].at

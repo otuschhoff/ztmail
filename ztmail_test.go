@@ -206,7 +206,7 @@ type wireResult struct {
 
 func smtpPeer(conn net.Conn, mode string) wireResult {
 	var result wireResult
-	defer conn.Close()
+	defer conn.Close() //nolint:errcheck // Fixture teardown must not replace the scripted SMTP result.
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		result.err = err
 		return result
@@ -284,7 +284,7 @@ func server(t *testing.T, mode string) (int, <-chan wireResult) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { listener.Close() })
+	t.Cleanup(func() { closeLibraryFixture(t, listener) })
 	tcpAddr, tcpAddrOK := listener.Addr().(*net.TCPAddr)
 	if !tcpAddrOK || tcpAddr == nil {
 		t.Fatalf("SMTP fixture requires a non-nil TCP address, got %T", listener.Addr())
@@ -320,9 +320,10 @@ func TestSendAndOwnership(t *testing.T) {
 				),
 				ReadRecipients: true,
 			}
-			if mode == "override" {
+			switch mode {
+			case "override":
 				message.From = "override@corp.example"
-			} else if mode == "null" {
+			case "null":
 				message.From = "<>"
 			}
 			if mode == "cleanup" {
@@ -336,54 +337,22 @@ func TestSendAndOwnership(t *testing.T) {
 			record := <-wire
 			failure := mode == "auth" || mode == "recipient" || mode == "uncertain" || mode == "security"
 			if failure {
-				if err == nil || result.Accepted {
-					t.Fatalf("failure accepted: %+v err=%v", result, err)
-				}
-				if mode == "uncertain" && !errors.Is(err, ErrDeliveryUncertain) {
-					t.Fatalf("uncertain delivery not classified: %v", err)
-				}
-				if mode != "uncertain" && errors.Is(err, ErrDeliveryUncertain) {
-					t.Fatalf("pre-DATA failure incorrectly marked uncertain: %v", err)
-				}
+				assertLibrarySubmissionFailure(
+					t,
+					mode,
+					result,
+					err,
+				)
 			} else {
-				if err != nil || !result.Accepted || record.err != nil {
-					t.Fatalf("result=%+v client=%v server=%v", result, err, record.err)
-				}
-				if bytes.Contains(record.message, []byte("Bcc:")) || !bytes.Contains(record.message, []byte("\n.\nBody.\n")) {
-					t.Fatalf("message filtering/dot handling: %q", record.message)
-				}
-				sender := "alice@corp.example"
-				if mode == "override" {
-					sender = message.From
-				} else if mode == "null" {
-					sender = ""
-				}
-				if result.From != sender || result.Identity.Principal != s.identityValue.Principal || len(result.Recipients) != 2 {
-					t.Fatalf("unexpected result: %+v", result)
-				}
-				if mode == "null" {
-					if !bytes.Contains(record.message, []byte("From: original@corp.example")) {
-						t.Fatal("null sender rewrote headers")
-					}
-				} else if !bytes.Contains(record.message, []byte("From: <"+sender+">")) {
-					t.Fatalf("sender not rewritten: %q", record.message)
-				}
-				warning := mode == "quit" || mode == "cleanup"
-				if (len(result.Warnings) != 0) != warning {
-					t.Fatalf("post-acceptance warnings=%v", result.Warnings)
-				}
-				if mode == "cleanup" && !errors.Is(result.Warnings[0], s.cleanupErr) {
-					t.Fatal("post-acceptance cleanup warning lost its cause")
-				}
-				dataCommands := 0
-				for _, command := range record.commands {
-					if command == "DATA" {
-						dataCommands++
-					}
-				}
-				if dataCommands != 1 {
-					t.Fatalf("submission was retried: DATA count=%d", dataCommands)
-				}
+				assertLibrarySubmissionSuccess(
+					t,
+					mode,
+					result,
+					err,
+					record,
+					message,
+					s,
+				)
 			}
 			if !bytes.Equal(message.Data, original) || len(message.Recipients) != 1 || s.releases.Load() != 1 ||
 				s.contexts.Load() != 1 {
@@ -394,6 +363,75 @@ func TestSendAndOwnership(t *testing.T) {
 				t.Fatal("incorrect canonical-mail lookup policy")
 			}
 		})
+	}
+}
+
+func assertLibrarySubmissionFailure(t *testing.T, mode string, result Result, err error) {
+	t.Helper()
+	if err == nil || result.Accepted {
+		t.Fatalf("failure accepted: %+v err=%v", result, err)
+	}
+	if mode == "uncertain" && !errors.Is(err, ErrDeliveryUncertain) {
+		t.Fatalf("uncertain delivery not classified: %v", err)
+	}
+	if mode != "uncertain" && errors.Is(err, ErrDeliveryUncertain) {
+		t.Fatalf("pre-DATA failure incorrectly marked uncertain: %v", err)
+	}
+}
+
+func assertLibrarySubmissionSuccess(
+	t *testing.T,
+	mode string,
+	result Result,
+	err error,
+	record wireResult,
+	message Message,
+	s *fakeSession,
+) {
+	t.Helper()
+	if err != nil || !result.Accepted || record.err != nil {
+		t.Fatalf(
+			"result=%+v client=%v server=%v",
+			result,
+			err,
+			record.err,
+		)
+	}
+	if bytes.Contains(record.message, []byte("Bcc:")) || !bytes.Contains(record.message, []byte("\n.\nBody.\n")) {
+		t.Fatalf("message filtering/dot handling: %q", record.message)
+	}
+	sender := "alice@corp.example"
+	switch mode {
+	case "override":
+		sender = message.From
+	case "null":
+		sender = ""
+	}
+	if result.From != sender || result.Identity.Principal != s.identityValue.Principal || len(result.Recipients) != 2 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if mode == "null" {
+		if !bytes.Contains(record.message, []byte("From: original@corp.example")) {
+			t.Fatal("null sender rewrote headers")
+		}
+	} else if !bytes.Contains(record.message, []byte("From: <"+sender+">")) {
+		t.Fatalf("sender not rewritten: %q", record.message)
+	}
+	warning := mode == "quit" || mode == "cleanup"
+	if (len(result.Warnings) != 0) != warning {
+		t.Fatalf("post-acceptance warnings=%v", result.Warnings)
+	}
+	if mode == "cleanup" && !errors.Is(result.Warnings[0], s.cleanupErr) {
+		t.Fatal("post-acceptance cleanup warning lost its cause")
+	}
+	dataCommands := 0
+	for _, command := range record.commands {
+		if command == "DATA" {
+			dataCommands++
+		}
+	}
+	if dataCommands != 1 {
+		t.Fatalf("submission was retried: DATA count=%d", dataCommands)
 	}
 }
 
@@ -537,7 +575,7 @@ func TestValidationBeforeCredentialAcquisition(t *testing.T) {
 	if _, err := client.Send(ctx, Message{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("lost cancellation: %v", err)
 	}
-	if _, err := client.Send(nil, Message{}); err == nil {
+	if _, err := client.Send(nil, Message{}); err == nil { //nolint:staticcheck // Intentionally verify the public nil-context rejection contract.
 		t.Fatal("nil context accepted")
 	}
 	if _, err := client.Test(context.Background(), nil); err == nil {
@@ -646,7 +684,7 @@ func TestConcurrentCallsUseIndependentLeasesAndContexts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer closeLibraryFixture(t, listener)
 	tcpAddr, tcpAddrOK := listener.Addr().(*net.TCPAddr)
 	if !tcpAddrOK || tcpAddr == nil {
 		t.Fatalf("SMTP fixture requires a non-nil TCP address, got %T", listener.Addr())

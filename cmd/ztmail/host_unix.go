@@ -11,12 +11,14 @@ import (
 	"strings"
 )
 
-func platformHostname() (string, error) { return os.Hostname() }
+func platformHostname() (string, error) {
+	return os.Hostname() //nolint:wrapcheck // discoverHost owns hostname lookup context; this platform adapter preserves the OS cause.
+}
 
 func platformDomain() (string, error) {
 	f, err := os.Open("/etc/resolv.conf")
 	if err != nil {
-		return "", err
+		return "", err //nolint:wrapcheck // Preserve the resolver configuration PathError, including its filename and operation.
 	}
 	return readPlatformDomain(f)
 }
@@ -38,8 +40,8 @@ func readPlatformDomain(f io.ReadCloser) (domain string, err error) {
 			domain = fields[1]
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return "", err
+	if scanErr := scanner.Err(); scanErr != nil {
+		return "", scanErr //nolint:wrapcheck // Preserve the reader error while the deferred Close joins any independent cleanup cause.
 	}
 	if domain == "" {
 		return "", errors.New("no DNS search/domain suffix in /etc/resolv.conf")

@@ -38,7 +38,7 @@ func TestSMTPRequiredOutputFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer closeMailTest(t, listener)
 			results := make(chan smtpResult, 1)
 			go func() {
 				conn, acceptErr := listener.Accept()
@@ -56,7 +56,7 @@ func TestSMTPRequiredOutputFailure(t *testing.T) {
 				from: "from@example.test", timeout: time.Second, tlsMode: "off", testMail: true, report: NewTestReport(writer, true),
 			}
 			err = deliver(context.Background(), o, []string{"to@example.test"}, nil, backend, writer)
-			listener.Close()
+			closeMailTest(t, listener)
 			result := <-results
 			if !errors.Is(err, cause) || errors.Is(err, ErrDeliveryUncertain) {
 				t.Fatalf("output cause lost or made uncertain: %v", err)
@@ -92,7 +92,7 @@ func TestSMTPWarningOutputFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			defer listener.Close()
+			defer closeMailTest(t, listener)
 			results := make(chan smtpResult, 1)
 			go func() {
 				conn, acceptErr := listener.Accept()
@@ -133,7 +133,7 @@ func TestSMTPOutputFailureDuringTestmailRendering(t *testing.T) {
 	var workers sync.WaitGroup
 	t.Cleanup(func() {
 		gate.unblock()
-		listener.Close()
+		closeMailTest(t, listener)
 		workers.Wait()
 	})
 	results := make(chan smtpResult, 1)

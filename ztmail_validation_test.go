@@ -46,10 +46,11 @@ func TestLibraryQuotedMailboxWireCommands(t *testing.T) {
 					return &quotedMailboxSession{fakeSession: s, mailbox: tc.input}, nil
 				}
 				message := Message{Data: []byte("Subject: test\r\n\r\n.\r\nBody.\r\n")}
-				if surface == "explicit" {
+				switch surface {
+				case "explicit":
 					message.From = tc.input
 					message.Recipients = []string{tc.input}
-				} else if surface == "headers" {
+				case "headers":
 					message.Data = []byte("To: " + tc.input + "\r\nBcc: " + tc.input + "\r\nSubject: test\r\n\r\n.\r\nBody.\r\n")
 				}
 				original := bytes.Clone(message.Data)

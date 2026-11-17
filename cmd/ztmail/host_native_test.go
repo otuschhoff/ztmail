@@ -23,12 +23,16 @@ func TestNativeSmokeHostConfiguration(t *testing.T) {
 			t.Fatal("native domain failure was not explicit")
 		}
 		t.Log("Native DNS suffix is unavailable; explicit --domain is required.")
-	} else if domain == "" {
+		return
+	}
+	if domain == "" {
 		if runtime.GOOS != "windows" {
 			t.Fatal("empty Unix DNS suffix was not reported as an error")
 		}
 		t.Log("Windows has no primary DNS suffix; explicit --domain is required.")
-	} else if _, err := mail.DNSName(domain); err != nil {
+		return
+	}
+	if _, err := mail.DNSName(domain); err != nil {
 		t.Fatalf("native DNS suffix is invalid: %v", err)
 	}
 }

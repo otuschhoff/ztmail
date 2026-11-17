@@ -48,15 +48,12 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 		o.report.Value("Transport security", "Disabled; no confidentiality")
 	}
 	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
-		return preparedSubmission{}, outputErr
+		return preparedSubmission{}, outputErr //nolint:wrapcheck // Preserve required-output classification before consuming message input.
 	}
 	var message []byte
 	if o.testMail {
-		for i, recipient := range recipients {
-			recipients[i], err = mail.EnvelopeAddress(recipient, domain, false)
-			if err != nil {
-				return preparedSubmission{}, fmt.Errorf("testmail recipient: %w", err)
-			}
+		if err = normalizeTestmailRecipients(recipients, domain); err != nil {
+			return preparedSubmission{}, err
 		}
 		o.needOwnMail = true
 	} else if !o.testMode {
@@ -69,6 +66,17 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 	return preparedSubmission{options: o, recipients: recipients, message: message}, nil
 }
 
+func normalizeTestmailRecipients(recipients []string, domain string) error {
+	for i, recipient := range recipients {
+		var err error
+		recipients[i], err = mail.EnvelopeAddress(recipient, domain, false)
+		if err != nil {
+			return fmt.Errorf("testmail recipient: %w", err)
+		}
+	}
+	return nil
+}
+
 func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Context, submission preparedSubmission, log io.Writer) (err error) {
 	o, recipients, message := submission.options, submission.recipients, submission.message
 	configuredFrom := o.from
@@ -78,9 +86,9 @@ func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Conte
 	o.report.Step("AD identity selection", err, "credential source and identity selected")
 	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
 		if session != nil {
-			return mail.JoinOutput(errors.Join(err, session.Close()), log, o.report, false)
+			return mail.JoinOutput(errors.Join(err, session.Close()), log, o.report, false) //nolint:wrapcheck // Preserve acquisition, cleanup, and required-output causes without fallback.
 		}
-		return mail.JoinOutput(err, log, o.report, false)
+		return mail.JoinOutput(err, log, o.report, false) //nolint:wrapcheck // Preserve required-output classification so credential fallback cannot proceed.
 	}
 	if err != nil {
 		if shouldFallbackToSendmail(parentCtx, o, err) {
@@ -94,8 +102,26 @@ func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Conte
 			err = closeADSubmission(session, o, log, err)
 		}
 	}()
-	if err := reportCredentialFailures(o, session, log); err != nil {
+	submission, err = prepareAuthenticatedSubmission(submission, session, log)
+	if err != nil {
 		return err
+	}
+	o, recipients, message = submission.options, submission.recipients, submission.message
+	if deliveryErr := deps.deliver(ctx, o, recipients, message, session, log); deliveryErr != nil {
+		return deps.fallbackADDelivery(parentCtx, o, recipients, message, configuredFrom, session, &sessionClosed, deliveryErr, log)
+	}
+	if o.verbose && !o.testMode {
+		if _, writeErr := fmt.Fprintln(log, "Message accepted by relay"); writeErr != nil {
+			return nil // The tracked writer is checked as accepted output by the owning command's deferred JoinOutput.
+		}
+	}
+	return nil
+}
+
+func prepareAuthenticatedSubmission(submission preparedSubmission, session *adSession, log io.Writer) (preparedSubmission, error) {
+	o := submission.options
+	if reportErr := reportCredentialFailures(o, session, log); reportErr != nil {
+		return submission, reportErr
 	}
 	o.report.Step(
 		"Authenticated AD identity",
@@ -110,36 +136,36 @@ func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Conte
 		from = o.from
 	}
 	o.report.Value("Mail (from)", from)
-	submission, err = prepareADSubmission(submission, session)
+	submission, err := prepareADSubmission(submission, session)
 	if err != nil {
-		return err
+		return submission, err
 	}
-	o, recipients, message = submission.options, submission.recipients, submission.message
+	o = submission.options
 	if o.verbose && !o.testMode {
-		fmt.Fprintf(log, "Submitting to %s:%d; principal=%s; source=%s; SPN=%s; TLS=%s\n",
-			o.relay, o.port, session.identity.Principal, session.identity.Source, o.spn, o.tlsMode)
+		if _, writeErr := fmt.Fprintf(log, "Submitting to %s:%d; principal=%s; source=%s; SPN=%s; TLS=%s\n",
+			o.relay, o.port, session.identity.Principal, session.identity.Source, o.spn, o.tlsMode); writeErr != nil {
+			return submission, mail.CheckOutput(log, o.report, false) //nolint:wrapcheck // TrackOutput classifies the exact pre-submission writer failure.
+		}
 	}
 	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
-		return outputErr
+		return submission, outputErr //nolint:wrapcheck // Preserve required-output classification before non-replayable delivery.
 	}
-	if err := deps.deliver(ctx, o, recipients, message, session, log); err != nil {
-		if shouldFallbackToSendmail(parentCtx, o, err) {
-			sessionClosed = true
-			if closeErr := session.Close(); closeErr != nil {
-				return errors.Join(err, fmt.Errorf("%w: %w", errADCleanup, closeErr))
-			}
-			from := o.from
-			if configuredFrom == "<>" {
-				from = "<>"
-			}
-			return deps.fallback(parentCtx, o, recipients, message, from, err, log)
-		}
-		return err
+	return submission, nil
+}
+
+func (deps commandDependencies) fallbackADDelivery(ctx context.Context, o operationOptions, recipients []string, message []byte, configuredFrom string, session *adSession, sessionClosed *bool, cause error, log io.Writer) error {
+	if !shouldFallbackToSendmail(ctx, o, cause) {
+		return cause
 	}
-	if o.verbose && !o.testMode {
-		fmt.Fprintln(log, "Message accepted by relay")
+	*sessionClosed = true
+	if closeErr := session.Close(); closeErr != nil {
+		return errors.Join(cause, fmt.Errorf("%w: %w", errADCleanup, closeErr))
 	}
-	return nil
+	from := o.from
+	if configuredFrom == "<>" {
+		from = "<>"
+	}
+	return deps.fallback(ctx, o, recipients, message, from, cause, log)
 }
 
 func closeADSubmission(session *adSession, o operationOptions, log io.Writer, err error) error {

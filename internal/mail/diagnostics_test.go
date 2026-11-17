@@ -393,7 +393,7 @@ func TestDNSReportWithSDKQuery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer closeMailTest(t, listener)
 			if deadlineErr := listener.SetDeadline(time.Now().Add(3 * time.Second)); deadlineErr != nil {
 				t.Fatal(deadlineErr)
 			}

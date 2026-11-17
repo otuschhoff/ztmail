@@ -22,6 +22,7 @@ func TestNativeSmokeWindowsConsolelessProcess(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+	// #nosec G204 -- self comes from os.Executable; only this test binary is re-executed with literal helper arguments.
 	cmd := exec.CommandContext(ctx, self, "-test.run=^TestWindowsConsolelessHelper$", "-test.count=1", "-test.v")
 	cmd.Env = append(os.Environ(), "ZTMAIL_TEST_CONSOLELESS_CHILD=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.DETACHED_PROCESS}

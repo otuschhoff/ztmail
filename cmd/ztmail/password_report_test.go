@@ -38,7 +38,7 @@ func TestPasswordFallbackReport(t *testing.T) {
 				if len(session.failures) == 0 || !errors.Is(session.failures[0], sourceErr) {
 					t.Fatal("source failure was discarded instead of retained for diagnostics")
 				}
-				reportCredentialFailures(o, session, &output)
+				assertCredentialReport(t, o, session, &output)
 				report.Step("SMTP AUTH GSSAPI", errors.New("SMTP rejected"), "")
 			} else if !errors.Is(err, sourceErr) || !errors.Is(err, passwordErr) {
 				t.Fatalf("fallback failure lost causes: %v", err)
@@ -61,12 +61,21 @@ func TestPasswordFallbackReport(t *testing.T) {
 	}
 }
 
+func assertCredentialReport(t *testing.T, o operationOptions, session *adSession, output *bytes.Buffer) {
+	t.Helper()
+	if err := reportCredentialFailures(o, session, output); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPasswordFallbackSendWarnings(t *testing.T) {
 	for _, source := range []kerberos.Source{kerberos.SourcePassword, kerberos.SourceKeytab} {
 		for _, verbose := range []bool{false, true} {
 			var output bytes.Buffer
-			reportCredentialFailures(operationOptions{commandFlags: commandFlags{passwordPrompt: true, verbose: verbose}},
-				&adSession{identity: kerberos.Identity{Source: source}, failures: []error{errors.New("source failed")}}, &output)
+			if err := reportCredentialFailures(operationOptions{commandFlags: commandFlags{passwordPrompt: true, verbose: verbose}},
+				&adSession{identity: kerberos.Identity{Source: source}, failures: []error{errors.New("source failed")}}, &output); err != nil {
+				t.Fatal(err)
+			}
 			wantWarning := source != kerberos.SourcePassword || verbose
 			if strings.Contains(output.String(), "source failed") != wantWarning {
 				t.Errorf("source=%s verbose=%t: incorrect output %q", source, verbose, output.String())

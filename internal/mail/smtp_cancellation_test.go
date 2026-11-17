@@ -19,7 +19,7 @@ import (
 
 // The peer stops at a named I/O boundary, and remains owned until release.
 func cancellationSMTPPeer(conn net.Conn, fixture certificateSMTPFixture, mode, boundary string, reached chan<- struct{}, release <-chan struct{}) error {
-	defer conn.Close()
+	defer conn.Close() //nolint:errcheck // Optional peer teardown after deliberate cancellation/reset; protocol errors are returned separately.
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		return err
 	}
@@ -182,7 +182,7 @@ func TestSMTPIOCancellation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer listener.Close()
+				defer closeMailTest(t, listener)
 				reached, release, peerDone := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 				mode := "off"
 				if boundary == "implicitTLS" || boundary == "AUTH-EXTERNAL" {
@@ -236,9 +236,12 @@ func TestSMTPIOCancellation(t *testing.T) {
 				defer func() {
 					cancel()
 					close(release)
-					listener.Close()
+					closeMailTest(t, listener)
 					select {
-					case <-peerDone:
+					case peerErr := <-peerDone:
+						if peerErr != nil {
+							t.Logf("cancellation peer terminated: %v", peerErr)
+						}
 					case <-time.After(5 * time.Second):
 						t.Error("peer did not terminate")
 					}
@@ -249,8 +252,8 @@ func TestSMTPIOCancellation(t *testing.T) {
 					t.Fatalf("boundary not reached: %v", completionErr)
 				case <-time.After(2 * time.Second):
 					cancel()
-					<-finished
-					t.Fatal("boundary watchdog")
+					completionErr := <-finished
+					t.Fatalf("boundary watchdog: %v", completionErr)
 				}
 				if cause == "canceled" {
 					cancel()
@@ -259,8 +262,8 @@ func TestSMTPIOCancellation(t *testing.T) {
 				case err = <-finished:
 				case <-time.After(4 * time.Second):
 					cancel()
-					<-finished
-					t.Fatal("delivery did not terminate")
+					completionErr := <-finished
+					t.Fatalf("delivery did not terminate: %v", completionErr)
 				}
 				causeErr := err
 				if boundary == "acceptedQUIT" {
@@ -307,7 +310,13 @@ func TestSMTPDeadlineTimerLag(t *testing.T) {
 		}
 		peerDone <- acceptErr
 	}()
-	defer func() { close(release); listener.Close(); <-peerDone }()
+	defer func() {
+		close(release)
+		closeMailTest(t, listener)
+		if peerErr := <-peerDone; peerErr != nil {
+			t.Logf("deadline peer terminated: %v", peerErr)
+		}
+	}()
 	ctx := smtpDeadlineWithoutTimer{Context: context.Background(), deadline: time.Now().Add(100 * time.Millisecond)}
 	o := options{relay: "relay.example.test", port: smtpTCPPort(t, listener), timeout: time.Second, tlsMode: "off"}
 	err = deliver(ctx, o, nil, nil, certificateResolver{netip.MustParseAddr("127.0.0.1")}, io.Discard)
@@ -365,7 +374,7 @@ func (s smtpFailingTokenSecurity) Negotiate(input []byte) ([]byte, error) {
 	return s.fakeSecurity.Negotiate(input)
 }
 
-func (b smtpCreationBackend) NewSecurityContext(context.Context, string, *tls.ConnectionState) (SecurityContext, error) {
+func (b smtpCreationBackend) NewSecurityContext(context.Context, string, *tls.ConnectionState) (SecurityContext, error) { //nolint:ireturn // Implements Backend with controllable creation failure and cleanup ownership.
 	if b.cancel != nil {
 		b.cancel()
 	}
@@ -387,7 +396,13 @@ func TestSMTPProtocolAndCreationErrorsSurviveLateCancel(t *testing.T) {
 				}
 				peerDone <- acceptErr
 			}()
-			defer func() { close(release); listener.Close(); <-peerDone }()
+			defer func() {
+				close(release)
+				closeMailTest(t, listener)
+				if peerErr := <-peerDone; peerErr != nil {
+					t.Logf("failure-boundary peer terminated: %v", peerErr)
+				}
+			}()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			security := &fakeSecurity{offer: []byte{1, 0, 0, 0}}
@@ -425,30 +440,31 @@ func TestSMTPProtocolAndCreationErrorsSurviveLateCancel(t *testing.T) {
 					t.Fatalf("AUTH rejection did not reach internal QUIT: %v", completionErr)
 				case <-time.After(2 * time.Second):
 					cancel()
-					<-finished
-					t.Fatal("AUTH rejection watchdog")
+					completionErr := <-finished
+					t.Fatalf("AUTH rejection watchdog: %v", completionErr)
 				}
 			}
 			select {
 			case err = <-finished:
 			case <-time.After(3 * time.Second):
 				cancel()
-				<-finished
-				t.Fatal("delivery watchdog")
+				completionErr := <-finished
+				t.Fatalf("delivery watchdog: %v", completionErr)
 			}
 			cancel()
 			if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrDeliveryUncertain) {
 				t.Fatalf("meaningful failure misclassified: %v", err)
 			}
-			if boundary == "creation" {
+			switch {
+			case boundary == "creation":
 				if !errors.Is(err, original) || security.closed != 0 {
 					t.Fatalf("creation error/cleanup changed: %v closed=%d", err, security.closed)
 				}
-			} else if strings.HasPrefix(boundary, "token-") {
+			case strings.HasPrefix(boundary, "token-"):
 				if !errors.Is(err, original) || security.closed != 1 {
 					t.Fatalf("token error/cleanup changed: %v closed=%d", err, security.closed)
 				}
-			} else {
+			default:
 				var rejection *textproto.Error
 				code := 550
 				if boundary == "AUTH-reject" {

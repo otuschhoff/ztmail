@@ -67,14 +67,21 @@ type operationOptions struct {
 }
 
 func main() {
+	os.Exit(executeCommand())
+}
+
+func executeCommand() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	cmd := newCommand()
 	cmd.SetArgs(normalizeArgs(os.Args[1:]))
 	if err := cmd.ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "ztmail:", err)
-		os.Exit(1)
+		if _, writeErr := fmt.Fprintln(os.Stderr, "ztmail:", err); writeErr != nil {
+			return 1
+		}
+		return 1
 	}
+	return 0
 }
 
 func normalizeArgs(args []string) []string {
@@ -110,45 +117,54 @@ func newCommandWithDependencies(deps commandDependencies) *cobra.Command {
 	cmd.SilenceErrors = true
 	cmd.Args = cobra.ArbitraryArgs
 	cmd.RunE = func(cmd *cobra.Command, recipients []string) error {
-		var o operationOptions
-		o.commandFlags = flags
-		o.tlsTrust = mail.ServerTrust{
-			ExpiredServerCertificateGrace:   flags.expiredServerCertificateGrace,
-			InsecureAllowUnverifiableIssuer: flags.allowUnverifiableIssuer,
-
-			Mode:         "",
-			Certificates: nil,
-			Allow:        nil,
-			Deny:         nil,
-		}
-
-		if showVersion {
-			version, err := fullVersion()
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), version)
-			return err //nolint:wrapcheck // Preserve the version-output writer's error unchanged.
-		}
-		o.setDefaultFromRequested = cmd.Flags().Changed("set-default-from")
-		if err := validateAuthenticationFlags(cmd, o); err != nil {
-			return err
-		}
-		if defaultSenderActionCount(o) > 0 {
-			if err := prepareDefaultSenderAction(&o, recipients); err != nil {
-				return err
-			}
-			return manageDefaultSender(cmd.Context(), o, cmd.OutOrStdout(), cmd.ErrOrStderr(), deps.lookupDefaultSender)
-		}
-		if err := validateOptions(o); err != nil {
-			return err
-		}
-		if o.testMode && len(recipients) != 0 {
-			return errors.New("--test does not accept recipients; no email is sent")
-		}
-		return deps.run(cmd.Context(), o, recipients, cmd.InOrStdin(), cmd.ErrOrStderr())
+		return deps.execute(cmd, recipients, flags, showVersion)
 	}
 
+	registerCommandFlags(cmd, &flags, &showVersion)
+	return cmd
+}
+
+func (deps commandDependencies) execute(cmd *cobra.Command, recipients []string, flags commandFlags, showVersion bool) error {
+	var o operationOptions
+	o.commandFlags = flags
+	o.tlsTrust = mail.ServerTrust{
+		ExpiredServerCertificateGrace:   flags.expiredServerCertificateGrace,
+		InsecureAllowUnverifiableIssuer: flags.allowUnverifiableIssuer,
+
+		Mode:         "",
+		Certificates: nil,
+		Allow:        nil,
+		Deny:         nil,
+	}
+
+	if showVersion {
+		version, err := fullVersion()
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), version)
+		return err //nolint:wrapcheck // Preserve the version-output writer's error unchanged.
+	}
+	o.setDefaultFromRequested = cmd.Flags().Changed("set-default-from")
+	if err := validateAuthenticationFlags(cmd, o); err != nil {
+		return err
+	}
+	if defaultSenderActionCount(o) > 0 {
+		if err := prepareDefaultSenderAction(&o, recipients); err != nil {
+			return err
+		}
+		return manageDefaultSender(cmd.Context(), o, cmd.OutOrStdout(), cmd.ErrOrStderr(), deps.lookupDefaultSender)
+	}
+	if err := validateOptions(o); err != nil {
+		return err
+	}
+	if o.testMode && len(recipients) != 0 {
+		return errors.New("--test does not accept recipients; no email is sent")
+	}
+	return deps.run(cmd.Context(), o, recipients, cmd.InOrStdin(), cmd.ErrOrStderr())
+}
+
+func registerCommandFlags(cmd *cobra.Command, flags *commandFlags, showVersion *bool) {
 	f := cmd.Flags()
 	f.StringVar(
 		&flags.authMethod,
@@ -212,7 +228,7 @@ func newCommandWithDependencies(deps commandDependencies) *cobra.Command {
 		"INSECURE: permit a signature-valid supplied server path to an untrusted anchor; other checks remain required",
 	)
 	f.BoolVar(
-		&showVersion,
+		showVersion,
 		"version",
 		false,
 		"Print semantic version with UTC build time and seven-character commit SHA",
@@ -345,7 +361,6 @@ func newCommandWithDependencies(deps commandDependencies) *cobra.Command {
 		defaultOperationTimeout,
 		"AD/SMTP timeout; per stage with --password-prompt (excludes message and credential input)",
 	)
-	return cmd
 }
 
 func validateOptions(o operationOptions) error {
@@ -362,13 +377,25 @@ func validateOptions(o operationOptions) error {
 	if strings.ContainsAny(o.spn, "\r\n\x00") {
 		return errors.New("invalid service principal")
 	}
+	if err := validateTargetNames(o); err != nil {
+		return err
+	}
+	return validateSubmissionOptions(o)
+}
+
+func validateTargetNames(o operationOptions) error {
 	for _, target := range []struct{ flag, value string }{{"relay", o.relay}, {"hostname", o.hello}} {
-		if target.value != "" {
-			if _, err := mail.DNSName(target.value); err != nil {
-				return fmt.Errorf("invalid --%s: %w", target.flag, err)
-			}
+		if target.value == "" {
+			continue
+		}
+		if _, err := mail.DNSName(target.value); err != nil {
+			return fmt.Errorf("invalid --%s: %w", target.flag, err)
 		}
 	}
+	return nil
+}
+
+func validateSubmissionOptions(o operationOptions) error {
 	if o.sendmailPath != "" && o.noSendmailFallback {
 		return errors.New("--sendmail-path conflicts with --no-sendmail-fallback")
 	}
@@ -394,6 +421,10 @@ func validateOptions(o operationOptions) error {
 	default:
 		return errors.New("--cred-source must be auto, keytab, ccache, or sspi")
 	}
+	return validateCredentialOptions(o)
+}
+
+func validateCredentialOptions(o operationOptions) error {
 	if o.passwordPrompt && o.auth != credentialSourceAuto {
 		return errors.New(
 			"--password-prompt requires --cred-source auto; explicit credential backends do not fall back",
@@ -421,42 +452,25 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	defer func() {
 		err = mail.JoinOutput(err, log, o.report, accepted || errors.Is(err, mail.ErrAcceptedOutput))
 	}()
-	if _, err := parseDNSServers(o.dnsServers); err != nil {
-		return err
+	if _, dnsErr := parseDNSServers(o.dnsServers); dnsErr != nil {
+		return dnsErr
 	}
 	parentCtx := ctx
 	o, err = applyDefaultSender(o)
 	if err != nil {
 		return err
 	}
-	if o.authMethod == "" {
-		o.authMethod = authGSSAPI
-	}
-	o, err = loadAuthenticationOptions(o)
+	o, err = prepareAuthenticationOptions(o)
 	if err != nil {
 		return err
 	}
-	if o.authMethod != authGSSAPI {
-		o.noSendmailFallback = true
-	}
 	if o.testMode || o.testMail {
-		o.report = newTestReport(log, o.verbose)
-		o.report.AuthenticationMethod(mail.AuthMode(o.authMethod))
-		if o.testMail {
-			o.report.EnableTestMail()
-		}
-		if o.debug {
-			o.report.EnableDebug()
-		}
+		o = initializeSubmissionReport(o, log)
 		defer o.report.Finish(&err)
-		if o.testMail {
-			o.report.Line("INFO", "Message submission", "generated diagnostic email; stdin is not read")
-		} else {
-			o.report.Line("INFO", "Message submission", "disabled; stdin is not read and MAIL FROM, RCPT TO, DATA are not sent")
-		}
+		reportSubmissionMode(o)
 	}
 	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
-		return outputErr
+		return outputErr //nolint:wrapcheck // Preserve required-output classification before discovery or submission.
 	}
 	hostDone := o.report.Measure("Host/domain discovery")
 	host, domain, err := deps.discoverHost(ctx, o.domain)
@@ -465,23 +479,10 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	o.report.Value("AD domain", domain)
 	o.report.Step("Host/domain discovery", err, fmt.Sprintf("host=%q AD domain=%q", host, domain))
 	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
-		return mail.JoinOutput(err, log, o.report, false)
+		return mail.JoinOutput(err, log, o.report, false) //nolint:wrapcheck // Preserve discovery and output causes together to prohibit fallback after output failure.
 	}
 	if err != nil {
-		if shouldFallbackToSendmail(parentCtx, o, err) {
-			message, localRecipients, readErr := prepareLocalMessageContext(
-				parentCtx,
-				in,
-				recipients,
-				o.readHeaders,
-				o.ignoreDots,
-			)
-			if readErr != nil {
-				return readErr
-			}
-			return deps.fallback(parentCtx, o, localRecipients, message, o.from, err, log)
-		}
-		return err
+		return deps.fallbackHostDiscovery(parentCtx, o, recipients, in, log, err)
 	}
 	prepared, err := prepareSubmission(ctx, o, host, domain, recipients, in, log)
 	if err != nil {
@@ -503,6 +504,51 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	return err
 }
 
+func prepareAuthenticationOptions(o operationOptions) (operationOptions, error) {
+	if o.authMethod == "" {
+		o.authMethod = authGSSAPI
+	}
+	prepared, err := loadAuthenticationOptions(o)
+	if err != nil {
+		return prepared, err
+	}
+	if prepared.authMethod != authGSSAPI {
+		prepared.noSendmailFallback = true
+	}
+	return prepared, nil
+}
+
+func initializeSubmissionReport(o operationOptions, log io.Writer) operationOptions {
+	o.report = newTestReport(log, o.verbose)
+	o.report.AuthenticationMethod(mail.AuthMode(o.authMethod))
+	if o.testMail {
+		o.report.EnableTestMail()
+	}
+	if o.debug {
+		o.report.EnableDebug()
+	}
+	return o
+}
+
+func reportSubmissionMode(o operationOptions) {
+	if o.testMail {
+		o.report.Line("INFO", "Message submission", "generated diagnostic email; stdin is not read")
+		return
+	}
+	o.report.Line("INFO", "Message submission", "disabled; stdin is not read and MAIL FROM, RCPT TO, DATA are not sent")
+}
+
+func (deps commandDependencies) fallbackHostDiscovery(ctx context.Context, o operationOptions, recipients []string, in io.Reader, log io.Writer, cause error) error {
+	if !shouldFallbackToSendmail(ctx, o, cause) {
+		return cause
+	}
+	message, localRecipients, err := prepareLocalMessageContext(ctx, in, recipients, o.readHeaders, o.ignoreDots)
+	if err != nil {
+		return err
+	}
+	return deps.fallback(ctx, o, localRecipients, message, o.from, cause, log)
+}
+
 func testmailRecipients(
 	recipients []string,
 	canonical, configuredFrom, domain string,
@@ -522,5 +568,5 @@ func testmailRecipients(
 			recipients = []string{address}
 		}
 	}
-	return mail.RecipientFallback(recipients, canonical, domain)
+	return mail.RecipientFallback(recipients, canonical, domain) //nolint:wrapcheck // Preserve the shared recipient validator's command-facing diagnostic text.
 }

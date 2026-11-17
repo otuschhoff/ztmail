@@ -62,7 +62,7 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer closeLibraryFixture(t, listener)
 			calls := 1
 			if mode == "concurrent" {
 				calls = 6
@@ -116,49 +116,26 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 				message.From = "<>"
 			}
 			if mode == "concurrent" {
-				results := make(chan error, calls)
-				for i := range calls {
-					go func() {
-						var result Result
-						var callErr error
-						if i%2 == 0 {
-							result, callErr = client.Test(context.Background(), io.Discard)
-						} else {
-							result, callErr = client.Send(context.Background(), message)
-						}
-						if callErr == nil && (!result.Authentication.ClientCertificatePresented || !result.Authentication.SMTPAuthConfirmed ||
-							result.Accepted != (i%2 != 0) || result.Identity.Principal != "") {
-							callErr = fmt.Errorf("independent concurrent authentication/acceptance evidence lost: %+v", result)
-						}
-						results <- callErr
-					}()
-				}
-				for range calls {
-					if resultErr := <-results; resultErr != nil {
-						t.Error(resultErr)
-					}
-					if peer := <-wire; peer.err != nil {
-						t.Error(peer.err)
-					}
-				}
-				if status := ad.Credentials().SourceStatus(); status.Pinned || len(status.Attempts) != 0 {
-					t.Fatalf("concurrent certificate calls changed borrowed credentials: %+v", status)
-				}
-				if dns, dnsErr := ad.DNS(); dnsErr != nil || dns.Snapshot().Closed {
-					t.Fatal("concurrent Send/Test closed the borrowed DNS owner")
-				}
+				testConcurrentCertificateCalls(
+					t,
+					client,
+					message,
+					wire,
+					calls,
+				)
 				return
 			}
 			var result Result
-			if mode == "cli" {
+			switch {
+			case mode == "cli":
 				err = cliCertificateSubmission(t, client, clientCert, der, data)
 				if err != nil {
-					listener.Close()
+					closeLibraryFixture(t, listener)
 					t.Fatal(err)
 				}
-			} else if testOnly {
+			case testOnly:
 				result, err = client.Test(context.Background(), io.Discard)
-			} else {
+			default:
 				result, err = client.Send(context.Background(), message)
 			}
 			peer := <-wire
@@ -197,11 +174,7 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 				}
 			}
 			if testOnly {
-				for _, command := range peer.commands {
-					if strings.HasPrefix(command, "MAIL ") || strings.HasPrefix(command, "RCPT ") || command == "DATA" {
-						t.Fatalf("Test sent an envelope: %v", peer.commands)
-					}
-				}
+				assertNoLibraryEnvelope(t, peer.commands)
 			} else if mode != "recipient" {
 				if bytes.Contains(peer.message, []byte("Bcc:")) || !bytes.Equal(data, original) {
 					t.Fatal("Bcc leaked or caller input mutated")
@@ -217,6 +190,57 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 				t.Fatal("certificate Send/Test closed the borrowed DNS owner")
 			}
 		})
+	}
+}
+
+func testConcurrentCertificateCalls(
+	t *testing.T,
+	client *Client,
+	message Message,
+	wire <-chan wireResult,
+	calls int,
+) {
+	t.Helper()
+	results := make(chan error, calls)
+	for i := range calls {
+		go func() {
+			var result Result
+			var callErr error
+			if i%2 == 0 {
+				result, callErr = client.Test(context.Background(), io.Discard)
+			} else {
+				result, callErr = client.Send(context.Background(), message)
+			}
+			if callErr == nil && (!result.Authentication.ClientCertificatePresented || !result.Authentication.SMTPAuthConfirmed ||
+				result.Accepted != (i%2 != 0) || result.Identity.Principal != "") {
+				callErr = fmt.Errorf("independent concurrent authentication/acceptance evidence lost: %+v", result)
+			}
+			results <- callErr
+		}()
+	}
+	for range calls {
+		if resultErr := <-results; resultErr != nil {
+			t.Error(resultErr)
+		}
+		if peer := <-wire; peer.err != nil {
+			t.Error(peer.err)
+		}
+	}
+	ad := client.options.AD
+	if status := ad.Credentials().SourceStatus(); status.Pinned || len(status.Attempts) != 0 {
+		t.Fatalf("concurrent certificate calls changed borrowed credentials: %+v", status)
+	}
+	if dns, dnsErr := ad.DNS(); dnsErr != nil || dns.Snapshot().Closed {
+		t.Fatal("concurrent Send/Test closed the borrowed DNS owner")
+	}
+}
+
+func assertNoLibraryEnvelope(t *testing.T, commands []string) {
+	t.Helper()
+	for _, command := range commands {
+		if strings.HasPrefix(command, "MAIL ") || strings.HasPrefix(command, "RCPT ") || command == "DATA" {
+			t.Fatalf("Test sent an envelope: %v", commands)
+		}
 	}
 }
 
@@ -246,7 +270,7 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 		}
 		t.Fatal(err)
 	}
-	defer dns.Close()
+	defer closeLibraryFixture(t, dns)
 	dnsDone := make(chan struct{})
 	go func() {
 		defer close(dnsDone)
@@ -288,6 +312,10 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 					}
 				case dnsmessage.TypeSRV:
 					body = &dnsmessage.SRVResource{Target: dnsmessage.MustNewName("dc.corp.example."), Port: 389}
+				case dnsmessage.TypeCNAME, dnsmessage.TypePTR, dnsmessage.TypeMX, dnsmessage.TypeTXT,
+					dnsmessage.TypeOPT, dnsmessage.TypeSVCB, dnsmessage.TypeHTTPS, dnsmessage.TypeWKS,
+					dnsmessage.TypeHINFO, dnsmessage.TypeMINFO, dnsmessage.TypeAXFR, dnsmessage.TypeALL:
+					fallthrough
 				default:
 					t.Errorf("unexpected CLI SDK DNS query: %v", question.Type)
 					return
@@ -309,14 +337,16 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 			}
 		}
 	}()
-	defer func() { dns.Close(); <-dnsDone }()
+	defer func() { closeLibraryFixture(t, dns); <-dnsDone }()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	executable := filepath.Join(directory, "ztmail")
+	//nolint:gosec // Build only the current repository CLI into the private test directory.
 	build := exec.CommandContext(ctx, "go", "build", "-o", executable, "./cmd/ztmail")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build CLI: %v: %s", err, output)
 	}
+	//nolint:gosec // Execute only the CLI just built above with fixture-controlled arguments.
 	command := exec.CommandContext(ctx, executable, "--auth=mtls-external", "--domain=corp.example", "--timeout=5s",
 		"--hostname=worker.corp.example", "--relay=relay.corp.example", fmt.Sprintf("--port=%d", client.options.Port),
 		"--tls=implicit", "--tls-ca-mode=replace", "--tls-ca="+filepath.Join(directory, "root.pem"),

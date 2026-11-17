@@ -16,7 +16,8 @@ func computerName(format uintptr) (string, error) {
 	proc := syscall.NewLazyDLL("kernel32.dll").NewProc("GetComputerNameExW")
 	// A DNS name is at most 253 characters; the larger buffer also accommodates Windows limits.
 	buf := make([]uint16, computerNameBufferCapacity)
-	n := uint32(len(buf))
+	n := uint32(computerNameBufferCapacity)
+	// #nosec G103 -- GetComputerNameExW requires pointers to the live UTF-16 buffer and DWORD length.
 	ok, _, err := proc.Call(format, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)))
 	if ok == 0 {
 		return "", fmt.Errorf("GetComputerNameExW: %w", err)

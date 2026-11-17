@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -181,6 +182,34 @@ func (failingReader) Read([]byte) (int, error) { return 0, errors.New("input fai
 func TestPrepareMessageReadFailure(t *testing.T) {
 	if _, _, err := PrepareMessage(failingReader{}, nil, "example.com", true, true); err == nil || !strings.Contains(err.Error(), "input failed") {
 		t.Fatalf("expected input error; got %v", err)
+	}
+}
+
+type bufferSignalReader struct {
+	calls int
+	cause error
+}
+
+func (r *bufferSignalReader) Read(p []byte) (int, error) {
+	r.calls++
+	if r.calls == 1 {
+		return copy(p, "Subject: incomplete"), r.cause
+	}
+	return 0, io.EOF
+}
+
+func TestPrepareMessageWrappedBufferSignalIsReaderFailure(t *testing.T) {
+	for _, ignore := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ignoreDots=%t", ignore), func(t *testing.T) {
+			cause := fmt.Errorf("reader failure: %w", bufio.ErrBufferFull)
+			reader := &bufferSignalReader{cause: cause}
+			data, recipients, err := PrepareMessage(reader, []string{"to@example.test"}, "example.test", false, ignore)
+			if data != nil || recipients != nil || reader.calls != 1 || !errors.Is(err, cause) ||
+				err.Error() != "read message: "+cause.Error() {
+				t.Fatalf("reader failure was retried or rewritten: data=%q recipients=%v calls=%d err=%v",
+					data, recipients, reader.calls, err)
+			}
+		})
 	}
 }
 

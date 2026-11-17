@@ -54,24 +54,29 @@ func bareMailboxSpec(s string) (string, error) {
 	}
 	local := s[:at]
 	if strings.HasPrefix(local, "\"") {
-		if len(local) < 2 || local[len(local)-1] != '"' {
-			return "", errors.New("requires a single bare mailbox")
-		}
-		for i := 1; i < len(local)-1; i++ {
-			if local[i] == '\\' {
-				i++
-			} else if local[i] == '"' {
-				return "", errors.New("requires a single bare mailbox")
-			}
-		}
-		domainAt := strings.LastIndexByte(address.Address, '@')
-		if s[at+1:] != address.Address[domainAt+1:] {
+		if !validQuotedMailbox(local, s[at+1:], address.Address) {
 			return "", errors.New("requires a single bare mailbox")
 		}
 	} else if s != address.Address {
 		return "", errors.New("requires a single bare mailbox")
 	}
 	return mailboxSpec(address.Address)
+}
+
+func validQuotedMailbox(local, domain, address string) bool {
+	if len(local) < 2 || local[len(local)-1] != '"' {
+		return false
+	}
+	for i := 1; i < len(local)-1; i++ {
+		switch local[i] {
+		case '\\':
+			i++
+		case '"':
+			return false
+		}
+	}
+	domainAt := strings.LastIndexByte(address, '@')
+	return domain == address[domainAt+1:]
 }
 
 func validHeaderName(name string) bool {
@@ -92,7 +97,7 @@ type headerField struct {
 }
 
 func invalidMessage(err error) error {
-	return fmt.Errorf("invalid RFC 5322 message: %w\n"+
+	return fmt.Errorf("invalid RFC 5322 message: %w\n"+ //nolint:staticcheck // Preserve the established multiline user guidance, including punctuation.
 		"Each header must use \"Name: value\". Insert a blank line between the last header and the body "+
 		"(press Enter twice after the last header).\n"+
 		"The message was rejected locally; nothing was sent to the mail gateway.", err)
@@ -151,7 +156,7 @@ func prepareMessage(
 			break
 		}
 		raw.Write(line)
-		if err == bufio.ErrBufferFull {
+		if err == bufio.ErrBufferFull { //nolint:errorlint // Only ReadSlice's exact control sentinel continues input; wrapped reader failures must not be replayed (TestPrepareMessageWrappedBufferSignalIsReaderFailure).
 			partial = true
 			continue
 		}
@@ -170,11 +175,33 @@ func prepareMessageBytes(data []byte, args []string, domain string, fromHeaders,
 	if len(data) == 0 {
 		return nil, nil, invalidMessage(errors.New("message input is empty"))
 	}
-	// Preserve header bytes and MIME body exactly, removing blind-recipient fields and their folds.
+	clean, fields, err := cleanMessageHeaders(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, parseErr := mail.ReadMessage(bytes.NewReader(data)); parseErr != nil {
+		return nil, nil, invalidMessage(parseErr)
+	}
+	recipients := append([]string(nil), args...)
+	if fromHeaders || len(args) == 0 {
+		selected, prefix := recipientHeaderFields(fields)
+		recipients, err = appendHeaderRecipients(recipients, selected, prefix)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	envelope, err := normalizeRecipients(recipients, domain, local)
+	if err != nil {
+		return nil, nil, err
+	}
+	return clean, envelope, nil
+}
+
+// Preserve header bytes and MIME body exactly, removing blind-recipient fields and their folds.
+func cleanMessageHeaders(data []byte) ([]byte, []headerField, error) {
 	var clean bytes.Buffer
-	var fields []headerField
-	var folded strings.Builder
-	offset, skip, bodyFound := 0, false, false
+	var headers messageHeaders
+	offset := 0
 	lineNumber := 0
 	for offset < len(data) {
 		end := bytes.IndexByte(data[offset:], '\n')
@@ -189,46 +216,36 @@ func prepareMessageBytes(data []byte, args []string, domain string, fromHeaders,
 		if text == "" {
 			clean.Write(line)
 			clean.Write(data[offset:])
-			bodyFound = true
-			break
+			return clean.Bytes(), headers.fields, nil
 		}
-		if text[0] == ' ' || text[0] == '\t' {
-			if err := foldMessageHeader(fields, &folded, text, lineNumber); err != nil {
-				return nil, nil, err
-			}
-		} else {
-			folded.Reset()
-			field, err := parseMessageHeader(text, lineNumber)
-			if err != nil {
-				return nil, nil, err
-			}
-			fields = append(fields, field)
-			skip = field.name == "bcc" || field.name == "resent-bcc"
+		if err := headers.line(text, lineNumber); err != nil {
+			return nil, nil, err
 		}
-		if !skip {
+		if !headers.skip {
 			clean.Write(line)
 		}
 	}
-	if !bodyFound {
-		return nil, nil, invalidMessage(errors.New("missing blank line separating headers from the body"))
+	return nil, nil, invalidMessage(errors.New("missing blank line separating headers from the body"))
+}
+
+type messageHeaders struct {
+	fields []headerField
+	folded strings.Builder
+	skip   bool
+}
+
+func (h *messageHeaders) line(text string, lineNumber int) error {
+	if text[0] == ' ' || text[0] == '\t' {
+		return foldMessageHeader(h.fields, &h.folded, text, lineNumber)
 	}
-	if _, err := mail.ReadMessage(bytes.NewReader(data)); err != nil {
-		return nil, nil, invalidMessage(err)
-	}
-	recipients := append([]string(nil), args...)
-	var err error
-	if fromHeaders || len(args) == 0 {
-		selected, prefix := recipientHeaderFields(fields)
-		recipients, err = appendHeaderRecipients(recipients, selected, prefix)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-	envelope, err := normalizeRecipients(recipients, domain, local)
+	h.folded.Reset()
+	field, err := parseMessageHeader(text, lineNumber)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
-	return clean.Bytes(), envelope, nil
+	h.fields = append(h.fields, field)
+	h.skip = field.name == "bcc" || field.name == "resent-bcc"
+	return nil
 }
 
 func foldMessageHeader(fields []headerField, folded *strings.Builder, text string, lineNumber int) error {
@@ -370,12 +387,14 @@ func RewriteSender(message []byte, sender string) ([]byte, error) {
 		return nil, errors.New("sender rewrite requires a single bare mailbox")
 	}
 	newline := "\n"
-	if first := bytes.IndexByte(message, '\n'); first > 0 && message[first-1] == '\r' {
-		newline = "\r\n"
+	if message != nil {
+		if first := bytes.IndexByte(message, '\n'); first > 0 && message[first-1] == '\r' {
+			newline = "\r\n"
+		}
 	}
 	var out bytes.Buffer
 	out.WriteString("From: <" + spec + ">" + newline)
-	skip, senderWritten, fieldSeen := false, false, false
+	state := senderRewrite{spec: spec, newline: newline}
 	for offset := 0; offset < len(message); {
 		end := bytes.IndexByte(message[offset:], '\n')
 		if end < 0 {
@@ -390,25 +409,37 @@ func RewriteSender(message []byte, sender string) ([]byte, error) {
 			out.Write(message[offset:])
 			return out.Bytes(), nil
 		}
-		if text[0] == ' ' || text[0] == '\t' {
-			if !fieldSeen {
-				return nil, errors.New("malformed header during sender rewrite")
-			}
-		} else {
-			name, _, found := strings.Cut(text, ":")
-			if !found || !validHeaderName(name) {
-				return nil, errors.New("malformed header during sender rewrite")
-			}
-			fieldSeen = true
-			skip = strings.EqualFold(name, "from") || strings.EqualFold(name, "sender")
-			if strings.EqualFold(name, "sender") && !senderWritten {
-				out.WriteString("Sender: <" + spec + ">" + newline)
-				senderWritten = true
-			}
+		if err := state.header(text, &out); err != nil {
+			return nil, err
 		}
-		if !skip {
+		if !state.skip {
 			out.Write(line)
 		}
 	}
 	return nil, errors.New("message has no header/body separator for sender rewrite")
+}
+
+type senderRewrite struct {
+	spec, newline                  string
+	skip, senderWritten, fieldSeen bool
+}
+
+func (s *senderRewrite) header(text string, out *bytes.Buffer) error {
+	if text[0] == ' ' || text[0] == '\t' {
+		if !s.fieldSeen {
+			return errors.New("malformed header during sender rewrite")
+		}
+		return nil
+	}
+	name, _, found := strings.Cut(text, ":")
+	if !found || !validHeaderName(name) {
+		return errors.New("malformed header during sender rewrite")
+	}
+	s.fieldSeen = true
+	s.skip = strings.EqualFold(name, "from") || strings.EqualFold(name, "sender")
+	if strings.EqualFold(name, "sender") && !s.senderWritten {
+		out.WriteString("Sender: <" + s.spec + ">" + s.newline)
+		s.senderWritten = true
+	}
+	return nil
 }

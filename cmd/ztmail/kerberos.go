@@ -136,7 +136,7 @@ func cachePath(path string) (string, error) {
 	if path == "" {
 		return "", errors.New("empty credential cache path")
 	}
-	return filepath.Abs(path)
+	return filepath.Abs(path) //nolint:wrapcheck // Preserve path-resolution diagnostics; the AD source configuration caller owns context.
 }
 
 func adOptions(o operationOptions) (adclient.ADOptions, error) {
@@ -235,33 +235,19 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 	tryPassword func(context.Context, operationOptions) (*adSession, error),
 ) (*adSession, error) {
 	if err := mail.CheckOutput(nil, o.report, false); err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // Preserve required-output classification so credential fallback stops before prompting.
 	}
 	if !o.passwordPrompt {
 		return trySource(ctx, o)
 	}
 	issuesStart := o.report.IssueCheckpoint()
-	var sources []string
-	if o.keytab != "" {
-		sources = append(sources, credentialSourceKeytab)
-	}
-	sources = append(sources, credentialSourceCCache)
-	if runtime.GOOS == windowsPlatform {
-		sources = append(sources, credentialSourceSSPI)
-	}
+	sources := credentialSources(o)
 	var failures []error
 	for _, source := range sources {
 		if err := ctx.Err(); err != nil {
 			return nil, errors.Join(append(failures, err)...)
 		}
-		attempt := o
-		attempt.auth = source
-		if source != credentialSourceKeytab {
-			attempt.keytab = ""
-		}
-		if source != credentialSourceCCache {
-			attempt.ccache = ""
-		}
+		attempt := credentialAttempt(o, source)
 		session, err := trySource(ctx, attempt)
 		if err == nil {
 			session.failures = append(failures, session.failures...)
@@ -286,10 +272,33 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 	return session, nil
 }
 
+func credentialSources(o operationOptions) []string {
+	var sources []string
+	if o.keytab != "" {
+		sources = append(sources, credentialSourceKeytab)
+	}
+	sources = append(sources, credentialSourceCCache)
+	if runtime.GOOS == windowsPlatform {
+		sources = append(sources, credentialSourceSSPI)
+	}
+	return sources
+}
+
+func credentialAttempt(o operationOptions, source string) operationOptions {
+	o.auth = source
+	if source != credentialSourceKeytab {
+		o.keytab = ""
+	}
+	if source != credentialSourceCCache {
+		o.ccache = ""
+	}
+	return o
+}
+
 func reportCredentialFailures(o operationOptions, session *adSession, log io.Writer) error {
 	log = mail.TrackOutput(log)
 	if err := mail.CheckOutput(log, o.report, false); err != nil {
-		return err
+		return err //nolint:wrapcheck // Preserve the required-output cause before reporting any skipped credentials.
 	}
 	if o.passwordPrompt && session.identity.Source == kerberos.SourcePassword && !o.verbose {
 		return nil
@@ -298,7 +307,9 @@ func reportCredentialFailures(o operationOptions, session *adSession, log io.Wri
 		if o.report != nil {
 			o.report.Line("WARN", "Skipped credential identity", failure.Error())
 		} else {
-			fmt.Fprintf(log, "Warning: skipped unusable AD identity: %v\n", failure)
+			if _, writeErr := fmt.Fprintf(log, "Warning: skipped unusable AD identity: %v\n", failure); writeErr != nil {
+				return fmt.Errorf("report skipped credential identity: %w", mail.CheckOutput(log, o.report, false))
+			}
 		}
 		if err := mail.CheckOutput(log, o.report, false); err != nil {
 			return fmt.Errorf("report skipped credential identity: %w", err)
@@ -409,8 +420,8 @@ func openADAttempt(ctx context.Context, o operationOptions, settings adclient.AD
 		fmt.Sprintf("source=%q principal=%q realm=%q (empty principal means auto-selection)",
 			settings.Credentials.Source, settings.Credentials.Principal, settings.Credentials.Realm),
 	)
-	if err := mail.CheckOutput(nil, o.report, false); err != nil {
-		return nil, err
+	if outputErr := mail.CheckOutput(nil, o.report, false); outputErr != nil {
+		return nil, outputErr //nolint:wrapcheck // Preserve required-output classification before acquiring credentials.
 	}
 	setupDone := o.report.Measure("AD client setup")
 	client, err := adclient.NewAD(settings)
@@ -458,41 +469,51 @@ func openADAttempt(ctx context.Context, o operationOptions, settings adclient.AD
 			return nil, fmt.Errorf("get SMTP service ticket: %w: %w", errADNonCredentialFailure, err)
 		}
 	}
-	if o.from == "" || o.needOwnMail {
-		candidates := o.ldapRaceCandidates
-		if o.noLDAPRace {
-			candidates = 0
-		}
-		var mailbox mail.CanonicalMailbox
-		mailbox, err = mail.LookupCanonicalMail(ctx, client, session.identity, candidates)
-		session.mail, session.hostWithoutMail = mailbox.Address, mailbox.HostWithoutMail
-		if err == nil && session.hostWithoutMail {
-			o.report.Line(
-				"WARN",
-				"Canonical AD mail lookup",
-				"host directory account has no canonical mailbox; authenticated host credentials retained",
-			)
-		} else {
-			o.report.Step("Canonical AD mail lookup", err,
-				fmt.Sprintf("principal=%q mail=%q", session.identity.Principal, session.mail))
-		}
-		err = mail.JoinOutput(err, nil, o.report, false)
-		if err != nil {
-			return nil, fmt.Errorf(
-				"canonical AD mail for %s (a sender override does not supply an authenticated own-recipient address): %w: %w",
-				session.identity.Principal,
-				errADNonCredentialFailure,
-				err,
-			)
-		}
-	} else {
-		o.report.Line("SKIP", "Canonical AD mail lookup",
-			"configured sender override; LDAP lookup is not required by this authentication path")
-	}
-	if err := mail.CheckOutput(nil, o.report, false); err != nil {
+	if err = session.lookupCanonicalMail(ctx, o); err != nil {
 		return nil, err
 	}
+	if outputErr := mail.CheckOutput(nil, o.report, false); outputErr != nil {
+		return nil, outputErr //nolint:wrapcheck // Preserve required-output classification after mailbox discovery.
+	}
 	return session, nil
+}
+
+func (s *adSession) lookupCanonicalMail(ctx context.Context, o operationOptions) error {
+	if o.from != "" && !o.needOwnMail {
+		o.report.Line("SKIP", "Canonical AD mail lookup",
+			"configured sender override; LDAP lookup is not required by this authentication path")
+		return nil
+	}
+	candidates := o.ldapRaceCandidates
+	if o.noLDAPRace {
+		candidates = 0
+	}
+	mailbox, err := mail.LookupCanonicalMail(ctx, s.client, s.identity, candidates)
+	return s.recordCanonicalMail(o, mailbox, err)
+}
+
+func (s *adSession) recordCanonicalMail(o operationOptions, mailbox mail.CanonicalMailbox, err error) error {
+	s.mail, s.hostWithoutMail = mailbox.Address, mailbox.HostWithoutMail
+	if err == nil && s.hostWithoutMail {
+		o.report.Line(
+			"WARN",
+			"Canonical AD mail lookup",
+			"host directory account has no canonical mailbox; authenticated host credentials retained",
+		)
+	} else {
+		o.report.Step("Canonical AD mail lookup", err,
+			fmt.Sprintf("principal=%q mail=%q", s.identity.Principal, s.mail))
+	}
+	err = mail.JoinOutput(err, nil, o.report, false)
+	if err != nil {
+		return fmt.Errorf(
+			"canonical AD mail for %s (a sender override does not supply an authenticated own-recipient address): %w: %w",
+			s.identity.Principal,
+			errADNonCredentialFailure,
+			err,
+		)
+	}
+	return nil
 }
 
 func reportCredentialSource(report *testReport, source kerberos.Source, credentials kerberos.Options) {

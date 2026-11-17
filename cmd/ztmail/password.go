@@ -26,10 +26,16 @@ type consoleTerminal struct {
 	input, output *os.File
 }
 
-func (t *consoleTerminal) Read(p []byte) (int, error)  { return t.input.Read(p) }
-func (t *consoleTerminal) Write(p []byte) (int, error) { return t.output.Write(p) }
+func (t *consoleTerminal) Read(p []byte) (int, error) {
+	return t.input.Read(p) //nolint:wrapcheck // io.Reader adapter must preserve EOF identity and the underlying read error.
+}
+
+func (t *consoleTerminal) Write(p []byte) (int, error) {
+	return t.output.Write(p) //nolint:wrapcheck // io.Writer adapter preserves the terminal error for prompt output classification.
+}
+
 func (t *consoleTerminal) ReadPassword() ([]byte, error) {
-	return term.ReadPassword(int(t.input.Fd()))
+	return term.ReadPassword(int(t.input.Fd())) //nolint:wrapcheck // readPasswordCredentials supplies the read-password context and clears secrets on error.
 }
 
 func (t *consoleTerminal) Close() error {
@@ -42,7 +48,7 @@ func (t *consoleTerminal) Close() error {
 
 func (deps commandDependencies) openADPassword(ctx context.Context, o operationOptions) (*adSession, error) {
 	if err := mail.CheckOutput(nil, o.report, false); err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // Preserve required-output classification before configuring or requesting secrets.
 	}
 	// Build the common AD configuration before asking for a secret.
 	configDone := o.report.Measure("AD source configuration")
@@ -57,10 +63,10 @@ func (deps commandDependencies) openADPassword(ctx context.Context, o operationO
 	guess := explicit
 	if guess == "" {
 		userDone := o.report.Measure("Local user lookup")
-		current, err := deps.currentUser()
+		current, userErr := deps.currentUser()
 		userDone()
-		if err != nil {
-			return nil, fmt.Errorf("cannot guess the current user principal; specify --principal: %w", err)
+		if userErr != nil {
+			return nil, fmt.Errorf("cannot guess the current user principal; specify --principal: %w", userErr)
 		}
 		guess = guessedPrincipal(current.Username, o.realm)
 	}
@@ -109,48 +115,35 @@ func promptPrincipal(principal, realm string) (string, error) {
 	return strings.Join(components, "/") + "@" + strings.ToUpper(realm), nil
 }
 
-func readPasswordCredentials(ctx context.Context, terminal passwordTerminal, guess string, pinned bool, realm string, report *testReport) (principal string, password []byte, err error) {
+func readPasswordCredentials(ctx context.Context, terminal passwordTerminal, guess string, pinned bool, realm string, report *testReport) (string, []byte, error) {
 	done := report.Measure("Credential prompt")
 	defer done()
 	if err := ctx.Err(); err != nil {
-		return "", nil, err
+		return "", nil, err //nolint:wrapcheck // Preserve the prompt cancellation cause without starting terminal output.
 	}
 	if err := mail.CheckOutput(nil, report, false); err != nil {
-		return "", nil, err
+		return "", nil, err //nolint:wrapcheck // Preserve required-output classification before reading credentials.
 	}
 	output := mail.TrackOutput(terminal)
 	if _, err := fmt.Fprintln(output, "No usable existing credentials. Signing in with a password."); err != nil {
-		return "", nil, err
+		return "", nil, err //nolint:wrapcheck // Preserve the terminal writer failure; subsequent credential input must not run.
 	}
-	principal = guess
-	if pinned {
-		if _, err := fmt.Fprintf(output, "Kerberos principal (--principal): %s\n", principal); err != nil {
-			return "", nil, err
-		}
-	} else {
-		if _, err := fmt.Fprintf(output, "Kerberos principal [%s] (Enter to accept): ", guess); err != nil {
-			return "", nil, err
-		}
-		input, err := readPrincipalLine(ctx, terminal)
-		if err != nil {
-			return "", nil, fmt.Errorf("read principal: %w", err)
-		}
-		if input != "" {
-			principal = input
-		}
+	principal, err := readPromptPrincipal(ctx, terminal, output, guess, pinned)
+	if err != nil {
+		return "", nil, err
 	}
 	principal, err = promptPrincipal(principal, realm)
 	if err != nil {
 		return "", nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return "", nil, err
+	if contextErr := ctx.Err(); contextErr != nil {
+		return "", nil, contextErr //nolint:wrapcheck // Preserve the prompt cancellation cause unchanged.
 	}
-	if _, err := fmt.Fprintf(output, "Password for %s: ", principal); err != nil {
-		return "", nil, err
+	if _, writeErr := fmt.Fprintf(output, "Password for %s: ", principal); writeErr != nil {
+		return "", nil, writeErr //nolint:wrapcheck // Preserve the terminal writer failure; no further secret input is allowed.
 	}
 	report.MarkPasswordPrompted()
-	password, err = terminal.ReadPassword()
+	password, err := terminal.ReadPassword()
 	_, newlineErr := fmt.Fprintln(output)
 	err = errors.Join(err, newlineErr, ctx.Err())
 	if err == nil && len(password) == 0 {
@@ -163,12 +156,32 @@ func readPasswordCredentials(ctx context.Context, terminal passwordTerminal, gue
 	return principal, password, nil
 }
 
+func readPromptPrincipal(ctx context.Context, terminal io.Reader, output io.Writer, guess string, pinned bool) (string, error) {
+	if pinned {
+		if _, err := fmt.Fprintf(output, "Kerberos principal (--principal): %s\n", guess); err != nil {
+			return "", err //nolint:wrapcheck // Preserve the terminal writer failure before reading credentials.
+		}
+		return guess, nil
+	}
+	if _, err := fmt.Fprintf(output, "Kerberos principal [%s] (Enter to accept): ", guess); err != nil {
+		return "", err //nolint:wrapcheck // Preserve the terminal writer failure before reading credentials.
+	}
+	input, err := readPrincipalLine(ctx, terminal)
+	if err != nil {
+		return "", fmt.Errorf("read principal: %w", err)
+	}
+	if input != "" {
+		return input, nil
+	}
+	return guess, nil
+}
+
 func readPrincipalLine(ctx context.Context, input io.Reader) (string, error) {
 	var line []byte
 	var b [1]byte
 	for len(line) <= 1024 {
 		if err := ctx.Err(); err != nil {
-			return "", err
+			return "", err //nolint:wrapcheck // The principal-prompt caller owns read context; retain the cancellation cause here.
 		}
 		n, err := input.Read(b[:])
 		if n > 0 {
@@ -178,7 +191,7 @@ func readPrincipalLine(ctx context.Context, input io.Reader) (string, error) {
 			line = append(line, b[0])
 		}
 		if err != nil {
-			return "", err
+			return "", err //nolint:wrapcheck // Preserve EOF/read identity; the principal-prompt caller adds read context.
 		}
 		if n == 0 {
 			return "", io.ErrNoProgress

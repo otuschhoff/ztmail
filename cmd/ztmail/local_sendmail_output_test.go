@@ -36,7 +36,7 @@ func TestFallbackAcceptedStatusFailureNeverUncertainOrReplayed(t *testing.T) {
 	if shouldFallbackToSendmail(context.Background(), o, errors.Join(err, mail.ErrRelayUnavailable)) {
 		t.Fatalf("accepted output failure allows fallback/replay: %v", err)
 	}
-	if data, readErr := os.ReadFile(argsPath); readErr != nil || strings.Count(string(data), "root\n") != 1 {
+	if data, readErr := os.ReadFile(argsPath); readErr != nil || strings.Count(string(data), "root\n") != 1 { // #nosec G304 -- argsPath is a test-created subprocess capture file in t.TempDir.
 		t.Fatalf("native submission count wrong: args=%q err=%v", data, readErr)
 	}
 }

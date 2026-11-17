@@ -13,7 +13,7 @@ const (
 )
 
 // These are injected by the Makefile and GitHub Actions build.
-var buildTime, commitSHA string
+var buildTime, commitSHA string //nolint:gochecknoglobals // Both variables are link-time -X build metadata supplied by release tooling.
 
 func fullVersion() (string, error) {
 	if _, err := time.Parse(buildTimeLayout, buildTime); err != nil {
