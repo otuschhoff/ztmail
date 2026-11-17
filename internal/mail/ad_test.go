@@ -188,12 +188,12 @@ type fakeADContext struct {
 	metadata kerberos.TicketMetadata
 }
 
-func (f *fakeADContext) InitSecContextWithOptions(target string, input []byte, options []int) ([]byte, bool, error) {
+func (f *fakeADContext) InitSecContextWithOptions(target string, _ []byte, options []int) ([]byte, bool, error) {
 	f.target, f.options = target, options
 	return []byte("request"), f.more, f.fail
 }
 
-func (f *fakeADContext) InitSecContext(target string, input []byte) ([]byte, bool, error) {
+func (f *fakeADContext) InitSecContext(target string, _ []byte) ([]byte, bool, error) {
 	f.target = target
 	return []byte("reply"), f.more, f.fail
 }

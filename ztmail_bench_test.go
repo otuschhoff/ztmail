@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var benchmarkRelayFailure = errors.New("offline benchmark stops before relay I/O")
+var errBenchmarkRelayFailure = errors.New("offline benchmark stops before relay I/O")
 
 type preparationBenchmarkSession struct {
 	*fakeSession
@@ -32,7 +32,7 @@ func (s preparationBenchmarkSession) Resolve(ctx context.Context, _ string) ([]n
 			return nil, ctx.Err()
 		}
 	}
-	return nil, benchmarkRelayFailure
+	return nil, errBenchmarkRelayFailure
 }
 
 func libraryBenchmarkMessage(size int) Message {
@@ -64,7 +64,7 @@ func libraryBenchmarkClient(b *testing.B, s preparationBenchmarkSession) *Client
 
 func checkLibraryBenchmarkResult(b *testing.B, result Result, err error) {
 	b.Helper()
-	if !errors.Is(err, benchmarkRelayFailure) || result.Accepted || result.From != "sender@corp.example" ||
+	if !errors.Is(err, errBenchmarkRelayFailure) || result.Accepted || result.From != "sender@corp.example" ||
 		len(result.Recipients) != 1 || result.Recipients[0] != "recipient@corp.example" {
 		b.Fatalf("preparation/ownership benchmark reached unexpected outcome: %+v %v", result, err)
 	}
@@ -148,7 +148,7 @@ func measureConcurrentPreparation(b *testing.B, c *Client, s preparationBenchmar
 	close(release)
 	workers.Wait()
 	for range messages {
-		if err := <-results; !errors.Is(err, benchmarkRelayFailure) {
+		if err := <-results; !errors.Is(err, errBenchmarkRelayFailure) {
 			b.Fatal(err)
 		}
 	}

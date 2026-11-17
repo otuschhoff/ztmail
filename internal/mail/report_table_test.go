@@ -69,7 +69,7 @@ func TestReportFormatterDomainReuse(t *testing.T) {
 	}
 }
 
-func TestEmptyReportTableDoesNotCompileDomain(t *testing.T) {
+func TestEmptyReportTableDoesNotCompileDomain(_ *testing.T) {
 	for _, format := range []reportFormat{reportPlain, reportTerminal, reportHTML} {
 		reportTable{}.render(format, true, string([]byte{0xff}))
 	}

@@ -421,8 +421,8 @@ func (r *TestReport) snapshotLocked(at time.Time) *TestReport {
 		snapshot.inventory[i] = cloneInventoryEvent(event)
 	}
 	if cert := snapshot.authentication.ClientCertificate; cert != nil {
-		copy := *cert
-		snapshot.authentication.ClientCertificate = &copy
+		certCopy := *cert
+		snapshot.authentication.ClientCertificate = &certCopy
 	}
 	return snapshot
 }

@@ -31,20 +31,23 @@ Phase 10 is also complete under its approved measured-simplification scope;
 its [execution record](#phase-10-execution-record) accounts for all 37 diagnostic
 identities and the three approved fixture-only allocation dispositions.
 Phase 11 remains open. Its approved analysis-repair/formatting,
-fixed-baseline reconciliation, test-fixture assertion and API-documentation
-slices are complete; the complete backlog is not yet a clean full-tree gate.
+fixed-baseline reconciliation, test-fixture assertion, API-documentation and
+naming-only slices are complete; the complete backlog is not yet a clean
+full-tree gate.
 
 **Latest lint status (2026-11-17):** the
-[approved documentation slice](#approved-api-documentation-slice-2026-11-17)
-resolves **62 documentation findings** across 16 existing Go files, without
-executable-code, API or directive changes. Full reports now contain
-**452/448/447 findings**, with **0/0/0 fixed-baseline findings**, on
+[approved naming-only slice](#approved-naming-only-slice-2026-11-17)
+resolves the **five remaining revive findings and one duplicate staticcheck
+finding** across four existing Go files. Full reports now contain
+**446/442/441 findings**, with **0/0/0 fixed-baseline findings**, on
 Linux/Windows/Darwin. All three incremental gates pass.
 `make test` was last executed successfully for the preceding assertion slice;
-the documentation-only follow-on has matching comment-independent ASTs and
-directives. The preceding accepted contracts, zero forcetypeassert findings
-and eight visible NilAway diagnostics remain unchanged. The analyzer selection,
-opt-in struct enforcement, exclusions and fixed adoption baseline are unchanged.
+the documentation slice has matching comment-independent ASTs/directives, and
+the naming-only follow-on passes focused race tests, offline benchmark smoke,
+affected-package build/vet and exact source-substitution checks. The preceding
+accepted contracts, zero forcetypeassert findings and eight visible NilAway
+diagnostics remain unchanged. The analyzer selection, opt-in struct enforcement,
+exclusions and fixed adoption baseline are unchanged.
 The [initial updated-policy reassessment](#updated-lint-policy-reassessment-2026-11-17)
 and earlier phase counts/gates remain historical evidence under their recorded
 configurations, not current clean-gate claims.
@@ -3344,6 +3347,99 @@ committing this slice. No push, tag or release.
 the **452/448/447 full-tree findings**, including error handling, shadowing,
 complexity and visible nil-flow debt. The clean incremental gates do not
 authorize baseline retirement, hidden debt or behavioral changes.
+
+## Approved naming-only slice (2026-11-17)
+
+**Baseline and authorization:** the user authorized committing the preceding
+documentation slice; it is committed as `e968229`. After that checkpoint, the
+user explicitly approved the **six-finding naming-only slice**, not a
+full-backlog sweep or new lint exceptions. The user subsequently authorized
+committing this completed slice. Phase 11 remains open.
+
+### Inventory and preservation boundary
+
+The inventory contains five revive findings and the overlapping staticcheck
+error-name finding, identical across Linux/Windows/Darwin, in four existing
+Go files. Classification: **S: identifier naming only; B: none; M: none**.
+
+| Findings | Disposition | Preserved contract |
+|---|---|---|
+| Two unused fake Kerberos input parameters | Rename each unused `input` to `_` in [ad_test.go](../internal/mail/ad_test.go) | Method names, parameter types/order, interface satisfaction, delegated results and fixture state are unchanged. |
+| One unused test parameter | Rename the unused `t` to `_` in [report_table_test.go](../internal/mail/report_table_test.go) | The Go test signature and all three empty-table rendering calls remain intact. |
+| One builtin-name shadow | Rename the local `copy` to `certCopy` in [diagnostics.go](../internal/mail/diagnostics.go) | The snapshot still allocates an independent certificate-metadata copy; locking, rendering and ownership are unchanged. |
+| One error-name warning from each of revive/staticcheck | Rename the sentinel to `errBenchmarkRelayFailure` in [ztmail_bench_test.go](../ztmail_bench_test.go) | Initialization, error text, early relay-stop behavior and `errors.Is` identity checks are unchanged. |
+
+Semantic references identify exactly two occurrences of the certificate-copy
+binding and four occurrences of the benchmark sentinel (its declaration and
+three uses). The snapshot helper has three callers: terminal finalization,
+testmail snapshot preparation and the ownership-isolation test. Their relevant
+paths and the fake SDK delegation test were inspected before editing. A
+Go-source search corroborates the sentinel/fake fixture references and finds no
+string-dispatch or reflection dependency on the renamed identifiers.
+
+No public API, executable statement structure, error text, assertion, fixture
+content, dependency, compiler/lint directive, policy, exclusion or baseline was
+changed. There are no new project files or suppressions.
+
+### Exact lint and preservation results
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 452 | 448 | 447 |
+| Approved naming findings resolved | 6 | 6 | 6 |
+| **Final full findings** | **446** | **442** | **441** |
+| **Remaining revive findings** | **0** | **0** | **0** |
+| Remaining staticcheck findings | 13 | 13 | 13 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Full-report comparison by analyzer, message, file and line verifies exactly
+the six approved removals on each platform, with no other identity changes.
+The same **37 analyzers** remain enabled, all eight known NilAway findings
+remain visible, and the zero forcetypeassert/selected-comment counts hold.
+The clean incremental gates do not mean the complete backlog is clean.
+
+Validation:
+
+- The same **seven focused test/subtest events** pass before and after the
+  renames with race detection, a fixed shuffle seed and caching disabled.
+  They cover fake SDK delegation, empty-table rendering, independent snapshot
+  ownership, observer progress during both rendering paths and retained output
+  failure during testmail rendering. No tests or assertions were added/removed.
+- Both existing library-preparation benchmark families pass before and after
+  with race detection and one iteration per case: **five offline cases**,
+  including both four-call concurrent sizes. These runs exercise sentinel and
+  result checks; they are correctness smoke, not performance measurements.
+- `go build ./internal/mail .` and `go vet ./internal/mail .` pass. Editor
+  diagnostics report no errors in the four changed files.
+- Exact source comparison checks all **123 tracked Go files** against the
+  archived baseline: 119 are byte-identical; the other four differ only by the
+  explicitly approved identifier substitutions with checked occurrence counts.
+  No comment/literal/statement/signature-type normalization hides other edits.
+- All three configured full analyses and fixed-baseline gates pass. Both
+  configured formatters have an empty diff across all tracked Go files, and
+  `git diff --check` passes. The lint script is invoked through `bash`, matching
+  its non-executable checkout mode; no permissions or entrypoints were changed.
+- Hash checks preserve all other tracked files and the user's unrelated
+  ignore/editor changes, apart from this review's intentional execution update.
+  Original/final source, the per-occurrence ledger, focused test/benchmark logs,
+  source proof and complete lint reports are retained in the session.
+
+The full `make test` suite was not repeated for this bounded naming-only slice;
+the last successful full run belongs to the assertion slice. Cross-platform
+analysis compiles configured native-tag/test surfaces but does not execute
+Windows/macOS tests or certify live DNS/AD, delivery or production behavior.
+
+**Re-evaluation:** all six approved findings are resolved, with no collateral
+diagnostic changes, policy changes or suppressions. The naming-only slice is
+complete; the user subsequently authorized committing it. No push, tag or release.
+
+**Next boundary:** continue Phase 11 through separately approved inventories
+of the **446/442/441 full-tree findings**. Error/cleanup ownership, shadowing,
+complexity, intentional partial-domain switches and visible nil-flow debt still
+need per-occurrence reconciliation before retiring the fixed adoption baseline
+`10f974b02c984122789c558e1ee594b49d1297cd`.
 
 ## Reusable task prompt
 
