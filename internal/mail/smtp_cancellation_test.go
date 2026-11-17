@@ -214,10 +214,12 @@ func TestSMTPIOCancellation(t *testing.T) {
 					want = context.DeadlineExceeded
 				}
 				defer cancel()
-				o := options{relay: "relay.example.test", hello: "host.example.test", from: "sender@example.test",
+				o := options{
+					relay: "relay.example.test", hello: "host.example.test", from: "sender@example.test",
 					port: listener.Addr().(*net.TCPAddr).Port, timeout: 3 * time.Second, tlsMode: mode,
 					clientCertificate: fixture.client, serverTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
-					testMode: boundary == "QUIT"}
+					testMode: boundary == "QUIT",
+				}
 				if boundary == "AUTH-EXTERNAL" {
 					o.auth = AuthMTLSExternal
 				}
@@ -389,8 +391,10 @@ func TestSMTPProtocolAndCreationErrorsSurviveLateCancel(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			security := &fakeSecurity{offer: []byte{1, 0, 0, 0}}
-			backend := smtpCreationBackend{fakeBackend: &fakeBackend{address: netip.MustParseAddr("127.0.0.1")},
-				security: smtpCleanupSecurity{fakeSecurity: security, cancel: cancel}}
+			backend := smtpCreationBackend{
+				fakeBackend: &fakeBackend{address: netip.MustParseAddr("127.0.0.1")},
+				security:    smtpCleanupSecurity{fakeSecurity: security, cancel: cancel},
+			}
 			original := errors.New("security context creation failed")
 			if boundary == "creation" {
 				backend.err = original
@@ -407,8 +411,10 @@ func TestSMTPProtocolAndCreationErrorsSurviveLateCancel(t *testing.T) {
 				}
 				backend.security = smtpFailingTokenSecurity{fakeSecurity: security, stage: boundary, cancel: cancel, err: original}
 			}
-			o := options{relay: "relay.example.test", hello: "host.example.test", from: "sender@example.test",
-				port: listener.Addr().(*net.TCPAddr).Port, timeout: time.Second, tlsMode: "off"}
+			o := options{
+				relay: "relay.example.test", hello: "host.example.test", from: "sender@example.test",
+				port: listener.Addr().(*net.TCPAddr).Port, timeout: time.Second, tlsMode: "off",
+			}
 			finished := make(chan error, 1)
 			go func() { finished <- deliver(ctx, o, []string{"recipient@example.test"}, nil, backend, io.Discard) }()
 			if boundary == "AUTH-reject" {

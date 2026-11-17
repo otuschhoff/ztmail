@@ -71,9 +71,11 @@ func TestCommandMalformedHeaderNeverReachesNativeFallback(t *testing.T) {
 			defer cancel()
 			command := newCommand()
 			command.SetContext(ctx)
-			command.SetArgs([]string{"--domain", "corp.example.com", "--hostname", "host.corp.example.com",
+			command.SetArgs([]string{
+				"--domain", "corp.example.com", "--hostname", "host.corp.example.com",
 				"--cred-source", "ccache", "--ccache", t.TempDir() + "/missing-cache",
-				"--sendmail-path", executable, "-i", "recipient@corp.example.com"})
+				"--sendmail-path", executable, "-i", "recipient@corp.example.com",
+			})
 			command.SetIn(strings.NewReader(name + ": blind@corp.example.com\r\n\tfolded\r\n\r\nbody\r\n"))
 			command.SetOut(io.Discard)
 			command.SetErr(io.Discard)

@@ -111,8 +111,10 @@ func TestDCInventoryRenderingDoesNotMutateStoredAddresses(t *testing.T) {
 	report.inventory = []discovery.InventoryEvent{{Advertised: []discovery.Endpoint{
 		{FQDN: "dc.corp.example", Port: 389, Addresses: addresses}, other,
 	}}}
-	report.Trace(t.Context(), observe.TraceEvent{Kind: observe.ExchangeTrace, Phase: observe.TraceCompleted,
-		Protocol: "dns", Server: "dc.corp.example:53", Response: true, Duration: time.Millisecond})
+	report.Trace(t.Context(), observe.TraceEvent{
+		Kind: observe.ExchangeTrace, Phase: observe.TraceCompleted,
+		Protocol: "dns", Server: "dc.corp.example:53", Response: true, Duration: time.Millisecond,
+	})
 	before := slices.Clone(addresses[:cap(addresses)])
 	for range 3 {
 		report.dcObservationTable()
@@ -216,8 +218,10 @@ func historyInventory(group, ip string, generation uint64) discovery.InventoryEv
 	event := discovery.InventoryEvent{
 		Domain: "corp.example", Site: "local", Published: true,
 		Scope: observe.Scope{ID: observe.ScopeID(generation)},
-		Current: discovery.ServiceInventory{Role: discovery.RoleLDAP, Discovered: true,
-			Generation: generation, ProtectionRevision: generation + 10},
+		Current: discovery.ServiceInventory{
+			Role: discovery.RoleLDAP, Discovered: true,
+			Generation: generation, ProtectionRevision: generation + 10,
+		},
 	}
 	if group == "advertised" || group == "all" {
 		event.Advertised = []discovery.Endpoint{endpoint}

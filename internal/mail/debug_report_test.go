@@ -32,8 +32,10 @@ func TestGSSAPISummary(t *testing.T) {
 	}
 	plain := report.renderFormat(reportPlain)
 	previous := -1
-	for _, key := range []string{"Hostname", "Target relay", "AD domain", "User", "Mail (from)",
-		"Cred source", "Authentication method", "SPN", "Transport security", "Authentication", "Total runtime"} {
+	for _, key := range []string{
+		"Hostname", "Target relay", "AD domain", "User", "Mail (from)",
+		"Cred source", "Authentication method", "SPN", "Transport security", "Authentication", "Total runtime",
+	} {
 		if strings.Count(plain, "\n"+key+":") != 1 && !strings.HasPrefix(plain, key+":") {
 			t.Errorf("missing/duplicate key %q:\n%s", key, &output)
 		}
@@ -88,8 +90,10 @@ func TestDomainDimmingAndConciseStatuses(t *testing.T) {
 	report.Step("SMTP AUTH GSSAPI", nil, "accepted")
 	var err error
 	report.Finish(&err)
-	for _, want := range []string{"\x1b[90m.CORP.EXAMPLE\x1b[0m", "\x1b[90m@Corp.Example\x1b[0m",
-		"\x1b[1m\x1b[32mOK\x1b[0m (CN=smtp\x1b[90m.corp.example\x1b[0m; +69 days)", "\x1b[90m╭", "Authentication"} {
+	for _, want := range []string{
+		"\x1b[90m.CORP.EXAMPLE\x1b[0m", "\x1b[90m@Corp.Example\x1b[0m",
+		"\x1b[1m\x1b[32mOK\x1b[0m (CN=smtp\x1b[90m.corp.example\x1b[0m; +69 days)", "\x1b[90m╭", "Authentication",
+	} {
 		if !strings.Contains(output.String(), want) {
 			t.Errorf("missing %q:\n%q", want, output.String())
 		}
@@ -133,18 +137,24 @@ func TestDebugObservedInventoryAndTimings(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, duration := range []time.Duration{10 * time.Millisecond, 30 * time.Millisecond} {
 		wg.Go(func() {
-			report.Trace(context.Background(), observe.TraceEvent{Kind: observe.ExchangeTrace,
+			report.Trace(context.Background(), observe.TraceEvent{
+				Kind:  observe.ExchangeTrace,
 				Phase: observe.TraceCompleted, Protocol: "ldap", Server: "192.0.2.10:389",
-				Response: true, Outcome: observe.Success, Duration: duration, Operation: "search"})
+				Response: true, Outcome: observe.Success, Duration: duration, Operation: "search",
+			})
 		})
 	}
 
 	wg.Wait()
-	report.Trace(context.Background(), observe.TraceEvent{Kind: observe.ExchangeTrace,
+	report.Trace(context.Background(), observe.TraceEvent{
+		Kind:  observe.ExchangeTrace,
 		Phase: observe.TraceStarted, Protocol: "ldap", Server: "192.0.2.10:389",
-		Response: true, Duration: time.Hour})
-	report.Exchange(context.Background(), observe.ExchangeEvent{Protocol: "ldap",
-		Server: "192.0.2.10:389", Outcome: observe.Success, Duration: time.Hour})
+		Response: true, Duration: time.Hour,
+	})
+	report.Exchange(context.Background(), observe.ExchangeEvent{
+		Protocol: "ldap",
+		Server:   "192.0.2.10:389", Outcome: observe.Success, Duration: time.Hour,
+	})
 	done := report.Measure("SMTP test step")
 	done()
 	var err error
@@ -152,9 +162,11 @@ func TestDebugObservedInventoryAndTimings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"dc1.corp.example:389",
+	for _, want := range []string{
+		"dc1.corp.example:389",
 		"20.0ms", "Responded",
-		"OS-managed / unavailable", "SMTP test step", "not additive"} {
+		"OS-managed / unavailable", "SMTP test step", "not additive",
+	} {
 		if !strings.Contains(output.String(), want) {
 			t.Errorf("missing %q:\n%s", want, &output)
 		}
@@ -173,7 +185,8 @@ func TestDebugSSPIAndObservedDCDNSLatency(t *testing.T) {
 	report.Value("Cred source", "SSPI")
 	report.Inventory(discovery.InventoryEvent{Advertised: []discovery.Endpoint{
 		{FQDN: "dc1.corp.example", Port: 389, Addresses: []netip.Addr{
-			netip.MustParseAddr("192.0.2.10"), netip.MustParseAddr("192.0.2.11")}},
+			netip.MustParseAddr("192.0.2.10"), netip.MustParseAddr("192.0.2.11"),
+		}},
 		{FQDN: "dc1.corp.example", Port: 88, Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.10")}},
 		{FQDN: "dc2.corp.example", Port: 389, Addresses: []netip.Addr{netip.MustParseAddr("2001:db8::20")}},
 	}})
@@ -189,10 +202,14 @@ func TestDebugSSPIAndObservedDCDNSLatency(t *testing.T) {
 		event.Kind, event.Phase = observe.ExchangeTrace, observe.TraceCompleted
 		report.Trace(context.Background(), event)
 	}
-	report.Trace(context.Background(), observe.TraceEvent{Kind: observe.ConnectionTrace, Phase: observe.TraceCompleted,
-		Protocol: "dns", Server: "192.0.2.10:53", Outcome: observe.Success, Duration: time.Hour})
-	report.Trace(context.Background(), observe.TraceEvent{Kind: observe.ExchangeTrace, Phase: observe.TraceStarted,
-		Protocol: "dns", Server: "192.0.2.10:53", Response: true, Duration: time.Hour})
+	report.Trace(context.Background(), observe.TraceEvent{
+		Kind: observe.ConnectionTrace, Phase: observe.TraceCompleted,
+		Protocol: "dns", Server: "192.0.2.10:53", Outcome: observe.Success, Duration: time.Hour,
+	})
+	report.Trace(context.Background(), observe.TraceEvent{
+		Kind: observe.ExchangeTrace, Phase: observe.TraceStarted,
+		Protocol: "dns", Server: "192.0.2.10:53", Response: true, Duration: time.Hour,
+	})
 	plain := report.renderDebug(reportPlain)
 	if strings.Contains(plain, "Protocol: kerberos") || strings.Contains(plain, "192.0.2.99") ||
 		strings.Count(plain, "Protocol: dns") != 2 {
@@ -227,8 +244,10 @@ func TestDCInventorySortedByHostThenMethod(t *testing.T) {
 		{FQDN: "Alpha.corp.example", Port: 88, Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.10")}},
 		{FQDN: "Alpha.corp.example", Port: 389, Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.10")}},
 	}})
-	report.Trace(context.Background(), observe.TraceEvent{Kind: observe.ExchangeTrace, Phase: observe.TraceCompleted,
-		Protocol: "dns", Server: "192.0.2.10:53", Response: true, Duration: time.Millisecond})
+	report.Trace(context.Background(), observe.TraceEvent{
+		Kind: observe.ExchangeTrace, Phase: observe.TraceCompleted,
+		Protocol: "dns", Server: "192.0.2.10:53", Response: true, Duration: time.Millisecond,
+	})
 	for _, event := range []observe.TraceEvent{
 		{Protocol: "kerberos", Server: "192.0.2.10:88"},
 		{Protocol: "ldap", Server: "192.0.2.10:389"},
@@ -240,8 +259,10 @@ func TestDCInventorySortedByHostThenMethod(t *testing.T) {
 	for _, format := range []reportFormat{reportPlain, reportTerminal, reportHTML} {
 		result := report.renderDebug(format)
 		previous := -1
-		for _, address := range []string{"Alpha.corp.example:53", "Alpha.corp.example:88",
-			"Alpha.corp.example:389", "zulu.corp.example:389"} {
+		for _, address := range []string{
+			"Alpha.corp.example:53", "Alpha.corp.example:88",
+			"Alpha.corp.example:389", "zulu.corp.example:389",
+		} {
 			index := strings.Index(result, address)
 			if index < 0 || index <= previous {
 				t.Fatalf("format %v: wrong DC order at %q:\n%s", format, address, result)
@@ -258,8 +279,10 @@ func TestDCInventorySortedByHostThenMethod(t *testing.T) {
 }
 
 func TestDCObservationMissingResponses(t *testing.T) {
-	endpoint := discovery.Endpoint{FQDN: "dc.corp.example", Port: 389,
-		Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.10")}}
+	endpoint := discovery.Endpoint{
+		FQDN: "dc.corp.example", Port: 389,
+		Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.10")},
+	}
 	for _, tc := range []struct {
 		kind    observe.TraceKind
 		outcome observe.Outcome
@@ -272,8 +295,10 @@ func TestDCObservationMissingResponses(t *testing.T) {
 		{observe.ExchangeTrace, observe.Success},
 	} {
 		report := NewTestReport(&bytes.Buffer{}, false)
-		report.Trace(context.Background(), observe.TraceEvent{Kind: tc.kind, Phase: observe.TraceCompleted,
-			Protocol: "ldap", Server: endpoint.Address(), Outcome: tc.outcome, Duration: time.Second})
+		report.Trace(context.Background(), observe.TraceEvent{
+			Kind: tc.kind, Phase: observe.TraceCompleted,
+			Protocol: "ldap", Server: endpoint.Address(), Outcome: tc.outcome, Duration: time.Second,
+		})
 		row := report.dcObservationRow(endpoint.Address(), "ldap", endpoint)
 		if row != nil {
 			t.Fatalf("row without response latency must be omitted: %v", row)

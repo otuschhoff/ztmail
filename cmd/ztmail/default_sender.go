@@ -117,7 +117,8 @@ func validateDefaultSenderAction(o operationOptions, recipients []string) error 
 }
 
 func manageDefaultSender(ctx context.Context, o operationOptions, out, log io.Writer,
-	lookup func(context.Context, operationOptions, io.Writer) (string, error)) error {
+	lookup func(context.Context, operationOptions, io.Writer) (string, error),
+) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

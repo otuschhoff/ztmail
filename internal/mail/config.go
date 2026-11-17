@@ -69,10 +69,12 @@ func Deliver(
 	if err != nil {
 		return err
 	}
-	return deliver(ctx, options{relay: c.Relay, hello: c.Hello, spn: c.SPN, from: c.From,
+	return deliver(ctx, options{
+		relay: c.Relay, hello: c.Hello, spn: c.SPN, from: c.From,
 		tlsMode: c.TLSMode, port: c.Port, timeout: c.Timeout, testMode: c.Test, testMail: c.TestMail,
 		report: c.Report, warning: c.Warning,
 		auth: c.Auth, clientCertificate: c.ClientCertificate, serverTrust: c.ServerTrust, authentication: c.Authentication,
-		preparedTrust: c.preparedTrust, dial: nil},
+		preparedTrust: c.preparedTrust, dial: nil,
+	},
 		recipients, message, backend, log)
 }

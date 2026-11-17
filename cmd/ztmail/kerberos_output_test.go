@@ -85,8 +85,10 @@ func TestADAttemptOutputFailureBeforeCredentialAcquisition(t *testing.T) {
 			writeErr := errors.New("required AD setup output failed")
 			report := newTestReport(credentialStageWriter{failAt: step, err: writeErr}, true)
 			o := operationOptions{commandFlags: commandFlags{domain: "corp.example", realm: "CORP.EXAMPLE", dnsProbeZone: "example.com"}, report: report}
-			settings, err := adOptionsForCredentials(o, kerberos.Options{Source: kerberos.SourceCCache,
-				CCache: filepath.Join(t.TempDir(), "absent-cache"), Principal: "alice@CORP.EXAMPLE", Realm: o.realm})
+			settings, err := adOptionsForCredentials(o, kerberos.Options{
+				Source: kerberos.SourceCCache,
+				CCache: filepath.Join(t.TempDir(), "absent-cache"), Principal: "alice@CORP.EXAMPLE", Realm: o.realm,
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -174,7 +176,8 @@ func TestPasswordPromptShortWritesStopAndClearSecrets(t *testing.T) {
 		t.Run(step.name, func(t *testing.T) {
 			secret := []byte("synthetic-secret")
 			terminal := &shortPasswordTerminal{fakePasswordTerminal: &fakePasswordTerminal{
-				input: strings.NewReader(""), password: secret}, failAt: step.nth}
+				input: strings.NewReader(""), password: secret,
+			}, failAt: step.nth}
 			_, password, err := readPasswordCredentials(t.Context(), terminal, "alice@CORP.EXAMPLE", true, "CORP.EXAMPLE", nil)
 			if !errors.Is(err, io.ErrShortWrite) || password != nil {
 				t.Fatalf("short prompt write ignored: err=%v password-returned=%t", err, password != nil)

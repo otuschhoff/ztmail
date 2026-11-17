@@ -85,8 +85,10 @@ func TestDebugRequiresTestAndWiresObservations(t *testing.T) {
 		t.Fatalf("expected debug scope error: %v", err)
 	}
 	var output bytes.Buffer
-	o := operationOptions{commandFlags: commandFlags{auth: "auto", domain: "corp.example", realm: "CORP.EXAMPLE",
-		dnsProbeZone: "example.com", ccache: filepath.Join(t.TempDir(), "cache")}, report: newTestReport(&output, false)}
+	o := operationOptions{commandFlags: commandFlags{
+		auth: "auto", domain: "corp.example", realm: "CORP.EXAMPLE",
+		dnsProbeZone: "example.com", ccache: filepath.Join(t.TempDir(), "cache"),
+	}, report: newTestReport(&output, false)}
 	for _, debug := range []bool{false, true} {
 		o.debug = debug
 		settings, err := adOptions(o)
@@ -109,9 +111,11 @@ func TestEndpointReportIsConcurrentAndServerAttributed(t *testing.T) {
 	for _, protocol := range []string{"dns", "kerberos", "ldap"} {
 		wg.Go(func() {
 			for range 10 {
-				report.Exchange(context.Background(), observe.ExchangeEvent{Protocol: protocol, Request: "synthetic-request",
+				report.Exchange(context.Background(), observe.ExchangeEvent{
+					Protocol: protocol, Request: "synthetic-request",
 					Server: "dc.corp.example:88", Address: "192.0.2.10:88", Transport: "tcp",
-					Outcome: observe.Success, Duration: time.Millisecond})
+					Outcome: observe.Success, Duration: time.Millisecond,
+				})
 			}
 		})
 	}
@@ -121,9 +125,11 @@ func TestEndpointReportIsConcurrentAndServerAttributed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err=%v", err)
 	}
-	for _, expected := range []string{`protocol="dns"`, `protocol="kerberos"`, `protocol="ldap"`,
+	for _, expected := range []string{
+		`protocol="dns"`, `protocol="kerberos"`, `protocol="ldap"`,
 		`server="dc.corp.example:88"`, `peer="192.0.2.10:88"`, `transport="tcp"`,
-		"not authentication proof", "Windows SSPI", "Cache hits", "30 AD exchanges"} {
+		"not authentication proof", "Windows SSPI", "Cache hits", "30 AD exchanges",
+	} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("missing %q", expected)
 		}
@@ -131,8 +137,10 @@ func TestEndpointReportIsConcurrentAndServerAttributed(t *testing.T) {
 }
 
 func TestDiagnosticHooksAreOptInAndPreserveSDKRouting(t *testing.T) {
-	o := operationOptions{commandFlags: commandFlags{auth: "auto", domain: "corp.example", realm: "CORP.EXAMPLE", dnsProbeZone: "example.com",
-		ccache: filepath.Join(t.TempDir(), "cache")}}
+	o := operationOptions{commandFlags: commandFlags{
+		auth: "auto", domain: "corp.example", realm: "CORP.EXAMPLE", dnsProbeZone: "example.com",
+		ccache: filepath.Join(t.TempDir(), "cache"),
+	}}
 	settings, err := adOptions(o)
 	if err != nil {
 		t.Fatal(err)
@@ -172,8 +180,10 @@ func TestDiagnosticHooksAreOptInAndPreserveSDKRouting(t *testing.T) {
 func TestDNSFailureDiagnosticsAreSupplementary(t *testing.T) {
 	var output bytes.Buffer
 	report := newTestReport(&output, true)
-	settings, err := adOptions(operationOptions{commandFlags: commandFlags{auth: "auto", domain: "corp.example", realm: "CORP.EXAMPLE",
-		ccache: filepath.Join(t.TempDir(), "cache"), dnsProbeZone: "example.com"}, report: report})
+	settings, err := adOptions(operationOptions{commandFlags: commandFlags{
+		auth: "auto", domain: "corp.example", realm: "CORP.EXAMPLE",
+		ccache: filepath.Join(t.TempDir(), "cache"), dnsProbeZone: "example.com",
+	}, report: report})
 	if err != nil {
 		t.Fatal(err)
 	}

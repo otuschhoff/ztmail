@@ -28,14 +28,16 @@ const (
 	TLSOff      TLSMode = "off"
 )
 
-type AuthMode = mail.AuthMode
-type RootMode = mail.RootMode
-type CASelector = mail.CASelector
-type CASelectorKind = mail.CASelectorKind
-type ServerTrust = mail.ServerTrust
-type AuthenticationResult = mail.AuthenticationResult
-type CertificateInfo = mail.CertificateInfo
-type ServerVerificationInfo = mail.ServerVerificationInfo
+type (
+	AuthMode               = mail.AuthMode
+	RootMode               = mail.RootMode
+	CASelector             = mail.CASelector
+	CASelectorKind         = mail.CASelectorKind
+	ServerTrust            = mail.ServerTrust
+	AuthenticationResult   = mail.AuthenticationResult
+	CertificateInfo        = mail.CertificateInfo
+	ServerVerificationInfo = mail.ServerVerificationInfo
+)
 
 const (
 	AuthGSSAPI          = mail.AuthGSSAPI
@@ -146,6 +148,7 @@ func (s *borrowedSession) ticket(ctx context.Context, spn string) error {
 	_, err := s.Lease.ServiceTicket(ctx, spn)
 	return err
 }
+
 func (s *borrowedSession) canonical(ctx context.Context, identity kerberos.Identity) (mail.CanonicalMailbox, error) {
 	return mail.LookupCanonicalMail(ctx, s.Client, identity, s.ldapRaceCandidates)
 }
@@ -217,7 +220,8 @@ func New(o Options) (*Client, error) {
 	if o.Timeout < 0 {
 		return nil, errors.New("timeout must be positive")
 	}
-	prepared, err := mail.PrepareAuthentication(mail.Config{Auth: o.Auth, ClientCertificate: o.ClientCertificate,
+	prepared, err := mail.PrepareAuthentication(mail.Config{
+		Auth: o.Auth, ClientCertificate: o.ClientCertificate,
 		ServerTrust: o.ServerTrust, TLSMode: string(o.TLS),
 		Relay:          "",
 		Hello:          "",
@@ -238,7 +242,8 @@ func New(o Options) (*Client, error) {
 	if o.LDAPRaceCandidates < 0 || o.LDAPRaceCandidates > 8 {
 		return nil, errors.New("LDAPRaceCandidates must be between 0 and 8")
 	}
-	client := &Client{options: o, preparedTrust: prepared,
+	client := &Client{
+		options: o, preparedTrust: prepared,
 		acquire:  nil,
 		resolver: nil,
 	}
@@ -249,8 +254,10 @@ func New(o Options) (*Client, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &borrowedSession{ADBackend: mail.ADBackend{Client: o.AD, Lease: lease},
-				ldapRaceCandidates: o.LDAPRaceCandidates}, nil
+			return &borrowedSession{
+				ADBackend:          mail.ADBackend{Client: o.AD, Lease: lease},
+				ldapRaceCandidates: o.LDAPRaceCandidates,
+			}, nil
 		}
 	}
 	return client, nil
@@ -422,7 +429,8 @@ func (c *Client) submit(
 	result Result,
 	backend mail.Resolver,
 ) (Result, error) {
-	err := mail.Deliver(ctx, mail.Config{Relay: c.options.Relay, Hello: c.options.Hostname, SPN: c.options.SPN,
+	err := mail.Deliver(ctx, mail.Config{
+		Relay: c.options.Relay, Hello: c.options.Hostname, SPN: c.options.SPN,
 		Port: c.options.Port, TLSMode: string(c.options.TLS), Timeout: c.options.Timeout,
 		From: result.From, Test: test, Report: report,
 		Auth: c.options.Auth, ClientCertificate: c.options.ClientCertificate, ServerTrust: c.options.ServerTrust,

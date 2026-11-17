@@ -51,8 +51,10 @@ func TestSMTPRequiredOutputFailure(t *testing.T) {
 			security := &fakeSecurity{offer: []byte{1, 0, 0, 0}}
 			backend := &fakeBackend{security: security, address: netip.MustParseAddr("127.0.0.1")}
 			writer := outputFailureWriter{match: stage, cause: cause}
-			o := options{relay: "relay.example.test", hello: "host.example.test", port: listener.Addr().(*net.TCPAddr).Port,
-				from: "from@example.test", timeout: time.Second, tlsMode: "off", testMail: true, report: NewTestReport(writer, true)}
+			o := options{
+				relay: "relay.example.test", hello: "host.example.test", port: listener.Addr().(*net.TCPAddr).Port,
+				from: "from@example.test", timeout: time.Second, tlsMode: "off", testMail: true, report: NewTestReport(writer, true),
+			}
 			err = deliver(context.Background(), o, []string{"to@example.test"}, nil, backend, writer)
 			listener.Close()
 			result := <-results
@@ -105,8 +107,10 @@ func TestSMTPWarningOutputFailure(t *testing.T) {
 			if short {
 				cause = io.ErrShortWrite
 			}
-			o := options{relay: "relay.example.test", hello: "host.example.test", port: listener.Addr().(*net.TCPAddr).Port,
-				from: "from@example.test", timeout: time.Second, tlsMode: "off"}
+			o := options{
+				relay: "relay.example.test", hello: "host.example.test", port: listener.Addr().(*net.TCPAddr).Port,
+				from: "from@example.test", timeout: time.Second, tlsMode: "off",
+			}
 			backend := &fakeBackend{security: &fakeSecurity{offer: []byte{1, 0, 0, 0}}, address: netip.MustParseAddr("127.0.0.1")}
 			err = deliver(context.Background(), o, []string{"to@example.test"}, []byte("Subject: test\r\n\r\nbody\r\n"), backend, writer)
 			result := <-results
@@ -147,8 +151,10 @@ func TestSMTPOutputFailureDuringTestmailRendering(t *testing.T) {
 	report.EnableDebug()
 	report.tlsDetails = []table.Row{{"Status", gate}}
 	backend := &fakeBackend{security: &fakeSecurity{offer: []byte{1, 0, 0, 0}}, address: netip.MustParseAddr("127.0.0.1")}
-	o := options{relay: "relay.example.test", hello: "host.example.test", port: listener.Addr().(*net.TCPAddr).Port,
-		from: "from@example.test", timeout: 5 * time.Second, tlsMode: "off", testMail: true, report: report}
+	o := options{
+		relay: "relay.example.test", hello: "host.example.test", port: listener.Addr().(*net.TCPAddr).Port,
+		from: "from@example.test", timeout: 5 * time.Second, tlsMode: "off", testMail: true, report: report,
+	}
 	delivered := make(chan error, 1)
 	workers.Go(func() {
 		delivered <- deliver(context.Background(), o, []string{"to@example.test"}, nil, backend, writer)

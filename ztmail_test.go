@@ -34,8 +34,10 @@ func testAD(t testing.TB) *adclient.Client {
 	ad, err := adclient.NewAD(adclient.ADOptions{
 		DNS:   addns.Options{Domain: "corp.example", RecursionProbeZone: "example.com"},
 		Trust: trust, Protection: "tls",
-		Credentials: kerberos.Options{Source: kerberos.SourceCCache, Realm: "CORP.EXAMPLE",
-			CCache: filepath.Join(t.TempDir(), "missing-cache")},
+		Credentials: kerberos.Options{
+			Source: kerberos.SourceCCache, Realm: "CORP.EXAMPLE",
+			CCache: filepath.Join(t.TempDir(), "missing-cache"),
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -116,8 +118,10 @@ func TestRealBorrowedADFailureDoesNotCloseOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := client.Send(context.Background(), Message{Recipients: []string{"user@corp.example"},
-		Data: []byte("Subject: test\r\n\r\nBody.\r\n")})
+	result, err := client.Send(context.Background(), Message{
+		Recipients: []string{"user@corp.example"},
+		Data:       []byte("Subject: test\r\n\r\nBody.\r\n"),
+	})
 	if err == nil || result.Accepted {
 		t.Fatal("missing cache unexpectedly authenticated")
 	}
@@ -143,6 +147,7 @@ type fakeSession struct {
 func (s *fakeSession) Resolve(context.Context, string) ([]netip.Addr, error) {
 	return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 }
+
 func (s *fakeSession) NewSecurityContext(context.Context, string, *tls.ConnectionState) (mail.SecurityContext, error) {
 	s.contexts.Add(1)
 	return &fakeContext{cleanupErr: s.cleanupErr}, s.securityErr
@@ -301,12 +306,14 @@ func TestSendAndOwnership(t *testing.T) {
 			}
 			port, wire := server(t, mode)
 			client.options.Port = port
-			message := Message{Recipients: []string{"recipient@corp.example"},
+			message := Message{
+				Recipients: []string{"recipient@corp.example"},
 				Data: []byte(
 					"From: original@corp.example\r\nSender: original@corp.example\r\n" +
 						"Bcc: blind@corp.example\r\nSubject: test\r\n\r\n.\r\nBody.\r\n",
 				),
-				ReadRecipients: true}
+				ReadRecipients: true,
+			}
 			if mode == "override" {
 				message.From = "override@corp.example"
 			} else if mode == "null" {
@@ -463,8 +470,10 @@ func TestHostMissingMailboxRequiresSenderForSubmission(t *testing.T) {
 	s := newSession()
 	s.hostWithoutMail = true
 	client := testClient(t, s)
-	result, err := client.Send(t.Context(), Message{Recipients: []string{"recipient@corp.example"},
-		Data: []byte("Subject: test\r\n\r\nBody.\r\n")})
+	result, err := client.Send(t.Context(), Message{
+		Recipients: []string{"recipient@corp.example"},
+		Data:       []byte("Subject: test\r\n\r\nBody.\r\n"),
+	})
 	if err == nil || !strings.Contains(err.Error(), "specify Message.From") || result.Accepted ||
 		s.contexts.Load() != 0 {
 		t.Fatalf("host submitted without a sender: %+v %v", result, err)
@@ -508,7 +517,8 @@ func TestValidationBeforeCredentialAcquisition(t *testing.T) {
 		return nil, nil
 	}
 	for _, message := range []Message{
-		{}, {Data: []byte("Subject: malformed\nbody\n"), Recipients: []string{"user@corp.example"}},
+		{},
+		{Data: []byte("Subject: malformed\nbody\n"), Recipients: []string{"user@corp.example"}},
 		{Data: []byte("Subject: valid\n\nbody\n"), Recipients: []string{"invalid\r\nrecipient"}},
 		{Data: []byte("Subject: valid\n\nbody\n"), From: "bad\r\nsender"},
 	} {
@@ -536,8 +546,10 @@ func TestAcquisitionFailureAndReportErrors(t *testing.T) {
 	client := testClient(t, newSession())
 	sourceErr := errors.New("SDK credential capacity reached")
 	client.acquire = func(context.Context) (session, error) { return nil, sourceErr }
-	result, err := client.Send(context.Background(), Message{Data: []byte("Subject: valid\n\nBody.\n"),
-		Recipients: []string{"user@corp.example"}})
+	result, err := client.Send(context.Background(), Message{
+		Data:       []byte("Subject: valid\n\nBody.\n"),
+		Recipients: []string{"user@corp.example"},
+	})
 	if !errors.Is(err, sourceErr) || result.Accepted {
 		t.Fatalf("acquisition failure lost: %v", err)
 	}
@@ -579,8 +591,10 @@ func TestCredentialFailuresReleaseLease(t *testing.T) {
 			}
 			client := testClient(t, s)
 			client.options.Timeout = 10 * time.Millisecond
-			_, err := client.Send(context.Background(), Message{Recipients: []string{"user@corp.example"},
-				Data: []byte("Subject: valid\n\nBody.\n")})
+			_, err := client.Send(context.Background(), Message{
+				Recipients: []string{"user@corp.example"},
+				Data:       []byte("Subject: valid\n\nBody.\n"),
+			})
 			if err == nil || s.releases.Load() != 1 {
 				t.Fatalf("lease leak: %v", err)
 			}
@@ -653,8 +667,10 @@ func TestConcurrentCallsUseIndependentLeasesAndContexts(t *testing.T) {
 	var wg sync.WaitGroup
 	for range count {
 		wg.Go(func() {
-			result, err := client.Send(context.Background(), Message{Data: []byte("Subject: concurrent\n\nBody.\n"),
-				Recipients: []string{"user@corp.example"}})
+			result, err := client.Send(context.Background(), Message{
+				Data:       []byte("Subject: concurrent\n\nBody.\n"),
+				Recipients: []string{"user@corp.example"},
+			})
 			if err != nil || !result.Accepted {
 				t.Errorf("send=%+v err=%v", result, err)
 			}

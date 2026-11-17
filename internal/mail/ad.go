@@ -29,8 +29,9 @@ type ADResolver struct {
 }
 
 func (s ADResolver) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
-	return (&ADBackend{Client: s.Client,
-		Lease: nil,
+	return (&ADBackend{
+		Client: s.Client,
+		Lease:  nil,
 	}).Resolve(ctx, host)
 }
 
@@ -57,7 +58,8 @@ func CanonicalMail(
 		address, mailErr = canonicalQuotedMail(entry)
 	}
 	if !errors.Is(mailErr, directory.ErrMissingAttribute) {
-		return CanonicalMailbox{Address: address,
+		return CanonicalMailbox{
+			Address:         address,
 			HostWithoutMail: false,
 		}, mailErr
 	}
@@ -66,8 +68,9 @@ func CanonicalMail(
 		return CanonicalMailbox{}, fmt.Errorf("host objectClass metadata: %w", err)
 	}
 	if host {
-		return CanonicalMailbox{HostWithoutMail: true,
-			Address: "",
+		return CanonicalMailbox{
+			HostWithoutMail: true,
+			Address:         "",
 		}, nil
 	}
 	return CanonicalMailbox{}, mailErr

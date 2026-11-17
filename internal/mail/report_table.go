@@ -305,7 +305,8 @@ func (t reportTable) cellKey(row table.Row, column int) string {
 }
 
 func formatReportCell(value, key string, format reportFormat, color bool, domain string) (result string) {
-	formatter := reportFormatter{format: format, color: color, domain: domain,
+	formatter := reportFormatter{
+		format: format, color: color, domain: domain,
 		domainPattern: nil,
 	}
 	return formatter.formatReportCell(value, key)
@@ -468,7 +469,8 @@ func htmlMonospace(styled string) string {
 }
 
 func formatHTMLTechnical(value, domain string) string {
-	formatter := reportFormatter{format: reportHTML, domain: domain,
+	formatter := reportFormatter{
+		format: reportHTML, domain: domain,
 		color:         false,
 		domainPattern: nil,
 	}
@@ -494,7 +496,8 @@ func formatDomain(value string, format reportFormat, color bool, domain string) 
 		}
 		return value
 	}
-	formatter := reportFormatter{format: format, color: color, domain: domain,
+	formatter := reportFormatter{
+		format: format, color: color, domain: domain,
 		domainPattern: nil,
 	}
 	return formatter.formatDomain(value)

@@ -13,12 +13,13 @@ import (
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
+	"golang.org/x/term"
+
 	"github.com/otuschhoff/adbind/ad/addns"
 	"github.com/otuschhoff/adbind/ad/discovery"
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/observe"
-	"golang.org/x/term"
 )
 
 type TestReport struct {
@@ -415,7 +416,8 @@ func cloneReportRows(rows []table.Row) []table.Row {
 }
 
 func (r *TestReport) summaryTable() reportTable {
-	t := reportTable{configs: []table.ColumnConfig{softWrappedReportColumn(reportDetailColumn, reportDetailWidth)},
+	t := reportTable{
+		configs:        []table.ColumnConfig{softWrappedReportColumn(reportDetailColumn, reportDetailWidth)},
 		header:         nil,
 		rows:           nil,
 		currentDateUTC: "",
@@ -538,10 +540,11 @@ func (r *TestReport) renderTables(format reportFormat, tables reportTables) stri
 }
 
 func (r *TestReport) issuesTable() reportTable {
-	t := reportTable{header: table.Row{"Check", "Result / details"}, configs: []table.ColumnConfig{
-		softWrappedReportColumn(1, reportLabelWidth),
-		softWrappedReportColumn(reportDetailColumn, reportDetailWidth),
-	},
+	t := reportTable{
+		header: table.Row{"Check", "Result / details"}, configs: []table.ColumnConfig{
+			softWrappedReportColumn(1, reportLabelWidth),
+			softWrappedReportColumn(reportDetailColumn, reportDetailWidth),
+		},
 		rows:           nil,
 		currentDateUTC: "",
 	}

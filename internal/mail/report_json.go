@@ -44,7 +44,8 @@ func (r *TestReport) jsonSnapshotTables(tables reportTables) ([]byte, error) {
 		Tables: nil,
 	}
 	appendTable := func(id, title string, source reportTable) {
-		result := jsonReportTable{ID: id, Title: title, Rows: make([][]string, len(source.rows)),
+		result := jsonReportTable{
+			ID: id, Title: title, Rows: make([][]string, len(source.rows)),
 			Columns: nil,
 		}
 		if source.header == nil {

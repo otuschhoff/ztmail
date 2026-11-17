@@ -50,8 +50,10 @@ func (e *callbackReportError) Error() string {
 
 func TestReportWriterReentry(t *testing.T) {
 	if mode := os.Getenv("ZTMAIL_REPORT_WRITER_CALLBACK"); mode != "" {
-		writer := &callbackReportWriter{recursive: strings.Contains(mode, "recursive"),
-			fail: mode == "line-error" || mode == "finish-error"}
+		writer := &callbackReportWriter{
+			recursive: strings.Contains(mode, "recursive"),
+			fail:      mode == "line-error" || mode == "finish-error",
+		}
 		verbose := strings.HasPrefix(mode, "line")
 		report := NewTestReport(writer, verbose)
 		writer.report = report
@@ -104,8 +106,10 @@ func TestReportWriterReentry(t *testing.T) {
 		}
 		return
 	}
-	for _, mode := range []string{"line-value", "finish-value", "line-recursive", "finish-recursive", "slow-value",
-		"line-error", "finish-error", "finish-operation-error"} {
+	for _, mode := range []string{
+		"line-value", "finish-value", "line-recursive", "finish-recursive", "slow-value",
+		"line-error", "finish-error", "finish-operation-error",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 			defer cancel()

@@ -128,7 +128,7 @@ func TestLoadServerCAsRejectsMalformedEntries(t *testing.T) {
 		} {
 			t.Run(tt.name+"/"+position.name, func(t *testing.T) {
 				path := filepath.Join(t.TempDir(), "roots.pem")
-				if err := os.WriteFile(path, []byte(position.prefix+tt.pem+position.suffix), 0600); err != nil {
+				if err := os.WriteFile(path, []byte(position.prefix+tt.pem+position.suffix), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				got, err := LoadServerCAs(path)
@@ -161,7 +161,7 @@ func TestLoadServerCAsValidBundles(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "roots.pem")
-			if err := os.WriteFile(path, []byte(tt.pem), 0600); err != nil {
+			if err := os.WriteFile(path, []byte(tt.pem), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			got, err := LoadServerCAs(path)

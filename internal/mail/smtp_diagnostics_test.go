@@ -53,8 +53,10 @@ func TestSMTPFinalAuthFailureIsNotReportedAsQuitFailure(t *testing.T) {
 		results <- serveSMTPAuthReply(conn, false, false, nil, "535 5.7.8 Authentication rejected")
 	}()
 	var output bytes.Buffer
-	o := options{testMode: true, report: NewTestReport(&output, true), relay: "relay.example.test",
-		port: listener.Addr().(*net.TCPAddr).Port, hello: "host.example.test", tlsMode: "off", timeout: 3 * time.Second}
+	o := options{
+		testMode: true, report: NewTestReport(&output, true), relay: "relay.example.test",
+		port: listener.Addr().(*net.TCPAddr).Port, hello: "host.example.test", tlsMode: "off", timeout: 3 * time.Second,
+	}
 	security := &fakeSecurity{offer: []byte{1, 0, 0, 0}}
 	backend := &fakeBackend{security: security, address: netip.MustParseAddr("127.0.0.1")}
 	err = deliver(context.Background(), o, nil, nil, backend, &output)
@@ -101,8 +103,10 @@ func TestSMTPTestAuthenticatesWithoutSendingEmail(t *testing.T) {
 			}()
 			port := listener.Addr().(*net.TCPAddr).Port
 			var output bytes.Buffer
-			o := options{testMode: true, report: NewTestReport(&output, true), relay: "relay.corp.example", port: port,
-				hello: "host.corp.example", spn: "smtp/relay.corp.example", tlsMode: "off", timeout: 3 * time.Second}
+			o := options{
+				testMode: true, report: NewTestReport(&output, true), relay: "relay.corp.example", port: port,
+				hello: "host.corp.example", spn: "smtp/relay.corp.example", tlsMode: "off", timeout: 3 * time.Second,
+			}
 			o.report.EnableDebug()
 			if mode == "starttls-missing" {
 				o.tlsMode = "required"
@@ -130,9 +134,11 @@ func TestSMTPTestAuthenticatesWithoutSendingEmail(t *testing.T) {
 				if err != nil || result.err != nil {
 					t.Fatalf("client=%v server=%v", err, result.err)
 				}
-				for _, expected := range []string{"[OK] Relay DNS lookup", "[OK] SMTP TCP connection", "[OK] SMTP greeting",
+				for _, expected := range []string{
+					"[OK] Relay DNS lookup", "[OK] SMTP TCP connection", "[OK] SMTP greeting",
 					"[OK] SMTP EHLO", "[OK] GSSAPI mutual authentication", "[OK] GSSAPI SASL negotiation",
-					"[OK] SMTP AUTH GSSAPI", "[OK] SMTP QUIT", "[OK] GSSAPI cleanup"} {
+					"[OK] SMTP AUTH GSSAPI", "[OK] SMTP QUIT", "[OK] GSSAPI cleanup",
+				} {
 					if !strings.Contains(output.String(), expected) {
 						t.Fatalf("missing %q in %s", expected, &output)
 					}
@@ -165,16 +171,18 @@ func TestSMTPTestTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "localhost"},
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "localhost"},
 		DNSNames: []string{"localhost"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, publicKey, privateKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	certPath := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: privateKey}}}
@@ -266,8 +274,10 @@ func TestSMTPTestTLSHelper(t *testing.T) {
 		tlsMode = "implicit"
 	}
 	report := NewTestReport(os.Stdout, true)
-	o := options{testMode: true, report: report, relay: "localhost", hello: "host.corp.example", spn: "smtp/localhost",
-		port: port, tlsMode: tlsMode, timeout: 3 * time.Second}
+	o := options{
+		testMode: true, report: report, relay: "localhost", hello: "host.corp.example", spn: "smtp/localhost",
+		port: port, tlsMode: tlsMode, timeout: 3 * time.Second,
+	}
 	backend := &fakeBackend{security: &fakeSecurity{offer: []byte{1, 0, 0, 0}}, address: netip.MustParseAddr("127.0.0.1")}
 	err = deliver(context.Background(), o, nil, nil, backend, os.Stdout)
 	if mode == "untrusted" {
@@ -288,8 +298,10 @@ func TestSMTPTestTLSHelper(t *testing.T) {
 		t.Fatalf("missing verified certificate CN/expiry/strength: %q", value)
 	}
 	report.EnableDebug()
-	for _, want := range []string{"Server TLS certificate / connection", "Ed25519", "Cipher suite",
-		tls.CipherSuiteName(backend.state.CipherSuite), backend.state.CurveID.String(), "~128bit"} {
+	for _, want := range []string{
+		"Server TLS certificate / connection", "Ed25519", "Cipher suite",
+		tls.CipherSuiteName(backend.state.CipherSuite), backend.state.CurveID.String(), "~128bit",
+	} {
 		if !strings.Contains(report.renderDebug(reportPlain), want) {
 			t.Errorf("missing verified TLS detail %q", want)
 		}
@@ -317,11 +329,15 @@ func TestCertificateLifetime(t *testing.T) {
 			t.Errorf("remaining %s: got %q, want %q", tc.remaining, got, tc.want)
 		}
 	}
-	leaf := &x509.Certificate{Subject: pkix.Name{CommonName: "smtp.corp.example"}, NotAfter: now.Add(69 * 24 * time.Hour),
-		PublicKey: ed25519.PublicKey(make([]byte, ed25519.PublicKeySize))}
-	state := tls.ConnectionState{Version: tls.VersionTLS13, CipherSuite: tls.TLS_AES_128_GCM_SHA256,
+	leaf := &x509.Certificate{
+		Subject: pkix.Name{CommonName: "smtp.corp.example"}, NotAfter: now.Add(69 * 24 * time.Hour),
+		PublicKey: ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)),
+	}
+	state := tls.ConnectionState{
+		Version: tls.VersionTLS13, CipherSuite: tls.TLS_AES_128_GCM_SHA256,
 		CurveID: tls.X25519, VerifiedChains: [][]*x509.Certificate{{leaf}},
-		PeerCertificates: []*x509.Certificate{leaf, {NotAfter: now.Add(365 * 24 * time.Hour)}}}
+		PeerCertificates: []*x509.Certificate{leaf, {NotAfter: now.Add(365 * 24 * time.Hour)}},
+	}
 	if got := tlsTransportSummary(state, now); got != "OK (CN=smtp.corp.example; +69 days; TLS1.3 ~128bit)" {
 		t.Fatalf("wrong leaf certificate summary: %s", got)
 	}
@@ -332,5 +348,4 @@ func TestCertificateLifetime(t *testing.T) {
 	if got := tlsTransportSummary(tls.ConnectionState{}, now); got != "OK (CN unavailable; expiry unavailable; TLS unavailable strength unavailable)" {
 		t.Fatalf("wrong missing-certificate summary: %s", got)
 	}
-
 }

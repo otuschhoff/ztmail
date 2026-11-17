@@ -30,7 +30,21 @@ initialization/readability findings from approved production and test debt.
 Phase 10 is also complete under its approved measured-simplification scope;
 its [execution record](#phase-10-execution-record) accounts for all 37 diagnostic
 identities and the three approved fixture-only allocation dispositions.
-Phase 11 is next; the complete backlog is not yet a clean full-tree gate.
+Phase 11 remains open. Its approved analysis-repair/formatting preparatory
+slice is complete; the complete backlog is not yet a clean full-tree gate.
+
+**Latest lint status (2026-11-17):** the
+[approved preparatory slice](#approved-analysis-repair-and-formatting-slice-2026-11-17)
+repairs NilAway scope/pinning, restores native-tag/test coverage and complete
+reporting, and eliminates all gofumpt/gci findings. Full reports now contain
+**600/595/595 findings**, with **72/71/72 fixed-baseline findings**, on
+Linux/Windows/Darwin. All three gates still fail: formatting exposes 45
+previously existing findings to diff-line gating on each platform, without
+introducing a new full-report diagnostic identity. The user's new analyzer
+selection, opt-in struct enforcement and exclusions are explicitly retained.
+The [initial updated-policy reassessment](#updated-lint-policy-reassessment-2026-11-17)
+and earlier phase counts/gates remain historical evidence under their recorded
+configurations, not current clean-gate claims.
 
 The executive assessment and finding evidence describe the review baseline,
 not an assertion that already resolved defects remain in current code.
@@ -1829,6 +1843,10 @@ phase execution records retain exact regression/measurement and commit details.
 ## Post-Phase-6 lint adoption assessment
 
 **Assessment date:** 2026-11-16. **Source baseline:** `10f974b` (prepared 0.3.2).
+This section records the original adoption policy. The later
+[2026-11-17 reassessment](#updated-lint-policy-reassessment-2026-11-17)
+supersedes its configuration and current-backlog descriptions, not its
+historical execution evidence.
 The user explicitly selected a fixed-baseline gate for new findings, with full
 existing-backlog reporting and remediation phases. This supersedes the earlier
 decision not to add optional linters; it does not authorize an indiscriminate
@@ -1836,8 +1854,8 @@ auto-fix, suppression wave, dependency upgrade or application-behavior change.
 
 ### Tooling, scope and measured results
 
-[Configuration](../.golangci.yml) enables exactly the 23 requested names.
-[Custom build configuration](../.custom-gcl.yml) pins golangci-lint **v2.15.0**
+At adoption, [configuration](../.golangci.yml) enabled exactly the 23 requested names.
+[Custom build configuration](../.custom-gcl.yml) pinned golangci-lint **v2.15.0**
 and NilAway **v0.0.0-20261112030514-ccd005690d1e**, importing
 `go.uber.org/nilaway/cmd/gclplugin`. `exhaustruct_v5` is the actual built-in
 v5 analyzer, not the older `exhaustruct` or an alias. NilAway is a compiled-in
@@ -1977,6 +1995,9 @@ Phase 11 remains open and requires its own approved disposition/gate change:
    **Exit:** exact output/error identity remains tested; claimed CPU/RAM gains
    have measurements; full race/vet and three-platform lint gates pass.
 5. **Phase 11 - retire the adoption baseline.**
+   The approved analysis-repair/formatting preparatory slice is complete,
+   as [recorded below](#approved-analysis-repair-and-formatting-slice-2026-11-17);
+   baseline retirement and semantic-disposition work remain open.
    Reconcile the full report against every disposition. Once the full tree is
    clean or individually justified under an approved narrow policy, replace the
    diff-line gate with a strict full-report gate. Do not periodically move the
@@ -2641,6 +2662,317 @@ approved fixture dispositions. **Phase 10 is complete; Phase 11 is next.**
 Retiring the adoption baseline requires Phase 11's separate complete-backlog
 reconciliation and approval; this closeout does not authorize hiding the
 remaining 2,196/2,192/2,191 raw occurrences. No push, tag or release is included.
+
+## Updated lint policy reassessment (2026-11-17)
+
+**Historical snapshot:** this section records the user's replacement policy
+before the subsequently approved
+[analysis-repair/formatting slice](#approved-analysis-repair-and-formatting-slice-2026-11-17).
+Its coverage gaps and totals are not the current configuration/results.
+
+**Application source:** `f0cf378`, unchanged since the Phase 10 closeout.
+**Scope:** rerun the user's uncommitted lint/build configuration and update this
+review only. No analyzer fix, source rewrite, configuration correction,
+dependency-manifest change, commit or baseline advancement is part of this
+reassessment.
+
+The measured configuration fingerprints are:
+
+- `.golangci.yml` SHA256:
+  `b2562dc18df85f2568cc0f9bcb502bb0bb8066523eb97085567cb487c612ffeb`
+- `.custom-gcl.yml` SHA256:
+  `7cd0dc923b88f2909a77b88969b548bad6eeb9afcc1ebd2d0bf801834be4fcf9`
+
+### Actual tool and coverage changes
+
+Schema verification and the custom rebuild both succeeded. The rebuilt binary
+uses Go **1.26.9**, golangci-lint **v2.15.0**, and resolved NilAway
+**v0.0.0-20261112030514-ccd005690d1e**. The build request is now `latest` rather
+than that immutable NilAway version; this run happened to resolve the same
+revision, but a future rebuild need not. Application module versions did not
+change.
+
+All three actual inventories match **37 enabled linters**, plus the two
+configured formatters, **gofumpt** and **gci**. Relative to the Phase 10 policy,
+27 linters were added and 13 removed. The new rules add vet/staticcheck,
+wrapping/error checks, assertion/lifecycle checks, interface/global/return
+policies, nesting, package hygiene and API documentation/style checks.
+The removed analyzers are cyclop, exptostd, funcorder, funlen, goconst, lll,
+mnd, modernize, nilnil, perfsprint, prealloc, sloglint and usestdlibvars.
+An absent finding from one of these disabled analyzers is not a resolved
+historical disposition.
+
+Other material coverage changes:
+
+- **NilAway is enabled but not meaningfully scoped to this project.** Its
+  `include-pkgs` is the template `github.com/your-org/your-repo`, not
+  `github.com/otuschhoff/ztmail`. The previous explicit test-file inclusion
+  setting is also absent. Zero NilAway findings must not be used as evidence
+  of a clean project nil-flow analysis.
+- **Struct initialization is opt-in.** `exhaustruct_v5.explicit-mode` is now
+  true; no `exhaustruct:enforce` annotation exists in application/test Go
+  sources. Tests are also explicitly excluded from this analyzer. Zero
+  exhaustruct findings do not establish the old full-initialization policy or
+  resolve the retained 787 test occurrences.
+- **Tests remain in analysis**, as shown by their reported findings, but
+  gocognit, gochecknoglobals, wrapcheck, exhaustruct_v5 and forbidigo now have
+  explicit test exclusions. The previous explicit empty exclusion presets
+  were removed, so built-in default exclusions also apply.
+- **Production thresholds changed.** Gocognit is now 15 rather than 30;
+  nestif starts at 4 and interfacebloat's maximum is 5. Vet enables all of
+  its configured checks except fieldalignment, exposing shadowing findings
+  that the ordinary `go vet` command did not report.
+- **Scope and reporting changed.** The explicit `native_smoke` build tag is
+  gone; these runs cover ordinary platform builds, not the native-tag tests.
+  The timeout is five rather than fifteen minutes, module downloads are
+  read-only, and the previous unlimited/per-line reporting settings are gone.
+  Default issue caps and line deduplication now hide findings in the ordinary
+  reports.
+- **Formatting is part of the observed lint result.** Gofumpt/gci emitted
+  findings through `run`; this is not merely an unused formatter declaration.
+  The separate Make format check still uses gofmt and therefore does not
+  establish compliance with these stricter formatting/import-group rules.
+
+### Fresh measured results
+
+The normal [lint entrypoint](../.github/scripts/lint.sh) was executed serially
+for Linux, Windows and Darwin amd64, CGO disabled, with the updated configuration
+unchanged. All analysis completed; each fixed-`10f974b` gate exited **1 because
+of findings**, not a build, schema, timeout or analyzer-execution failure.
+
+To expose hidden volume, supplemental non-mutating runs used only these
+reporting overrides:
+
+```text
+--max-issues-per-linter=0 --max-same-issues=0 --uniq-by-line=false
+```
+
+They retain the new analyzer selection, thresholds, exclusions and build
+scope. They are **uncapped under the current policy**, not the old strict
+profile or an exclusion-free audit. Informational runs explicitly use
+`--issues-exit-code=0`; their exit zero is not a clean-quality result.
+Supplemental uncapped gates still exit 1.
+
+| Result | Linux | Windows | Darwin |
+| --- | ---: | ---: | ---: |
+| Normal `full.json` displayed occurrences | 333 | 332 | 331 |
+| Uncapped `uncapped.json` occurrences | **684** | **677** | **679** |
+| Uncapped production / test occurrences | 321 / 363 | 320 / 357 | 321 / 358 |
+| Normal `new.json` fixed-baseline occurrences | 27 | 26 | 27 |
+| Uncapped `uncapped-new.json` fixed-baseline occurrences | **45** | **44** | **45** |
+| Uncapped gated production / test occurrences | 37 / 8 | 36 / 8 | 37 / 8 |
+| Configured and uncapped gate result | **FAIL** | **FAIL** | **FAIL** |
+
+These are platform occurrences, not distinct bugs. In particular, comparing
+333 displayed or 684 uncapped Linux findings with Phase 10's 2,196 would
+misrepresent a policy/filtering change as source remediation. No application
+code changed between those measurements. Default caps can also change which
+representative diagnostics appear; `full.json` is no longer a complete
+backlog despite its filename.
+
+The complete current-policy uncapped breakdown is:
+
+| Analyzer / formatter | Linux | Windows | Darwin |
+| --- | ---: | ---: | ---: |
+| errcheck | 69 | 68 | 68 |
+| errorlint | 5 | 5 | 5 |
+| exhaustive | 4 | 4 | 4 |
+| forcetypeassert | 35 | 35 | 35 |
+| gci | 13 | 13 | 13 |
+| gochecknoglobals | 8 | 8 | 8 |
+| gocognit | 40 | 40 | 40 |
+| gocritic | 5 | 5 | 5 |
+| gofumpt | 73 | 72 | 73 |
+| gosec | 55 | 56 | 53 |
+| govet | 101 | 99 | 99 |
+| ireturn | 8 | 8 | 8 |
+| nakedret | 34 | 34 | 34 |
+| nestif | 28 | 28 | 28 |
+| nonamedreturns | 19 | 18 | 19 |
+| revive | 85 | 85 | 85 |
+| staticcheck | 20 | 20 | 20 |
+| wrapcheck | 82 | 79 | 82 |
+
+Other enabled linters emitted no finding within the effective scope; this is
+not proof that excluded, opt-in or incorrectly scoped code was checked.
+The uncapped Linux/Darwin gate has one errorlint, 18 gofumpt, three govet,
+three ireturn, two nestif, three nonamedreturns, six revive, four staticcheck
+and five wrapcheck occurrences. Windows differs only by one fewer
+nonamedreturns occurrence. There is no clean-gate claim for this policy.
+
+### Remediation implications and Phase 11 boundary
+
+1. **Approve the intended analysis contract before changing source.** Correct
+   or explicitly accept the NilAway scope, pin-versus-latest choice, opt-in
+   struct policy, test/default exclusions, native-tag coverage and issue caps.
+   This reassessment records those choices as found; it does not silently
+   restore or weaken either policy.
+2. **Triage all 45/44/45 uncapped gated occurrences, not just displayed
+   representatives.** Separate formatting/documentation and API-style rules
+   from confirmed correctness problems. Do not equate every diagnostic with
+   a bug or an exploitable vulnerability.
+3. **Preserve characterized exceptions.** The new errorlint warning at
+   [smtp_connection.go](../internal/mail/smtp_connection.go) compares the bare
+   `net.ErrClosed` sentinel deliberately. Phase 7 tests require wrapped/joined
+   independent close failures to remain visible; blindly replacing this with
+   `errors.Is` would violate that disposition. Similarly, named results used
+   by deferred cleanup must not lose error propagation merely to satisfy
+   nonamedreturns/nakedret.
+4. **Stage any authorized formatting separately from semantic changes.**
+   Gofumpt/gci normalization, exported API comments, interface returns,
+   shadowing/wrapping policies and production complexity need their own
+   reviewed corrections or explicit dispositions. No such fix is included
+   in this measurement-only request.
+5. **Do not retire or move the adoption baseline yet.** Phase 11 now needs a
+   reconciliation under the approved updated profile, including a decision
+   on how historical findings disabled or excluded by this policy are
+   represented. Historical Phases 7-10 remain complete within their recorded
+   approved scopes; their old gates do not establish acceptance of new rules.
+
+Fresh normal and supplemental JSON/text reports are under
+[dist/lint/reports/](../dist/lint/reports/), with exact tool/configuration
+evidence retained in the session. No application tests, fuzzing, native smoke
+or performance measurements were rerun: application source is unchanged and
+the requested validation was the updated lint analysis. Make's lint
+prerequisite is currently failing. No application/configuration fix, commit,
+push, tag or release was performed.
+
+## Approved analysis repair and formatting slice (2026-11-17)
+
+**Starting application source:** `f0cf378`. **User-approved scope:** repair the
+identified configuration prerequisites and perform formatting-only cleanup.
+This is a preparatory slice, not completion of Phase 11 or authorization to
+silence the remaining semantic/API-policy findings.
+
+### Approved inventory and policy
+
+- **Structural:** run only the configured gofumpt/gci formatters over all
+  **123 tracked Go files**, including platform adapters and native-tag tests.
+  **74 files changed.** No manual application-logic rewrite, API rename,
+  signature change, helper extraction or new application/test abstraction.
+- **Behavioral:** change analysis coverage/reproducibility/reporting only.
+  NilAway now includes `github.com/otuschhoff/ztmail` and explicitly includes
+  test files. Its build version is re-pinned to the already-resolved
+  **v0.0.0-20261112030514-ccd005690d1e**; golangci-lint remains **v2.15.0**,
+  built with Go **1.26.9**. Explicit `tests: true` and `native_smoke` coverage
+  are restored. Issue caps and per-line deduplication are disabled, making
+  ordinary full/new reports complete within the configured analysis scope.
+  No application behavior change is intended or accepted.
+- **Measured optimization:** none. No benchmark or allocation improvement is
+  claimed for formatting.
+
+The user explicitly retained the **37-linter selection**, thresholds,
+opt-in-only exhaustruct policy, five explicit test exclusions and built-in
+default exclusions. No enforcement annotations, new suppressions, blanket
+exclusions or analyzer removals were added. Zero findings still do not certify
+excluded or unannotated struct surfaces. The adoption baseline remains
+`10f974b02c984122789c558e1ee594b49d1297cd`; neither the
+[lint entrypoint](../.github/scripts/lint.sh), [Makefile](../Makefile) nor CI
+entrypoints changed. Make/CI continue to consume the same configuration.
+Application dependencies and toolchain requirements are unchanged.
+
+Final configuration fingerprints:
+
+- `.golangci.yml` SHA256:
+  `e01f7c7fa6fe11409b4ad5b6c9c924bd05df04f32677c94c798dfdddcb0c9427`
+- `.custom-gcl.yml` SHA256:
+  `b4bfc2a0e80a7975c7034a300e97585e3e6232d5ee5f48c54f02439a4dfd919e`
+
+### Exact formatting and diagnostic results
+
+The repaired-policy baseline was measured **before** formatting, separately
+from the earlier ordinary-build/template-scope reassessment. Restoring real
+NilAway scope adds three known nil-flow diagnostics per platform; restoring
+native tests adds one nestif occurrence per platform and one Windows gosec
+occurrence. These coverage effects are not introduced application defects.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Repaired-policy full report before formatting | 688 | 682 | 683 |
+| Final full report | **600** | **595** | **595** |
+| Final full production / tests | 295 / 305 | 294 / 301 | 295 / 300 |
+| Gofumpt findings before / after | 73 / **0** | 72 / **0** | 73 / **0** |
+| Gci findings before / after | 13 / **0** | 13 / **0** | 13 / **0** |
+| Fixed-baseline findings before / after | 45 / **72** | 44 / **71** | 45 / **72** |
+| Final gated production / tests | 41 / 31 | 40 / 31 | 41 / 31 |
+| Previously existing findings newly exposed to gating | 45 | 45 | 45 |
+| New full-report diagnostic identities | **0** | **0** | **0** |
+| Final gate status | **FAIL (findings)** | **FAIL (findings)** | **FAIL (findings)** |
+
+Full-report comparison normalizes source coordinates and source-span line
+counts in diagnostic messages, not analyzer names, affected files or actual
+rule content. Every remaining nonformatter gated identity from before this
+slice is retained. The 18 gated formatter findings disappear, but changed
+formatting/import/declaration lines bring 45 existing full-report findings
+into the fixed-baseline diff on each platform. Thus the increased gated
+totals do not indicate new full-report defects; they also must not be hidden
+by moving the baseline or claiming a green incremental gate.
+
+Two additional revive diagnostics stop being emitted after gofumpt groups
+adjacent variable declarations:
+[ErrAcceptedOutput](../internal/mail/output.go) and
+[ErrRelayUnavailable](../internal/mail/smtp.go). **No API comments were added.**
+This is a formatter-induced reporting change, not two completed documentation
+fixes; the missing individual API documentation remains explicit debt.
+All other nonformatter full-report identities/counts are preserved.
+
+The final Linux/Darwin gate contains errorlint **1**, forcetypeassert **18**,
+gochecknoglobals **6**, gosec **6**, govet **5**, ireturn **3**, nestif **2**,
+nonamedreturns **3**, revive **16**, staticcheck **6** and wrapcheck **6**.
+Windows has one fewer nonamedreturns finding. The three known full-report
+NilAway flows remain visible on every platform; this slice does not reinterpret
+their guarded-path dispositions as confirmed panics.
+
+### Preservation proof and validation
+
+- Unchanged-source characterization passed before formatting: **1,670 passing
+  test/subtest events**, three skips.
+- An immutable pre-format source archive was compared against **all 123 files**.
+  ASTs match after normalizing only nonsemantic positions/comments, import
+  order, safe declaration grouping, equal-valued integer spelling and redundant
+  slice-element type spelling. Type-alias identity, variadic calls, declaration
+  order, constant/iota grouping, names, expressions, literal values and control
+  flow remain significant. Compiler/lint directives also match; this tree's
+  compiler directives are build constraints.
+- The equivalence checker passed **15 positive/negative controls**, including
+  rejection of changed integer values, nil-versus-empty slices, initializer
+  order, iota grouping, alias identity, variadic calls, slice-element types,
+  bare-sentinel handling and build constraints. The check covers production
+  and test source, not merely formatting diagnostics.
+- A second configured formatter pass produced an empty diff across all tracked
+  Go files. `make fmt-check` and `git diff --check` passed.
+- Twice-shuffled full race/coverage tests passed: **3,340 passing test/subtest
+  events**, six skips, **92.0%** statement coverage. Ordinary `go vet ./...`
+  and the release-note script tests passed.
+- Linux race-enabled native smoke passed, with **seven passing test/subtest
+  events**. Native-tag build, vet and test linking passed for all six
+  Linux/Windows/Darwin amd64/arm64 targets. Cross-linking is not a claim of
+  executing Windows/macOS native tests on this Linux host.
+- CLI help is byte-identical to an original-source Go-overlay run.
+- Actual enabled inventories still match all **37 linters** on all three
+  platforms. Ordinary uncapped full/gate analyses completed. Another linter
+  process briefly blocked the final Darwin gate's global runner lock; an
+  otherwise identical retry with `--allow-serial-runners` completed and exited
+  **1 for its 72 findings**, not an analysis failure.
+- Configuration, original-source, inventory, before/after-report,
+  equivalence/control, test/coverage, cross-target and CLI-output evidence is
+  retained in the session. Unrelated user editor/ignore changes are preserved.
+
+**Re-evaluation:** the approved analysis-repair/formatting slice is complete.
+It preserves the bare-`net.ErrClosed` comparison and named-result/deferred-cleanup
+contracts rather than changing them to satisfy new lint policies. There is no
+clean `make test` claim: its lint prerequisite still fails on the documented
+nonformatter findings, while its application test/vet checks passed separately.
+No fuzz or benchmark campaign was warranted for this mechanical slice.
+
+**Next boundary:** triage all **72/71/72** gated occurrences under the repaired
+policy, including the 45 newly exposed existing findings per platform, before
+attempting full-report reconciliation and baseline retirement. API comments,
+intentional interface returns, error identity, deferred cleanup and assertion
+semantics require their own corrections or explicit dispositions. This slice
+does not authorize accepting those findings or weakening the approved policy.
+The user subsequently authorized committing this slice. No push, tag or
+release was performed.
 
 ## Reusable task prompt
 

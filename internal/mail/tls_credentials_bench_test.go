@@ -193,10 +193,12 @@ func repeatedCertificateDeliveryFixture(tb testing.TB, method AuthMode, bundle, 
 		}
 	})
 	var auth AuthenticationResult
-	config := Config{Auth: method, Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
+	config := Config{
+		Auth: method, Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
 		Port: listener.Addr().(*net.TCPAddr).Port, Timeout: 5 * time.Second,
 		ClientCertificate: fixture.client, ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
-		From: "sender@corp.example", Warning: func(error) {}, Authentication: func(value AuthenticationResult) { auth = value }}
+		From: "sender@corp.example", Warning: func(error) {}, Authentication: func(value AuthenticationResult) { auth = value },
+	}
 	config.ClientCertificate.Certificate = append(config.ClientCertificate.Certificate, fixture.ca.Raw)
 	if bundle > 1 {
 		extra := tlsBenchConfig(tb, 0, bundle-1)

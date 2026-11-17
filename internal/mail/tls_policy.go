@@ -118,7 +118,8 @@ func prepareServerTrust(o ServerTrust, previous *preparedServerTrust) (ServerTru
 	if reuse {
 		prepared = previous
 	} else if len(original) > 0 {
-		prepared = &preparedServerTrust{certificates: make([]*x509.Certificate, len(original)),
+		prepared = &preparedServerTrust{
+			certificates: make([]*x509.Certificate, len(original)),
 			replaceRoots: nil,
 		}
 	}
@@ -238,7 +239,8 @@ func verifyServerCertificate(peer []*x509.Certificate, roots *x509.CertPool, pol
 		return serverVerification{}, errors.New("server presented no certificate")
 	}
 	leaf := peer[0]
-	options := x509.VerifyOptions{DNSName: host, Roots: roots, CurrentTime: now, Intermediates: x509.NewCertPool(),
+	options := x509.VerifyOptions{
+		DNSName: host, Roots: roots, CurrentTime: now, Intermediates: x509.NewCertPool(),
 		KeyUsages:                 nil,
 		MaxConstraintComparisions: 0,
 		CertificatePolicies:       nil,
@@ -259,7 +261,8 @@ func verifyServerCertificate(peer []*x509.Certificate, roots *x509.CertPool, pol
 	chains, err := checked.Verify(options)
 	if err == nil {
 		chain, err := acceptableServerChain(chains, policy, now)
-		return serverVerification{chain: chain, expiryUsed: usedExpiry,
+		return serverVerification{
+			chain: chain, expiryUsed: usedExpiry,
 			issuerUsed: false,
 		}, err
 	}

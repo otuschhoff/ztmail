@@ -50,9 +50,11 @@ func TestGeneratedTestmailDelivery(t *testing.T) {
 			security := &fakeSecurity{offer: []byte{1, 0, 0, 0}, fail: mode == "auth-failure"}
 			security.metadata = testTicketMetadata(time.Now())
 			backend := &fakeBackend{security: security, address: netip.MustParseAddr("127.0.0.1")}
-			err = Deliver(context.Background(), Config{Relay: "relay.corp.example", Hello: "worker.corp.example",
+			err = Deliver(context.Background(), Config{
+				Relay: "relay.corp.example", Hello: "worker.corp.example",
 				Port: listener.Addr().(*net.TCPAddr).Port, Timeout: 3 * time.Second, TLSMode: "off",
-				SPN: "smtp/relay.corp.example", From: "self@corp.example", TestMail: true, Report: report},
+				SPN: "smtp/relay.corp.example", From: "self@corp.example", TestMail: true, Report: report,
+			},
 				[]string{"recipient@corp.example"}, nil, backend, &output)
 			wire := <-results
 			if debug {
@@ -85,8 +87,10 @@ func TestGeneratedTestmailDelivery(t *testing.T) {
 				if contentType == "text/html" {
 					hostname = `worker<span style="color:#6b7280">.corp.example</span>`
 				}
-				for _, want := range []string{hostname, "Authentication", "OK", "before sending this message",
-					"DATA acceptance, QUIT and final cleanup are not included"} {
+				for _, want := range []string{
+					hostname, "Authentication", "OK", "before sending this message",
+					"DATA acceptance, QUIT and final cleanup are not included",
+				} {
 					if !strings.Contains(body, want) {
 						t.Errorf("%s missing %q:\n%s", contentType, want, body)
 					}
@@ -154,8 +158,10 @@ func TestTestmailHTMLMatchesCLIStyles(t *testing.T) {
 		}
 	}
 	plain := bodies["text/plain"]
-	for _, want := range []string{"Hostname: worker.CORP.EXAMPLE", "User: user@Corp.Example",
-		"Transport security: OK (CN=smtp.corp.example; +69 days; TLS1.3 ~128bit)", "Authentication: OK"} {
+	for _, want := range []string{
+		"Hostname: worker.CORP.EXAMPLE", "User: user@Corp.Example",
+		"Transport security: OK (CN=smtp.corp.example; +69 days; TLS1.3 ~128bit)", "Authentication: OK",
+	} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("missing plain value %q:\n%s", want, plain)
 		}

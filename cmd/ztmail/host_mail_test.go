@@ -26,11 +26,19 @@ func TestHostTestmailRecipientPolicy(t *testing.T) {
 		want            []string
 		fail            bool
 	}{
-		{"original-command", nil, "", "Oliver.Tuschhoff.SNEU-EXTERNAL@eu.socionext.com", true,
-			[]string{"Oliver.Tuschhoff.SNEU-EXTERNAL@eu.socionext.com"}, false},
+		{
+			"original-command", nil, "", "Oliver.Tuschhoff.SNEU-EXTERNAL@eu.socionext.com", true,
+			[]string{"Oliver.Tuschhoff.SNEU-EXTERNAL@eu.socionext.com"},
+			false,
+		},
 		{"saved-sender", nil, "", "saved@example.test", true, []string{"saved@example.test"}, false},
-		{"explicit-recipient", []string{"recipient@example.test"}, "", "sender@example.test", true,
-			[]string{"recipient@example.test"}, false},
+		{
+			"explicit-recipient",
+			[]string{"recipient@example.test"},
+			"", "sender@example.test", true,
+			[]string{"recipient@example.test"},
+			false,
+		},
 		{"no-sender", nil, "", "", true, nil, true},
 		{"recipient-but-no-sender", []string{"recipient@example.test"}, "", "", true, nil, true},
 		{"null-sender", nil, "", "<>", true, nil, true},

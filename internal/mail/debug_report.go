@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
+
 	"github.com/otuschhoff/adbind/ad/discovery"
 	"github.com/otuschhoff/adbind/ad/observe"
 )
@@ -89,7 +90,8 @@ func (r *TestReport) Measure(step string) func() {
 		if !r.debug {
 			return
 		}
-		r.Trace(context.Background(), observe.TraceEvent{Kind: observe.OperationTrace,
+		r.Trace(context.Background(), observe.TraceEvent{
+			Kind:  observe.OperationTrace,
 			Phase: observe.TraceCompleted, Operation: step, Duration: duration,
 			Scope: observe.Scope{
 				ID:       0,
@@ -137,7 +139,8 @@ func (r *TestReport) dcObservationTable() reportTable {
 				key := endpoint.Address()
 				previous, ok := seen[key]
 				if !ok {
-					previous = discovery.Endpoint{FQDN: endpoint.FQDN, Port: endpoint.Port,
+					previous = discovery.Endpoint{
+						FQDN: endpoint.FQDN, Port: endpoint.Port,
 						Addresses: nil,
 						Role:      0,
 						Priority:  0,
@@ -234,7 +237,8 @@ func (r *TestReport) dcObservationTable() reportTable {
 }
 
 func (r *TestReport) stepTimingsTable() reportTable {
-	timings := reportTable{header: table.Row{"Step", "Kind", "Scope / parent", "Duration", "Outcome"},
+	timings := reportTable{
+		header:         table.Row{"Step", "Kind", "Scope / parent", "Duration", "Outcome"},
 		rows:           nil,
 		configs:        nil,
 		currentDateUTC: "",
@@ -242,8 +246,10 @@ func (r *TestReport) stepTimingsTable() reportTable {
 	for _, event := range r.traces {
 		timings.rows = append(
 			timings.rows,
-			table.Row{event.Operation, event.Kind, fmt.Sprintf("%d / %d", event.ID, event.ParentID),
-				formatDuration(event.Duration), event.Outcome},
+			table.Row{
+				event.Operation, event.Kind, fmt.Sprintf("%d / %d", event.ID, event.ParentID),
+				formatDuration(event.Duration), event.Outcome,
+			},
 		)
 	}
 	return timings
@@ -415,10 +421,12 @@ func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
 	}
 	const intervalEndpointCount = 2
 	points := make([]point, 0, intervalEndpointCount+intervalEndpointCount*tracked)
-	points = append(points, point{at: r.started,
+	points = append(points, point{
+		at:       r.started,
 		category: 0,
 		delta:    0,
-	}, point{at: end,
+	}, point{
+		at:       end,
 		category: 0,
 		delta:    0,
 	})
@@ -464,14 +472,17 @@ func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
 
 func (r *TestReport) runtimeBreakdownTable() reportTable {
 	durations := r.runtimeDurations()
-	t := reportTable{header: table.Row{"Runtime breakdown", "Elapsed"},
+	t := reportTable{
+		header:         table.Row{"Runtime breakdown", "Elapsed"},
 		rows:           nil,
 		configs:        nil,
 		currentDateUTC: "",
 	}
-	labels := []string{"DNS", "Kerberos credentials / tickets", "LDAP", "SMTP handshake", "SMTP auth",
+	labels := []string{
+		"DNS", "Kerberos credentials / tickets", "LDAP", "SMTP handshake", "SMTP auth",
 		"SMTP QUIT", "Cleanup", "Host/domain discovery", "Local user lookup", "Credential prompting",
-		"Report preparation / output", "AD setup / orchestration", "Other / untracked"}
+		"Report preparation / output", "AD setup / orchestration", "Other / untracked",
+	}
 	order := []int{
 		runtimeCredentialPrompt,
 		runtimeADSetup,

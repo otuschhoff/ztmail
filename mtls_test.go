@@ -42,10 +42,12 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			template := &x509.Certificate{SerialNumber: big.NewInt(9), Subject: pkix.Name{CommonName: "Synthetic SMTP root"},
+			template := &x509.Certificate{
+				SerialNumber: big.NewInt(9), Subject: pkix.Name{CommonName: "Synthetic SMTP root"},
 				DNSNames: []string{"relay.corp.example"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 				IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-				ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+				ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			}
 			der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 			if err != nil {
 				t.Fatal(err)
@@ -74,9 +76,11 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 						return
 					}
 					go func() {
-						wire <- smtpPeer(tls.Server(conn, &tls.Config{MinVersion: tls.VersionTLS12,
+						wire <- smtpPeer(tls.Server(conn, &tls.Config{
+							MinVersion: tls.VersionTLS12,
 							ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clientRoots,
-							Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}), mode)
+							Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
+						}), mode)
 					}()
 				}
 			}()
@@ -85,10 +89,14 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 			if strings.HasPrefix(mode, "tls-only") {
 				method = AuthMTLS
 			}
-			client, err := New(Options{AD: ad, Domain: "corp.example", Relay: "relay.corp.example",
+			client, err := New(Options{
+				AD: ad, Domain: "corp.example", Relay: "relay.corp.example",
 				Port: listener.Addr().(*net.TCPAddr).Port, TLS: TLSImplicit, Auth: method,
-				ClientCertificate: clientCert, ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{der},
-					InsecureAllowUnverifiableIssuer: mode == "tls-warning"}})
+				ClientCertificate: clientCert, ServerTrust: ServerTrust{
+					Mode: RootsReplace, Certificates: [][]byte{der},
+					InsecureAllowUnverifiableIssuer: mode == "tls-warning",
+				},
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -223,7 +231,7 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 		"client.key": {Type: "PRIVATE KEY", Bytes: keyDER},
 		"root.pem":   {Type: "CERTIFICATE", Bytes: caDER},
 	} {
-		if err := os.WriteFile(filepath.Join(directory, name), pem.EncodeToMemory(block), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(directory, name), pem.EncodeToMemory(block), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -249,9 +257,13 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 				t.Error(err)
 				return
 			}
-			reply := dnsmessage.Message{Header: dnsmessage.Header{ID: request.Header.ID, Response: true,
-				Authoritative: true, RecursionDesired: request.Header.RecursionDesired, RecursionAvailable: true},
-				Questions: request.Questions}
+			reply := dnsmessage.Message{
+				Header: dnsmessage.Header{
+					ID: request.Header.ID, Response: true,
+					Authoritative: true, RecursionDesired: request.Header.RecursionDesired, RecursionAvailable: true,
+				},
+				Questions: request.Questions,
+			}
 			for _, question := range request.Questions {
 				var body dnsmessage.ResourceBody
 				switch question.Type {
@@ -266,8 +278,10 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 				case dnsmessage.TypeNS:
 					body = &dnsmessage.NSResource{NS: dnsmessage.MustNewName("dc.corp.example.")}
 				case dnsmessage.TypeSOA:
-					body = &dnsmessage.SOAResource{NS: dnsmessage.MustNewName("dc.corp.example."),
-						MBox: dnsmessage.MustNewName("hostmaster.corp.example."), Serial: 1, Refresh: 60, Retry: 60, Expire: 3600, MinTTL: 60}
+					body = &dnsmessage.SOAResource{
+						NS:   dnsmessage.MustNewName("dc.corp.example."),
+						MBox: dnsmessage.MustNewName("hostmaster.corp.example."), Serial: 1, Refresh: 60, Retry: 60, Expire: 3600, MinTTL: 60,
+					}
 				case dnsmessage.TypeSRV:
 					body = &dnsmessage.SRVResource{Target: dnsmessage.MustNewName("dc.corp.example."), Port: 389}
 				default:
@@ -275,7 +289,8 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 					return
 				}
 				reply.Answers = append(reply.Answers, dnsmessage.Resource{Header: dnsmessage.ResourceHeader{
-					Name: question.Name, Class: dnsmessage.ClassINET, TTL: 60}, Body: body})
+					Name: question.Name, Class: dnsmessage.ClassINET, TTL: 60,
+				}, Body: body})
 			}
 			response, err := reply.Pack()
 			if err != nil {
@@ -316,9 +331,11 @@ func libraryClientCertificate(t *testing.T) *tls.Certificate {
 	if err != nil {
 		t.Fatal(err)
 	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Library client"},
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Library client"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)

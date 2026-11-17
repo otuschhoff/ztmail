@@ -76,11 +76,15 @@ func TestPrepareMessageHeaderSelectionBoundaries(t *testing.T) {
 	}{
 		{name: "resent-only", headers: "Resent-To: " + selected + "\nResent-Cc: \n", wantErr: ""},
 		{name: "repeated-resent", headers: "Resent-To: " + selected + "\nResent-To: old@edge.test\n", wantErr: ""},
-		{name: "interrupted-resent",
-			headers: "Resent-To: " + selected + "\nX-Trace: stop\nResent-Cc: ignored@edge.test\n", wantErr: ""},
+		{
+			name:    "interrupted-resent",
+			headers: "Resent-To: " + selected + "\nX-Trace: stop\nResent-Cc: ignored@edge.test\n", wantErr: "",
+		},
 		{name: "empty-to", headers: "To: \nCc: " + selected + "\n", wantErr: ""},
-		{name: "unsupported-quoted-local", headers: "To: \"a<b\"@edge.test\n",
-			wantErr: "invalid to header: unsupported envelope address"},
+		{
+			name: "unsupported-quoted-local", headers: "To: \"a<b\"@edge.test\n",
+			wantErr: "invalid to header: unsupported envelope address",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, recipients, err := PrepareMessageBytes([]byte(tc.headers+"\nbody\n"), nil, "edge.test", true)
@@ -96,6 +100,7 @@ func TestPrepareMessageHeaderSelectionBoundaries(t *testing.T) {
 		})
 	}
 }
+
 func TestPrepareMessageNoHeaderRecipients(t *testing.T) {
 	input := "To: not-an-address\nBcc: secret@example.com\n\nbody\n"
 	data, recipients, err := PrepareMessage(strings.NewReader(input), []string{"recipient@example.com"}, "example.com", false, true)

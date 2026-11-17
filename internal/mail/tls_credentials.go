@@ -125,7 +125,7 @@ func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
 	stat, statErr := keyFile.Stat()
 	var keyPEM []byte
 	if statErr == nil {
-		if !stat.Mode().IsRegular() || (runtime.GOOS != "windows" && stat.Mode().Perm()&0077 != 0) {
+		if !stat.Mode().IsRegular() || (runtime.GOOS != "windows" && stat.Mode().Perm()&0o077 != 0) {
 			statErr = errors.New("client private key must be a regular owner-private file (no group/world access)")
 		} else {
 			keyPEM, statErr = io.ReadAll(keyFile)

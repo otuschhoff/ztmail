@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/go-ldap/ldap/v3"
+	"golang.org/x/net/dns/dnsmessage"
+
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/addns"
 	"github.com/otuschhoff/adbind/ad/directory"
@@ -23,14 +25,15 @@ import (
 	"github.com/otuschhoff/adbind/ad/kerberos/keytab"
 	adldap "github.com/otuschhoff/adbind/ad/ldap"
 	"github.com/otuschhoff/ztmail/internal/mail"
-	"golang.org/x/net/dns/dnsmessage"
 )
 
 func TestSummarizeADFailure(t *testing.T) {
 	cacheErr := errors.New("missing credential cache")
-	failure := &dns.Failure{Stage: "query", Kind: dnsmessage.TypeAAAA,
+	failure := &dns.Failure{
+		Stage: "query", Kind: dnsmessage.TypeAAAA,
 		Server: netip.MustParseAddrPort("127.0.0.1:53"),
-		Cause:  fmt.Errorf("%w: incomplete negative proof", dns.ErrMalformed)}
+		Cause:  fmt.Errorf("%w: incomplete negative proof", dns.ErrMalformed),
+	}
 	cause := errors.Join(cacheErr, errADPasswordFailure, errADCredentialsUnavailable,
 		fmt.Errorf("https://operation.invalid/KdcProxy: %w", errors.Join(dns.ErrUnavailable, failure, failure)))
 	o := operationOptions{commandFlags: commandFlags{domain: "corp.example", realm: "CORP.EXAMPLE"}}
@@ -53,9 +56,11 @@ func TestSummarizeADFailure(t *testing.T) {
 		t.Fatal("verbose output did not retain the full error")
 	}
 	o.verbose = false
-	for _, unchanged := range []error{nil, errors.New("password rejected"), dns.ErrUnavailable,
+	for _, unchanged := range []error{
+		nil, errors.New("password rejected"), dns.ErrUnavailable,
 		errors.Join(cause, errADCleanup), errors.Join(cause, context.Canceled),
-		errors.Join(cause, mail.ErrOutputFailed), errors.Join(cause, mail.ErrAcceptedOutput)} {
+		errors.Join(cause, mail.ErrOutputFailed), errors.Join(cause, mail.ErrAcceptedOutput),
+	} {
 		if got := summarizeADFailure(o, unchanged); got != unchanged {
 			t.Fatalf("unrelated or safety-critical error was summarized: %v", got)
 		}
@@ -120,8 +125,10 @@ func TestADDNSIPv4OnlyResponse(t *testing.T) {
 							if test.withSOA {
 								response.Authorities = []dnsmessage.Resource{{
 									Header: dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName("corp.example."), Type: dnsmessage.TypeSOA, Class: dnsmessage.ClassINET, TTL: 60},
-									Body: &dnsmessage.SOAResource{NS: dnsmessage.MustNewName("ns.corp.example."),
-										MBox: dnsmessage.MustNewName("admin.corp.example."), Serial: 1, MinTTL: 60},
+									Body: &dnsmessage.SOAResource{
+										NS:   dnsmessage.MustNewName("ns.corp.example."),
+										MBox: dnsmessage.MustNewName("admin.corp.example."), Serial: 1, MinTTL: 60,
+									},
 								}}
 							}
 						default:
@@ -203,8 +210,10 @@ func TestPrincipalCandidatesRejectSPNOnlyKeytabs(t *testing.T) {
 }
 
 func TestExplicitServicePrincipalIsPreserved(t *testing.T) {
-	credentials, err := credentialOptions(operationOptions{commandFlags: commandFlags{auth: "keytab", keytab: "mailer.keytab",
-		principal: "smtp/relay.example.com", realm: "EXAMPLE.COM"}})
+	credentials, err := credentialOptions(operationOptions{commandFlags: commandFlags{
+		auth: "keytab", keytab: "mailer.keytab",
+		principal: "smtp/relay.example.com", realm: "EXAMPLE.COM",
+	}})
 	if err != nil || credentials.Principal != "smtp/relay.example.com@EXAMPLE.COM" {
 		t.Fatalf("explicit principal=%q err=%v", credentials.Principal, err)
 	}
@@ -299,11 +308,13 @@ func TestExternalCacheIsReadOnlyAndIgnoresKrbConfig(t *testing.T) {
 	t.Setenv("KRB5_CONFIG", filepath.Join(t.TempDir(), "missing.conf"))
 	path := filepath.Join(t.TempDir(), "external.ccache")
 	content := []byte("not a valid credential cache")
-	if err := os.WriteFile(path, content, 0600); err != nil {
+	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	o := operationOptions{commandFlags: commandFlags{auth: "ccache", ccache: path, domain: "corp.example", realm: "CORP.EXAMPLE",
-		dnsProbeZone: "example.com", spn: "smtp/mailgw.corp.example", from: "override@example.com"}}
+	o := operationOptions{commandFlags: commandFlags{
+		auth: "ccache", ccache: path, domain: "corp.example", realm: "CORP.EXAMPLE",
+		dnsProbeZone: "example.com", spn: "smtp/mailgw.corp.example", from: "override@example.com",
+	}}
 	session, err := openAD(context.Background(), o)
 	if session != nil || err == nil || !strings.Contains(err.Error(), "invalid external ccache") {
 		t.Fatalf("expected cache parse error, not config/network work: session=%v err=%v", session, err)
@@ -326,11 +337,15 @@ func TestADOptions(t *testing.T) {
 	if settings.DNS.QualificationPolicy != addns.QualificationOptimistic || settings.DNS.Diagnostics.Enabled {
 		t.Fatal("CLI must use optimistic qualification without normal-send diagnostics")
 	}
-	for _, purpose := range []dns.SummaryPurpose{dns.PurposeApplication, dns.PurposeDiscovery, dns.PurposeBootstrap,
-		dns.PurposeQualification, dns.PurposeRecursion, dns.PurposeDiagnostic} {
+	for _, purpose := range []dns.SummaryPurpose{
+		dns.PurposeApplication, dns.PurposeDiscovery, dns.PurposeBootstrap,
+		dns.PurposeQualification, dns.PurposeRecursion, dns.PurposeDiagnostic,
+	} {
 		policy, err := settings.DNS.DNS.HostPolicies.ForPurpose(purpose)
-		want := dns.HostPolicy{OnFailure: dns.AllowPartial, OnTimeout: dns.AllowPartial,
-			OnMalformed: dns.AllowPartial, OnNXDOMAIN: dns.AllowPartial, Preference: dns.PreferIPv4}
+		want := dns.HostPolicy{
+			OnFailure: dns.AllowPartial, OnTimeout: dns.AllowPartial,
+			OnMalformed: dns.AllowPartial, OnNXDOMAIN: dns.AllowPartial, Preference: dns.PreferIPv4,
+		}
 		if err != nil || policy != want {
 			t.Fatalf("DNS purpose %s must use liberal IPv4-first host resolution: policy=%+v err=%v", purpose, policy, err)
 		}
@@ -365,8 +380,10 @@ func TestADOptions(t *testing.T) {
 func TestOptimisticDNSNeedsNoProbeZoneForSubmission(t *testing.T) {
 	for _, relay := range []string{"mailgw.corp.example", "relay.external.example"} {
 		t.Run(relay, func(t *testing.T) {
-			settings, err := adOptions(operationOptions{commandFlags: commandFlags{auth: "keytab", keytab: "mailer.keytab",
-				domain: "corp.example", realm: "CORP.EXAMPLE", relay: relay}})
+			settings, err := adOptions(operationOptions{commandFlags: commandFlags{
+				auth: "keytab", keytab: "mailer.keytab",
+				domain: "corp.example", realm: "CORP.EXAMPLE", relay: relay,
+			}})
 			if err != nil {
 				t.Fatal(err)
 			}

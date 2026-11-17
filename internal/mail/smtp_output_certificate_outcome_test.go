@@ -34,10 +34,12 @@ func TestCertificateAcceptedReportOutput(t *testing.T) {
 				if short {
 					cause = io.ErrShortWrite
 				}
-				config := Config{Auth: method, Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
+				config := Config{
+					Auth: method, Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
 					Port: listener.Addr().(*net.TCPAddr).Port, Timeout: time.Second, ClientCertificate: fixture.client,
 					ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
-					From:        "from@example.test", TestMail: true, Report: NewTestReport(writer, true)}
+					From:        "from@example.test", TestMail: true, Report: NewTestReport(writer, true),
+				}
 				err = Deliver(context.Background(), config, []string{"to@example.test"}, nil,
 					certificateResolver{netip.MustParseAddr("127.0.0.1")}, writer)
 				result := <-results

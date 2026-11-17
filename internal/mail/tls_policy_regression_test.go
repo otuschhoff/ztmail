@@ -19,9 +19,11 @@ import (
 
 func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 	now := time.Now()
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Root A"},
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Root A"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true,
-		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
 	a, aKey := prerequisiteCertificate(t, template, nil, nil)
 	template.SerialNumber, template.Subject.CommonName = big.NewInt(2), "Root B"
 	b, bKey := prerequisiteCertificate(t, template, nil, nil)
@@ -36,9 +38,11 @@ func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf, _ := prerequisiteCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(5),
-		DNSNames: []string{"relay.example.test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, intermediateA, intermediateKey)
+	leaf, _ := prerequisiteCertificate(t, &x509.Certificate{
+		SerialNumber: big.NewInt(5),
+		DNSNames:     []string{"relay.example.test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}, intermediateA, intermediateKey)
 	roots := x509.NewCertPool()
 	roots.AddCert(a)
 	roots.AddCert(b)
@@ -81,18 +85,26 @@ func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 
 func TestIssuerExceptionSuppliedPathAndPolicy(t *testing.T) {
 	now := time.Now()
-	root, rootKey := prerequisiteCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Untrusted root"},
+	root, rootKey := prerequisiteCertificate(t, &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Untrusted root"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true,
-		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}, nil, nil)
-	leaf, _ := prerequisiteCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"relay.example.test"},
+		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}, nil, nil)
+	leaf, _ := prerequisiteCertificate(t, &x509.Certificate{
+		SerialNumber: big.NewInt(2), DNSNames: []string{"relay.example.test"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, root, rootKey)
-	self, _ := prerequisiteCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: "Self signed"},
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}, root, rootKey)
+	self, _ := prerequisiteCertificate(t, &x509.Certificate{
+		SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: "Self signed"},
 		DNSNames: []string{"relay.example.test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}, nil, nil)
-	unrelated, _ := prerequisiteCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(4), Subject: pkix.Name{CommonName: "Unrelated CA"},
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}, nil, nil)
+	unrelated, _ := prerequisiteCertificate(t, &x509.Certificate{
+		SerialNumber: big.NewInt(4), Subject: pkix.Name{CommonName: "Unrelated CA"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true,
-		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}, nil, nil)
+		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}, nil, nil)
 	for _, tt := range []struct {
 		name string
 		peer []*x509.Certificate
@@ -147,16 +159,20 @@ func TestCASelectorNormalizationAndFailures(t *testing.T) {
 
 func TestCAKeyUsageOptionalButRestrictiveUsageEnforced(t *testing.T) {
 	for _, usage := range []x509.KeyUsage{0, x509.KeyUsageCertSign, x509.KeyUsageDigitalSignature} {
-		root, key := prerequisiteCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(1),
-			Subject: pkix.Name{CommonName: "Optional key usage CA"}, NotBefore: time.Now().Add(-time.Hour),
-			NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: usage}, nil, nil)
+		root, key := prerequisiteCertificate(t, &x509.Certificate{
+			SerialNumber: big.NewInt(1),
+			Subject:      pkix.Name{CommonName: "Optional key usage CA"}, NotBefore: time.Now().Add(-time.Hour),
+			NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: usage,
+		}, nil, nil)
 		_, err := cloneServerTrust(ServerTrust{Mode: RootsReplace, Certificates: [][]byte{root.Raw}})
 		wantOK := usage != x509.KeyUsageDigitalSignature
 		if (err == nil) != wantOK {
 			t.Fatalf("CA key usage %v validation: %v", usage, err)
 		}
-		leaf, _ := prerequisiteCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"relay.example.test"},
-			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}, root, key)
+		leaf, _ := prerequisiteCertificate(t, &x509.Certificate{
+			SerialNumber: big.NewInt(2), DNSNames: []string{"relay.example.test"},
+			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		}, root, key)
 		_, err = verifyServerCertificate([]*x509.Certificate{leaf, root}, x509.NewCertPool(),
 			ServerTrust{InsecureAllowUnverifiableIssuer: true}, "relay.example.test", time.Now())
 		if (err == nil) != wantOK {
@@ -209,10 +225,12 @@ func TestSystemAppendReplaceRootIsolation(t *testing.T) {
 	}
 	directory := t.TempDir()
 	for i, name := range []string{"system", "custom"} {
-		cert, _ := prerequisiteCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(int64(i + 1)),
-			Subject: pkix.Name{CommonName: name}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-			IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}, nil, nil)
-		if err := os.WriteFile(filepath.Join(directory, name+".pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), 0600); err != nil {
+		cert, _ := prerequisiteCertificate(t, &x509.Certificate{
+			SerialNumber: big.NewInt(int64(i + 1)),
+			Subject:      pkix.Name{CommonName: name}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+			IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+		}, nil, nil)
+		if err := os.WriteFile(filepath.Join(directory, name+".pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

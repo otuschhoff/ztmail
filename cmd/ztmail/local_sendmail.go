@@ -55,7 +55,7 @@ func findLocalSendmail(candidates []string, currentExecutable string) (string, e
 			failures = append(failures, fmt.Errorf("%s resolves to this executable; refusing recursive fallback", path))
 			continue
 		}
-		if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 			failures = append(failures, fmt.Errorf("%s is not an executable regular file", path))
 			continue
 		}

@@ -57,13 +57,17 @@ func TestClientCertificateValidityUsageAndRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, evidence, err := authenticationTLS(options{auth: prepared.Auth, clientCertificate: prepared.ClientCertificate,
-		serverTrust: prepared.ServerTrust}, io.Discard)
+	config, evidence, err := authenticationTLS(options{
+		auth: prepared.Auth, clientCertificate: prepared.ClientCertificate,
+		serverTrust: prepared.ServerTrust,
+	}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := config.GetClientCertificate(&tls.CertificateRequestInfo{Version: tls.VersionTLS12,
-		SignatureSchemes: []tls.SignatureScheme{tls.PSSWithSHA256}}); err == nil ||
+	if _, err := config.GetClientCertificate(&tls.CertificateRequestInfo{
+		Version:          tls.VersionTLS12,
+		SignatureSchemes: []tls.SignatureScheme{tls.PSSWithSHA256},
+	}); err == nil ||
 		!evidence.ClientCertificateRequested || evidence.ClientCertificatePresented {
 		t.Fatalf("incompatible signature request accepted or fabricated presentation: %+v %v", evidence, err)
 	}
@@ -120,17 +124,17 @@ func TestTLSPEMLoadingAndPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0600); err != nil {
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0600); err != nil {
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadClientCertificate(certPath, keyPath); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(keyPath, 0644); err != nil {
+		if err := os.Chmod(keyPath, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := LoadClientCertificate(certPath, keyPath); err == nil {
@@ -139,7 +143,7 @@ func TestTLSPEMLoadingAndPermissions(t *testing.T) {
 	}
 	caPath := filepath.Join(dir, "roots.pem")
 	for _, invalid := range []string{"", "garbage", "-----BEGIN PRIVATE KEY-----\nYQ==\n-----END PRIVATE KEY-----", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("invalid")}))} {
-		if err := os.WriteFile(caPath, []byte(invalid), 0600); err != nil {
+		if err := os.WriteFile(caPath, []byte(invalid), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := LoadServerCAs(caPath); err == nil {

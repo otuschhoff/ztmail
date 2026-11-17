@@ -44,7 +44,7 @@ func TestDefaultSenderStorageAndPrecedence(t *testing.T) {
 		for _, check := range []struct {
 			path string
 			mode os.FileMode
-		}{{path, 0600}, {filepath.Dir(path), 0700}} {
+		}{{path, 0o600}, {filepath.Dir(path), 0o700}} {
 			info, err := os.Stat(check.path)
 			if err != nil || info.Mode().Perm() != check.mode {
 				t.Fatalf("permissions for %s: %v, %v", check.path, info, err)
@@ -61,7 +61,7 @@ func TestDefaultSenderStorageAndPrecedence(t *testing.T) {
 			t.Fatalf("from=%q: %q, %v", from, o.from, err)
 		}
 	}
-	if err := os.WriteFile(path, []byte("bad\nsender@example.com\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("bad\nsender@example.com\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := readDefaultSender(); err == nil {
@@ -178,7 +178,7 @@ func TestDefaultSenderActionConflicts(t *testing.T) {
 
 func TestDefaultSenderFilesystemErrorsLeaveNoTemporaryFiles(t *testing.T) {
 	path := isolatedSenderConfig(t)
-	if err := os.MkdirAll(path, 0700); err != nil {
+	if err := os.MkdirAll(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := readDefaultSender(); err == nil {

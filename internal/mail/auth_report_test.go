@@ -59,10 +59,12 @@ func TestCertificateTestmailEvidenceSnapshot(t *testing.T) {
 			report := NewTestReport(io.Discard, false)
 			report.EnableDebug()
 			report.EnableTestMail()
-			err = Deliver(context.Background(), Config{Relay: "relay.example.test", Hello: "host.example.test",
+			err = Deliver(context.Background(), Config{
+				Relay: "relay.example.test", Hello: "host.example.test",
 				Port: listener.Addr().(*net.TCPAddr).Port, Timeout: 3 * time.Second, TLSMode: "implicit",
 				Auth: method, ClientCertificate: fixture.client, ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
-				From: "sender@example.test", TestMail: true, Report: report},
+				From: "sender@example.test", TestMail: true, Report: report,
+			},
 				[]string{"recipient@example.test"}, nil, certificateResolver{netip.MustParseAddr("127.0.0.1")}, io.Discard)
 			if err != nil {
 				t.Fatal(err)
@@ -118,15 +120,21 @@ func TestCertificateReportTrustExceptionsAndEscaping(t *testing.T) {
 		report.color = true
 		now := time.Now().UTC()
 		report.snapshotAt = now
-		cert := CertificateInfo{Subject: `CN=<unsafe&client>`, Issuer: "CN=Issuer", SHA256: "safe-fingerprint",
+		cert := CertificateInfo{
+			Subject: `CN=<unsafe&client>`, Issuer: "CN=Issuer", SHA256: "safe-fingerprint",
 			NotBefore: now.Add(-4 * time.Second), NotAfter: now.Add(72 * time.Hour),
-			PublicKey: "ECDSA P-256 (256-bit)", ClassicalKeyStrength: 128}
-		report.authenticationResult(AuthenticationResult{Method: AuthMTLS, TLSEstablished: true,
+			PublicKey: "ECDSA P-256 (256-bit)", ClassicalKeyStrength: 128,
+		}
+		report.authenticationResult(AuthenticationResult{
+			Method: AuthMTLS, TLSEstablished: true,
 			ClientCertificateRequested: true, ClientCertificatePresented: true, ClientCertificate: &cert,
-			ServerVerification: ServerVerificationInfo{RootMode: RootsReplace, AnchorSHA256: "anchor",
+			ServerVerification: ServerVerificationInfo{
+				RootMode: RootsReplace, AnchorSHA256: "anchor",
 				Trusted: !issuerException, PolicyPassed: true, AllowConfigured: true, DenyConfigured: true,
 				ExpiryGrace: 168 * time.Hour, ExpiryExceptionUsed: true,
-				IssuerExceptionConfigured: issuerException, IssuerExceptionUsed: issuerException}})
+				IssuerExceptionConfigured: issuerException, IssuerExceptionUsed: issuerException,
+			},
+		})
 		cert.Subject = "must not alias report"
 		html := report.renderFormat(reportHTML)
 		plain := report.renderFormat(reportPlain)

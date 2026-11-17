@@ -13,10 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/dns/dnsmessage"
+
 	"github.com/otuschhoff/adbind/ad/addns"
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/observe"
-	"golang.org/x/net/dns/dnsmessage"
 )
 
 func TestDNSFailureDiagnosticReport(t *testing.T) {
@@ -39,8 +40,10 @@ func TestDNSFailureDiagnosticReport(t *testing.T) {
 					}
 				}
 				text := output.String()
-				for _, want := range []string{"[INFO] DNS failure diagnostics", "original_failure=servfail",
-					"duration=12.0ms", "original", "retained"} {
+				for _, want := range []string{
+					"[INFO] DNS failure diagnostics", "original_failure=servfail",
+					"duration=12.0ms", "original", "retained",
+				} {
 					if !strings.Contains(text, want) {
 						t.Errorf("missing %q:\n%s", want, text)
 					}
@@ -166,9 +169,11 @@ func TestCompactResultsTable(t *testing.T) {
 		t.Fatalf("lost original failure: %v", err)
 	}
 	rendered := output.String()
-	for _, want := range []string{"╭", "╮", "╰", "╯", "CHECK", "RESULT / DETAILS",
+	for _, want := range []string{
+		"╭", "╮", "╰", "╯", "CHECK", "RESULT / DETAILS",
 		"Transport security", "[FAIL] SMTP AUTH GSSAPI", "535 authentication rejected",
-		"[WARN] Skipped credential identity", "[FAIL] Test", "No email sent"} {
+		"[WARN] Skipped credential identity", "[FAIL] Test", "No email sent",
+	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("missing %q:\n%s", want, rendered)
 		}
@@ -244,8 +249,10 @@ func TestDNSReportVerbosity(t *testing.T) {
 			if !strings.Contains(text, want) || strings.Count(text, "] DNS:") != 1 {
 				t.Fatalf("missing or duplicate DNS summary:\n%s", text)
 			}
-			for _, detail := range []string{`protocol="dns"`, "AD SDK dns.lookup", "AD SDK addns.refresh",
-				"lookup_id=10", "question_id=11", "attempts=4", `peer="192.0.2.10:5353"`} {
+			for _, detail := range []string{
+				`protocol="dns"`, "AD SDK dns.lookup", "AD SDK addns.refresh",
+				"lookup_id=10", "question_id=11", "attempts=4", `peer="192.0.2.10:5353"`,
+			} {
 				if strings.Contains(text, detail) != verbose {
 					t.Errorf("verbose=%v detail=%q:\n%s", verbose, detail, text)
 				}
@@ -269,8 +276,11 @@ func TestDNSSummaryOutcomesWithoutWinner(t *testing.T) {
 		outcome dns.SummaryOutcome
 		status  string
 	}{
-		{dns.SummaryNotFound, "INFO"}, {dns.SummaryNoData, "INFO"},
-		{dns.SummaryFailed, "FAIL"}, {dns.SummaryCanceled, "FAIL"}, {dns.SummaryDeadline, "FAIL"},
+		{dns.SummaryNotFound, "INFO"},
+		{dns.SummaryNoData, "INFO"},
+		{dns.SummaryFailed, "FAIL"},
+		{dns.SummaryCanceled, "FAIL"},
+		{dns.SummaryDeadline, "FAIL"},
 		{dns.SummaryOutcome("unrecognized-outcome"), "FAIL"},
 	} {
 		t.Run(string(test.outcome), func(t *testing.T) {
@@ -282,8 +292,10 @@ func TestDNSSummaryOutcomesWithoutWinner(t *testing.T) {
 			var output bytes.Buffer
 			NewTestReport(&output, true).DNSSummary(event)
 			text := output.String()
-			for _, want := range []string{"[" + test.status + "] DNS:", "winner=none", "servers_queried=0",
-				"outcome=" + string(test.outcome), "duration=42.0ms"} {
+			for _, want := range []string{
+				"[" + test.status + "] DNS:", "winner=none", "servers_queried=0",
+				"outcome=" + string(test.outcome), "duration=42.0ms",
+			} {
 				if !strings.Contains(text, want) {
 					t.Errorf("missing %q:\n%s", want, text)
 				}
@@ -402,12 +414,16 @@ func TestDNSReportWithSDKQuery(t *testing.T) {
 					return
 				}
 				response := dnsmessage.Message{
-					Header: dnsmessage.Header{ID: query.ID, Response: true,
-						RecursionDesired: query.RecursionDesired, RecursionAvailable: true},
+					Header: dnsmessage.Header{
+						ID: query.ID, Response: true,
+						RecursionDesired: query.RecursionDesired, RecursionAvailable: true,
+					},
 					Questions: query.Questions,
 					Answers: []dnsmessage.Resource{{
-						Header: dnsmessage.ResourceHeader{Name: query.Questions[0].Name,
-							Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET, TTL: 60},
+						Header: dnsmessage.ResourceHeader{
+							Name: query.Questions[0].Name,
+							Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET, TTL: 60,
+						},
 						Body: &dnsmessage.AResource{A: [4]byte{192, 0, 2, 20}},
 					}},
 				}
@@ -447,8 +463,10 @@ func TestDNSReportWithSDKQuery(t *testing.T) {
 				}
 				return
 			}
-			for _, want := range []string{`[OK] DNS: name="mailgw.corp.example." type=A duration=`,
-				"winner=" + server.String() + " transport=udp servers_queried=1 outcome=answered purpose=application"} {
+			for _, want := range []string{
+				`[OK] DNS: name="mailgw.corp.example." type=A duration=`,
+				"winner=" + server.String() + " transport=udp servers_queried=1 outcome=answered purpose=application",
+			} {
 				if !strings.Contains(text, want) {
 					t.Errorf("missing %q:\n%s", want, text)
 				}

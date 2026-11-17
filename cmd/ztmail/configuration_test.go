@@ -74,12 +74,18 @@ func TestResolveTarget(t *testing.T) {
 		input                                             commandFlags
 		wantRealm, wantRelay, wantHello, wantSPN, wantErr string
 	}{
-		{name: "gssapi defaults", input: commandFlags{authMethod: "gssapi"},
-			wantRealm: "CORP.EXAMPLE", wantRelay: "mailgw.corp.example", wantHello: "host.corp.example", wantSPN: "smtp/mailgw.corp.example"},
-		{name: "certificate has no Kerberos defaults", input: commandFlags{authMethod: "mtls"},
-			wantRelay: "mailgw.corp.example", wantHello: "host.corp.example"},
-		{name: "explicit target", input: commandFlags{authMethod: "gssapi", realm: "OTHER.EXAMPLE", relay: "Relay.Example.", hello: "Hello.Example.", spn: "smtp/custom"},
-			wantRealm: "OTHER.EXAMPLE", wantRelay: "relay.example", wantHello: "hello.example", wantSPN: "smtp/custom"},
+		{
+			name: "gssapi defaults", input: commandFlags{authMethod: "gssapi"},
+			wantRealm: "CORP.EXAMPLE", wantRelay: "mailgw.corp.example", wantHello: "host.corp.example", wantSPN: "smtp/mailgw.corp.example",
+		},
+		{
+			name: "certificate has no Kerberos defaults", input: commandFlags{authMethod: "mtls"},
+			wantRelay: "mailgw.corp.example", wantHello: "host.corp.example",
+		},
+		{
+			name: "explicit target", input: commandFlags{authMethod: "gssapi", realm: "OTHER.EXAMPLE", relay: "Relay.Example.", hello: "Hello.Example.", spn: "smtp/custom"},
+			wantRealm: "OTHER.EXAMPLE", wantRelay: "relay.example", wantHello: "hello.example", wantSPN: "smtp/custom",
+		},
 		{name: "realm", input: commandFlags{realm: "bad realm"}, wantErr: "invalid Kerberos realm"},
 		{name: "relay", input: commandFlags{relay: "bad/relay"}, wantErr: "invalid --relay"},
 		{name: "hello", input: commandFlags{hello: "bad/hello"}, wantErr: "invalid --hostname"},

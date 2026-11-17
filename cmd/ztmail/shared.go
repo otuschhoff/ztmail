@@ -10,16 +10,20 @@ import (
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
-type securityContext = mail.SecurityContext
-type submissionBackend = mail.Resolver
-type testReport = mail.TestReport
+type (
+	securityContext   = mail.SecurityContext
+	submissionBackend = mail.Resolver
+	testReport        = mail.TestReport
+)
 
-var newTestReport = mail.NewTestReport
-var prepareMessage = mail.PrepareMessage
-var applySender = mail.ApplySender
-var envelopeAddress = mail.EnvelopeAddress
-var canonicalMail = mail.CanonicalMail
-var dnsName = mail.DNSName
+var (
+	newTestReport   = mail.NewTestReport
+	prepareMessage  = mail.PrepareMessage
+	applySender     = mail.ApplySender
+	envelopeAddress = mail.EnvelopeAddress
+	canonicalMail   = mail.CanonicalMail
+	dnsName         = mail.DNSName
+)
 
 func reportAcceptedCleanup(log io.Writer, report *testReport, warning string, cause error) error {
 	log = mail.TrackOutput(log)
@@ -54,7 +58,8 @@ func deliver(
 	backend submissionBackend,
 	log io.Writer,
 ) error {
-	return mail.Deliver(ctx, mail.Config{Relay: o.relay, Hello: o.hello, SPN: o.spn, From: o.from,
+	return mail.Deliver(ctx, mail.Config{
+		Relay: o.relay, Hello: o.hello, SPN: o.spn, From: o.from,
 		TLSMode: o.tlsMode, Port: o.port, Timeout: o.timeout, Test: o.testMode, TestMail: o.testMail, Report: o.report,
 		Auth: mail.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate, ServerTrust: o.tlsTrust,
 		Warning:        nil,

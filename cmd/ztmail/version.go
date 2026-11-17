@@ -7,8 +7,10 @@ import (
 	"time"
 )
 
-const semver = "0.3.2"
-const buildTimeLayout = "20060102-150405"
+const (
+	semver          = "0.3.2"
+	buildTimeLayout = "20060102-150405"
+)
 
 // These are injected by the Makefile and GitHub Actions build.
 var buildTime, commitSHA string

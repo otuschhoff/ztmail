@@ -63,7 +63,8 @@ func (r *TestReport) authenticationTable() reportTable {
 			},
 		)
 	}
-	return reportTable{header: table.Row{reportProperty, "Details"}, rows: rows,
+	return reportTable{
+		header: table.Row{reportProperty, "Details"}, rows: rows,
 		configs:        []table.ColumnConfig{reportColumn(reportDetailColumn, reportDetailWidth)},
 		currentDateUTC: "",
 	}

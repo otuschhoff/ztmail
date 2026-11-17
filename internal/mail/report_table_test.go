@@ -73,7 +73,6 @@ func TestEmptyReportTableDoesNotCompileDomain(t *testing.T) {
 	for _, format := range []reportFormat{reportPlain, reportTerminal, reportHTML} {
 		reportTable{}.render(format, true, string([]byte{0xff}))
 	}
-
 }
 
 func TestReportTableIgnoresMissingNamedColumn(t *testing.T) {
@@ -157,15 +156,20 @@ func TestReportCellStyles(t *testing.T) {
 			t.Errorf("unstyled terminal placeholder changed: %q", got)
 		}
 	}
-
 }
 
 func TestTechnicalHTMLCellsAndEmbeddedNames(t *testing.T) {
 	for _, tc := range []struct{ key, value string }{
-		{"AD domain", "corp.example"}, {"User", "alice@CORP.EXAMPLE"}, {"SPN", "smtp/relay"},
-		{"Mail (from)", "alice@corp.example"}, {"Port", "587"}, {"Subject", "CN=AD CA, O=Example"},
-		{"Cipher suite", "TLS_AES_256_GCM_SHA384"}, {"Key exchange", "X25519MLKEM768"},
-		{"Certificate signature", "SHA256-RSA"}, {"Kerberos ticket encryption", "AES256-CTS-HMAC-SHA1-96; enctype=18"},
+		{"AD domain", "corp.example"},
+		{"User", "alice@CORP.EXAMPLE"},
+		{"SPN", "smtp/relay"},
+		{"Mail (from)", "alice@corp.example"},
+		{"Port", "587"},
+		{"Subject", "CN=AD CA, O=Example"},
+		{"Cipher suite", "TLS_AES_256_GCM_SHA384"},
+		{"Key exchange", "X25519MLKEM768"},
+		{"Certificate signature", "SHA256-RSA"},
+		{"Kerberos ticket encryption", "AES256-CTS-HMAC-SHA1-96; enctype=18"},
 	} {
 		got := formatReportCell(tc.value, tc.key, reportHTML, false, "corp.example")
 		if !strings.HasPrefix(got, `<code style="font-family:`) || !strings.HasSuffix(got, "</code>") {
@@ -177,10 +181,12 @@ func TestTechnicalHTMLCellsAndEmbeddedNames(t *testing.T) {
 	}
 	value := "[WARN] Use smtp/relay.corp.example for alice@corp.example on 192.0.2.1:587; TLS_AES_256_GCM_SHA384"
 	got := formatReportCell(value, "", reportHTML, false, "corp.example")
-	for _, want := range []string{`<span style="color:#a16207">[WARN] Use `,
+	for _, want := range []string{
+		`<span style="color:#a16207">[WARN] Use `,
 		htmlMonospace(`smtp/relay<span style="color:#6b7280">.corp.example</span>`),
 		htmlMonospace(`alice<span style="color:#6b7280">@corp.example</span>`),
-		htmlMonospace("192.0.2.1:587"), htmlMonospace("TLS_AES_256_GCM_SHA384")} {
+		htmlMonospace("192.0.2.1:587"), htmlMonospace("TLS_AES_256_GCM_SHA384"),
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing coloured technical content %q: %s", want, got)
 		}
@@ -202,18 +208,25 @@ func TestTechnicalHTMLCellsAndEmbeddedNames(t *testing.T) {
 }
 
 func TestNumericColumnAlignment(t *testing.T) {
-	report := reportTable{header: table.Row{"Name", "Replies", "Response", "Mixed", "Missing"},
-		rows: []table.Row{{"one", "2", "7ms", "5", "-"}, {"two", "-", "-", "label", "-"},
-			{"three", "12", "100ms", "6", "-"}},
-		configs: []table.ColumnConfig{{Number: 2, WidthMin: 8}}}
+	report := reportTable{
+		header: table.Row{"Name", "Replies", "Response", "Mixed", "Missing"},
+		rows: []table.Row{
+			{"one", "2", "7ms", "5", "-"},
+			{"two", "-", "-", "label", "-"},
+			{"three", "12", "100ms", "6", "-"},
+		},
+		configs: []table.ColumnConfig{{Number: 2, WidthMin: 8}},
+	}
 	if got, want := report.numericColumns(), []bool{false, true, true, true, false}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("numeric columns=%v, want %v", got, want)
 	}
 
 	html := report.render(reportHTML, false, "")
-	for _, want := range []string{`text-align:right;padding:8px;border:1px solid #d1d5db;background:#f3f4f6">Replies`,
+	for _, want := range []string{
+		`text-align:right;padding:8px;border:1px solid #d1d5db;background:#f3f4f6">Replies`,
 		`text-align:right;vertical-align:top;padding:8px;border:1px solid #d1d5db;white-space:pre-wrap">2`,
-		`text-align:right;vertical-align:top;padding:8px;border:1px solid #d1d5db;white-space:pre-wrap">label`} {
+		`text-align:right;vertical-align:top;padding:8px;border:1px solid #d1d5db;white-space:pre-wrap">label`,
+	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing HTML alignment %q:\n%s", want, html)
 		}
@@ -255,15 +268,19 @@ func TestNumericColumnMajorityAndUnits(t *testing.T) {
 }
 
 func TestExplicitSecurityColumnAlignmentInTerminalAndHTML(t *testing.T) {
-	report := reportTable{header: table.Row{"NIST strength", "Age", "Remaining", "Details"},
-		rows: []table.Row{{"~128bit", "1 day", "+69 days", "metadata"},
+	report := reportTable{
+		header: table.Row{"NIST strength", "Age", "Remaining", "Details"},
+		rows: []table.Row{
+			{"~128bit", "1 day", "+69 days", "metadata"},
 			{"Unavailable", "Unavailable", "Unavailable", "metadata"},
-			{"Unavailable", "Unavailable", "Unavailable", "metadata"}},
+			{"Unavailable", "Unavailable", "Unavailable", "metadata"},
+		},
 		configs: []table.ColumnConfig{
 			{Name: "NIST strength", WidthMin: 20, Align: text.AlignRight, AlignHeader: text.AlignRight},
 			{Number: 2, WidthMin: 20, Align: text.AlignRight, AlignHeader: text.AlignRight},
 			{Number: 3, WidthMin: 20, Align: text.AlignRight, AlignHeader: text.AlignRight},
-		}}
+		},
+	}
 	original := append([]table.ColumnConfig(nil), report.configs...)
 	html := report.render(reportHTML, false, "")
 	for _, label := range []string{"NIST strength", "Age", "Remaining"} {

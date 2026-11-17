@@ -29,8 +29,10 @@ func TestConfiguredTLSWarningFailureBeforeResolver(t *testing.T) {
 				}
 				fixture := newCertificateSMTPFixture(t)
 				resolver := &outputCountingResolver{}
-				config := Config{Auth: method, Relay: "relay.example.test", TLSMode: "implicit", Timeout: time.Second,
-					ServerTrust: ServerTrust{InsecureAllowUnverifiableIssuer: true}}
+				config := Config{
+					Auth: method, Relay: "relay.example.test", TLSMode: "implicit", Timeout: time.Second,
+					ServerTrust: ServerTrust{InsecureAllowUnverifiableIssuer: true},
+				}
 				if method != AuthGSSAPI {
 					config.ClientCertificate = fixture.client
 				}
@@ -65,10 +67,12 @@ func TestCertificateRequiredOutputFailure(t *testing.T) {
 				}()
 				cause := errors.New("required certificate notification broken")
 				writer := outputFailureWriter{match: stage, cause: cause}
-				config := Config{Auth: AuthMTLSExternal, Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
+				config := Config{
+					Auth: AuthMTLSExternal, Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
 					Port: listener.Addr().(*net.TCPAddr).Port, Timeout: time.Second, ClientCertificate: fixture.client,
 					ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
-					From:        "from@example.test", Test: test}
+					From:        "from@example.test", Test: test,
+				}
 				if stage == "Certificate-only TLS authentication" {
 					config.Auth = AuthMTLS
 				}

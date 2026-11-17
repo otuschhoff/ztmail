@@ -26,6 +26,7 @@ import (
 
 	ber "github.com/go-asn1-ber/asn1-ber"
 	"github.com/go-ldap/ldap/v3"
+
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/discovery"
@@ -101,6 +102,7 @@ func (l *ldapRaceLease) Release() {
 	}
 	l.fixture.released.Add(1)
 }
+
 func (l *ldapRaceLease) NewSecurityContext(ctx context.Context, spn string, state *tls.ConnectionState) (adldap.SecurityContext, error) {
 	host := strings.TrimSuffix(strings.TrimPrefix(spn, "ldap/"), "@EXAMPLE.TEST")
 	if state == nil || !state.HandshakeComplete || state.ServerName != host || len(state.VerifiedChains) == 0 {
@@ -129,9 +131,11 @@ func (c *ldapRaceContext) InitSecContextWithOptions(_ string, input []byte, opti
 	}
 	return nil, false, errors.New("unexpected LDAP context continuation")
 }
+
 func (c *ldapRaceContext) InitSecContext(spn string, input []byte) ([]byte, bool, error) {
 	return c.InitSecContextWithOptions(spn, input, []int{2})
 }
+
 func (c *ldapRaceContext) NegotiateSaslAuth(input []byte, authzid string) ([]byte, error) {
 	if string(input) != "layers" || authzid != "" {
 		return nil, errors.New("unexpected LDAP SASL offer")
@@ -322,16 +326,20 @@ func (f *ldapRaceFixture) serve(raw net.Conn, index int) {
 
 func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 	t.Helper()
-	f := &ldapRaceFixture{t: t, identity: kerberos.Identity{Principal: principal, Realm: "EXAMPLE.TEST"},
-		entered: make(chan int, 16), release: make(chan struct{}), winner: make(chan struct{}), winnerRows: 1}
+	f := &ldapRaceFixture{
+		t: t, identity: kerberos.Identity{Principal: principal, Realm: "EXAMPLE.TEST"},
+		entered: make(chan int, 16), release: make(chan struct{}), winner: make(chan struct{}), winnerRows: 1,
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "LDAP fixture"},
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "LDAP fixture"},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
 	for i := range 8 {
 		template.DNSNames = append(template.DNSNames, fmt.Sprintf("dc%d.example.test", i+1))
 	}
@@ -351,7 +359,8 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 		cancel()
 		t.Fatal(err)
 	}
-	f.owner, err = adclient.New(adclient.Options{Locator: f.locator, Authentication: f, Realm: "EXAMPLE.TEST",
+	f.owner, err = adclient.New(adclient.Options{
+		Locator: f.locator, Authentication: f, Realm: "EXAMPLE.TEST",
 		Trust: trust, Protection: "tls", DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			target, err := netip.ParseAddrPort(address)
 			if err != nil {
@@ -371,7 +380,8 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 			left, right := net.Pipe()
 			f.workers.Go(func() { f.serve(right, index-1) })
 			return left, nil
-		}})
+		},
+	})
 	if err != nil {
 		cancel()
 		if closeErr := f.locator.Close(context.Background()); closeErr != nil {

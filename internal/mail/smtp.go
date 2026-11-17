@@ -16,8 +16,10 @@ import (
 	"github.com/otuschhoff/adbind/ad/kerberos"
 )
 
-var ErrDeliveryUncertain = errors.New("SMTP delivery status uncertain")
-var ErrRelayUnavailable = errors.New("SMTP relay unreachable")
+var (
+	ErrDeliveryUncertain = errors.New("SMTP delivery status uncertain")
+	ErrRelayUnavailable  = errors.New("SMTP relay unreachable")
+)
 
 func warn(o options, log io.Writer, err error) {
 	if o.warning != nil {

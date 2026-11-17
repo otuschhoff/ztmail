@@ -8,10 +8,11 @@ import (
 	"os"
 	"strings"
 
+	"golang.org/x/term"
+
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/keytab"
 	"github.com/otuschhoff/ztmail/internal/mail"
-	"golang.org/x/term"
 )
 
 type passwordTerminal interface {
@@ -30,6 +31,7 @@ func (t *consoleTerminal) Write(p []byte) (int, error) { return t.output.Write(p
 func (t *consoleTerminal) ReadPassword() ([]byte, error) {
 	return term.ReadPassword(int(t.input.Fd()))
 }
+
 func (t *consoleTerminal) Close() error {
 	err := t.input.Close()
 	if t.input != t.output {

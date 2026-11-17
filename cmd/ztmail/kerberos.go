@@ -41,10 +41,12 @@ const (
 	adCleanupTimeout       = 5 * time.Second
 )
 
-var errADCleanup = errors.New("AD credential cleanup failed")
-var errADCredentialsUnavailable = errors.New("AD credential acquisition unavailable")
-var errADNonCredentialFailure = errors.New("AD configuration or post-acquisition failure")
-var errADPasswordFailure = errors.New("password sign-in failed")
+var (
+	errADCleanup                = errors.New("AD credential cleanup failed")
+	errADCredentialsUnavailable = errors.New("AD credential acquisition unavailable")
+	errADNonCredentialFailure   = errors.New("AD configuration or post-acquisition failure")
+	errADPasswordFailure        = errors.New("password sign-in failed")
+)
 
 type adDNSFailure struct {
 	cause   error
@@ -152,7 +154,8 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 	dns.QualificationPolicy = addns.QualificationOptimistic
 
 	if o.report != nil {
-		dns.Diagnostics = addns.DiagnosticOptions{Enabled: true, Observe: o.report.DNSDiagnostic,
+		dns.Diagnostics = addns.DiagnosticOptions{
+			Enabled: true, Observe: o.report.DNSDiagnostic,
 			Timeout:     0,
 			MinInterval: 0,
 		}
@@ -165,7 +168,8 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 	if len(dns.Bootstrap) != 0 {
 		dns.BootstrapMethods = []addns.BootstrapMethod{addns.BootstrapExplicit}
 	}
-	trust, err := adclient.NewTrust(adclient.TrustPolicy{Protection: "tls", CAFile: o.ldapCA,
+	trust, err := adclient.NewTrust(adclient.TrustPolicy{
+		Protection: "tls", CAFile: o.ldapCA,
 		Revocation: "",
 	})
 	if err != nil {
@@ -183,18 +187,21 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 			settings.Discovery.Inventory = o.report.Inventory
 			settings.Hooks.Trace = o.report.Trace
 		}
-		hooks := observe.Hooks{Observe: o.report.Operation, Exchange: o.report.Exchange,
+		hooks := observe.Hooks{
+			Observe: o.report.Operation, Exchange: o.report.Exchange,
 			Logger: nil,
 			Trace:  nil,
 		}
 		hooks.Trace = settings.Hooks.Trace
 		settings.Hooks = hooks
-		settings.Credentials.Hooks = observe.Hooks{Observe: o.report.Operation,
+		settings.Credentials.Hooks = observe.Hooks{
+			Observe:  o.report.Operation,
 			Logger:   nil,
 			Exchange: nil,
 			Trace:    nil,
 		}
-		settings.Discovery.Hooks = observe.Hooks{Observe: o.report.Operation,
+		settings.Discovery.Hooks = observe.Hooks{
+			Observe:  o.report.Operation,
 			Logger:   nil,
 			Exchange: nil,
 			Trace:    nil,
@@ -225,7 +232,8 @@ func (deps commandDependencies) openAD(ctx context.Context, o operationOptions) 
 }
 
 func chooseADCredentials(ctx context.Context, o operationOptions, trySource func(context.Context, operationOptions) (*adSession, error),
-	tryPassword func(context.Context, operationOptions) (*adSession, error)) (*adSession, error) {
+	tryPassword func(context.Context, operationOptions) (*adSession, error),
+) (*adSession, error) {
 	if err := mail.CheckOutput(nil, o.report, false); err != nil {
 		return nil, err
 	}

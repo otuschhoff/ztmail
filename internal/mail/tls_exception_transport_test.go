@@ -20,9 +20,11 @@ func TestTransportExceptionsAndPermissiveClientPolicy(t *testing.T) {
 			fixture := newCertificateSMTPFixture(t)
 			policy := ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}}
 			if mode == "expired-used" || mode == "both-used" {
-				cert, key := prerequisiteCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(20), DNSNames: []string{"relay.example.test"},
+				cert, key := prerequisiteCertificate(t, &x509.Certificate{
+					SerialNumber: big.NewInt(20), DNSNames: []string{"relay.example.test"},
 					NotBefore: time.Now().Add(-48 * time.Hour), NotAfter: time.Now().Add(-time.Hour),
-					KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}},
+					KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+				},
 					fixture.ca, fixture.caKey)
 				fixture.server.Certificates = []tls.Certificate{{Certificate: [][]byte{cert.Raw, fixture.ca.Raw}, PrivateKey: key}}
 				policy.ExpiredServerCertificateGrace = 168 * time.Hour
@@ -56,11 +58,13 @@ func TestTransportExceptionsAndPermissiveClientPolicy(t *testing.T) {
 			report := NewTestReport(io.Discard, false)
 			var auth AuthenticationResult
 			var warnings []error
-			err = Deliver(context.Background(), Config{Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
+			err = Deliver(context.Background(), Config{
+				Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
 				Port: listener.Addr().(*net.TCPAddr).Port, Timeout: 3 * time.Second, Auth: AuthMTLS,
 				ClientCertificate: fixture.client, ServerTrust: policy, Report: report, Test: true,
 				Authentication: func(result AuthenticationResult) { auth = result },
-				Warning:        func(err error) { warnings = append(warnings, err) }},
+				Warning:        func(err error) { warnings = append(warnings, err) },
+			},
 				nil, nil, certificateResolver{netip.MustParseAddr("127.0.0.1")}, io.Discard)
 			if err != nil {
 				t.Fatal(err)

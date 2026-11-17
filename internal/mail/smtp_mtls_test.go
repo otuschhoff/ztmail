@@ -61,8 +61,10 @@ func newCertificateSMTPFixture(t testing.TB) certificateSMTPFixture {
 		client: &tls.Certificate{Certificate: [][]byte{client.Raw}, PrivateKey: clientKey, Leaf: client},
 		ca:     ca,
 		caKey:  key,
-		server: &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots,
-			Certificates: []tls.Certificate{{Certificate: [][]byte{server.Raw, ca.Raw}, PrivateKey: serverKey}}},
+		server: &tls.Config{
+			MinVersion: tls.VersionTLS12, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots,
+			Certificates: []tls.Certificate{{Certificate: [][]byte{server.Raw, ca.Raw}, PrivateKey: serverKey}},
+		},
 	}
 }
 
@@ -175,10 +177,12 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 					}()
 					var output bytes.Buffer
 					var auth AuthenticationResult
-					config := Config{Relay: "relay.example.test", Hello: "host.example.test", Port: listener.Addr().(*net.TCPAddr).Port,
+					config := Config{
+						Relay: "relay.example.test", Hello: "host.example.test", Port: listener.Addr().(*net.TCPAddr).Port,
 						Timeout: 3 * time.Second, TLSMode: mode, Auth: method, ClientCertificate: fixture.client,
 						ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
-						Test:        true, Report: NewTestReport(&output, true), Authentication: func(result AuthenticationResult) { auth = result }}
+						Test:        true, Report: NewTestReport(&output, true), Authentication: func(result AuthenticationResult) { auth = result },
+					}
 					err = Deliver(context.Background(), config, nil, nil, certificateResolver{netip.MustParseAddr("127.0.0.1")}, &output)
 					if err != nil {
 						t.Fatal(err)
@@ -225,9 +229,11 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 				}
 				results <- serveCertificateSMTP(conn, fixture, implicit, failure != "missing-external", failure == "auth-reject")
 			}()
-			config := Config{Relay: "relay.example.test", Hello: "host.example.test", Port: listener.Addr().(*net.TCPAddr).Port,
+			config := Config{
+				Relay: "relay.example.test", Hello: "host.example.test", Port: listener.Addr().(*net.TCPAddr).Port,
 				Timeout: 3 * time.Second, TLSMode: mode, Auth: AuthMTLSExternal, ClientCertificate: fixture.client,
-				ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}}, From: "sender@example.test"}
+				ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}}, From: "sender@example.test",
+			}
 			if failure == "wrong-host" {
 				config.Relay = "wrong.example.test"
 			}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
+
 	"github.com/otuschhoff/adbind/ad/discovery"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/observe"
@@ -53,8 +54,10 @@ func TestReportSnapshotOwnsAllRenderingState(t *testing.T) {
 	report.authentication.ClientCertificate = &CertificateInfo{Subject: "original client", PublicKey: "Ed25519", ClassicalKeyStrength: 128}
 	report.ticketMetadata.Service = kerberos.MetadataField[string]{Value: "smtp/original", Available: true}
 	endpoint := discovery.Endpoint{FQDN: "dc.corp.example", Port: 389, Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.1")}}
-	report.Inventory(discovery.InventoryEvent{Advertised: []discovery.Endpoint{endpoint},
-		Current: discovery.ServiceInventory{Candidates: []discovery.Endpoint{endpoint}}, Retired: []discovery.Endpoint{endpoint}})
+	report.Inventory(discovery.InventoryEvent{
+		Advertised: []discovery.Endpoint{endpoint},
+		Current:    discovery.ServiceInventory{Candidates: []discovery.Endpoint{endpoint}}, Retired: []discovery.Endpoint{endpoint},
+	})
 	report.mu.Lock()
 	snapshot := report.snapshotLocked(fixtureEpoch.Add(time.Second))
 	report.mu.Unlock()

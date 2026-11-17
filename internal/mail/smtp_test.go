@@ -42,6 +42,7 @@ func (f *fakeSecurity) Step(input []byte) ([]byte, bool, error) {
 	}
 	return f.stepToken, true, nil
 }
+
 func (f *fakeSecurity) Negotiate([]byte) ([]byte, error) {
 	if f.fail {
 		return nil, errors.New("bad signature")
@@ -86,7 +87,7 @@ func TestRelayDNSFailuresDoNotCreateContext(t *testing.T) {
 	for _, backend := range []*fakeBackend{
 		{resolveErr: errors.New("AD DNS unavailable")},
 		{addresses: []netip.Addr{}},
-		{addresses: []netip.Addr{netip.Addr{}}},
+		{addresses: []netip.Addr{{}}},
 		{addresses: []netip.Addr{netip.MustParseAddr("0.0.0.0")}},
 	} {
 		o := options{relay: "relay.corp.example", port: 25, timeout: time.Second}

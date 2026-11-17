@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/spf13/cobra"
+
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
-	"github.com/spf13/cobra"
 )
 
 func validateAuthenticationFlags(cmd *cobra.Command, o operationOptions) error {
@@ -42,9 +43,11 @@ func validateAuthenticationFlags(cmd *cobra.Command, o operationOptions) error {
 		}
 	}
 	if defaultSenderActionCount(o) > 0 {
-		for _, flag := range []string{"auth", "client-cert", "client-key", "tls-ca", "tls-ca-mode",
+		for _, flag := range []string{
+			"auth", "client-cert", "client-key", "tls-ca", "tls-ca-mode",
 			"tls-ca-allow-cert-sha256", "tls-ca-deny-cert-sha256", "tls-ca-allow-spki-sha256", "tls-ca-deny-spki-sha256",
-			"insecure-tls-allow-expired-server-cert-for", "insecure-tls-allow-server-certificate-with-unverifiable-issuer"} {
+			"insecure-tls-allow-expired-server-cert-for", "insecure-tls-allow-server-certificate-with-unverifiable-issuer",
+		} {
 			if cmd.Flags().Changed(flag) {
 				return fmt.Errorf("local/default sender management cannot include --%s", flag)
 			}
@@ -96,7 +99,8 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 		}
 	}
 	prepared, err := mail.PrepareAuthentication(
-		mail.Config{Auth: mail.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate,
+		mail.Config{
+			Auth: mail.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate,
 			ServerTrust: o.tlsTrust, TLSMode: o.tlsMode,
 			Relay:          "",
 			Hello:          "",

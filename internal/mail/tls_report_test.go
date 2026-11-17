@@ -25,12 +25,24 @@ func TestSignatureStrengthKnownAndUnknownAlgorithms(t *testing.T) {
 		algorithm x509.SignatureAlgorithm
 		want      int
 	}{
-		{x509.UnknownSignatureAlgorithm, 0}, {x509.MD2WithRSA, 0}, {x509.MD5WithRSA, 0},
-		{x509.SHA1WithRSA, 0}, {x509.DSAWithSHA1, 0}, {x509.DSAWithSHA256, 0}, {x509.ECDSAWithSHA1, 0},
-		{x509.SHA256WithRSA, 128}, {x509.SHA256WithRSAPSS, 128}, {x509.ECDSAWithSHA256, 128},
-		{x509.SHA384WithRSA, 192}, {x509.SHA384WithRSAPSS, 192}, {x509.ECDSAWithSHA384, 192},
-		{x509.SHA512WithRSA, 256}, {x509.SHA512WithRSAPSS, 256}, {x509.ECDSAWithSHA512, 256},
-		{x509.PureEd25519, 128}, {x509.SignatureAlgorithm(-1), 0},
+		{x509.UnknownSignatureAlgorithm, 0},
+		{x509.MD2WithRSA, 0},
+		{x509.MD5WithRSA, 0},
+		{x509.SHA1WithRSA, 0},
+		{x509.DSAWithSHA1, 0},
+		{x509.DSAWithSHA256, 0},
+		{x509.ECDSAWithSHA1, 0},
+		{x509.SHA256WithRSA, 128},
+		{x509.SHA256WithRSAPSS, 128},
+		{x509.ECDSAWithSHA256, 128},
+		{x509.SHA384WithRSA, 192},
+		{x509.SHA384WithRSAPSS, 192},
+		{x509.ECDSAWithSHA384, 192},
+		{x509.SHA512WithRSA, 256},
+		{x509.SHA512WithRSAPSS, 256},
+		{x509.ECDSAWithSHA512, 256},
+		{x509.PureEd25519, 128},
+		{x509.SignatureAlgorithm(-1), 0},
 	} {
 		t.Run(tc.algorithm.String(), func(t *testing.T) {
 			if got := signatureStrength(tc.algorithm); got != tc.want {
@@ -42,8 +54,15 @@ func TestSignatureStrengthKnownAndUnknownAlgorithms(t *testing.T) {
 
 func TestPublicKeyEquivalentStrength(t *testing.T) {
 	for _, tc := range []struct{ size, want int }{
-		{512, 0}, {1024, 80}, {2047, 80}, {2048, 112}, {3071, 112},
-		{3072, 128}, {4096, 128}, {7680, 192}, {15360, 256},
+		{512, 0},
+		{1024, 80},
+		{2047, 80},
+		{2048, 112},
+		{3071, 112},
+		{3072, 128},
+		{4096, 128},
+		{7680, 192},
+		{15360, 256},
 	} {
 		if _, got := publicKeyStrength(testRSAKey(tc.size)); got != tc.want {
 			t.Errorf("RSA %d: got %d, want %d", tc.size, got, tc.want)
@@ -58,7 +77,9 @@ func TestPublicKeyEquivalentStrength(t *testing.T) {
 		{&ecdsa.PublicKey{Curve: elliptic.P384()}, 192},
 		{&ecdsa.PublicKey{Curve: elliptic.P521()}, 256},
 		{ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)), 128},
-		{ed25519.PublicKey{}, 0}, {&rsa.PublicKey{}, 0}, {nil, 0},
+		{ed25519.PublicKey{}, 0},
+		{&rsa.PublicKey{}, 0},
+		{nil, 0},
 	} {
 		if _, got := publicKeyStrength(tc.key); got != tc.want {
 			t.Errorf("key %T: got %d, want %d", tc.key, got, tc.want)
@@ -67,12 +88,16 @@ func TestPublicKeyEquivalentStrength(t *testing.T) {
 }
 
 func strongTLSState() tls.ConnectionState {
-	cert := &x509.Certificate{PublicKey: &ecdsa.PublicKey{Curve: elliptic.P384()},
+	cert := &x509.Certificate{
+		PublicKey:          &ecdsa.PublicKey{Curve: elliptic.P384()},
 		SignatureAlgorithm: x509.ECDSAWithSHA384,
-		Subject:            pkix.Name{CommonName: "smtp.corp.example"}, NotAfter: time.Now().Add(24 * time.Hour)}
-	return tls.ConnectionState{Version: tls.VersionTLS13, CipherSuite: tls.TLS_AES_256_GCM_SHA384,
+		Subject:            pkix.Name{CommonName: "smtp.corp.example"}, NotAfter: time.Now().Add(24 * time.Hour),
+	}
+	return tls.ConnectionState{
+		Version: tls.VersionTLS13, CipherSuite: tls.TLS_AES_256_GCM_SHA384,
 		CurveID: tls.CurveP384, PeerCertificates: []*x509.Certificate{cert},
-		VerifiedChains: [][]*x509.Certificate{{cert}}}
+		VerifiedChains: [][]*x509.Certificate{{cert}},
+	}
 }
 
 func TestOverallTLSStrengthUsesWeakestObservableComponent(t *testing.T) {
@@ -209,8 +234,10 @@ func TestTLSDebugDetailsInEmailSnapshot(t *testing.T) {
 	}
 	bodies := testmailBodies(t, message)
 	for format, body := range bodies {
-		for _, want := range []string{"Server TLS certificate / connection", "Certificate key", "ECDSA P-384",
-			"Key exchange", state.CurveID.String(), tls.CipherSuiteName(state.CipherSuite), "~192bit", "Overall strength"} {
+		for _, want := range []string{
+			"Server TLS certificate / connection", "Certificate key", "ECDSA P-384",
+			"Key exchange", state.CurveID.String(), tls.CipherSuiteName(state.CipherSuite), "~192bit", "Overall strength",
+		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s missing TLS detail %q:\n%s", format, want, body)
 			}

@@ -7,8 +7,10 @@ import (
 	"sync"
 )
 
-var ErrOutputFailed = errors.New("required output failed")
-var ErrAcceptedOutput = errors.New("message accepted; status output failed; do not retry")
+var (
+	ErrOutputFailed   = errors.New("required output failed")
+	ErrAcceptedOutput = errors.New("message accepted; status output failed; do not retry")
+)
 
 // OutputWriter retains the first output failure, including a short write.
 type OutputWriter struct {
@@ -24,9 +26,10 @@ func TrackOutput(writer io.Writer) *OutputWriter {
 	if writer == nil {
 		writer = io.Discard
 	}
-	return &OutputWriter{writer: writer,
-		mu:  sync.Mutex{},
-		err: nil,
+	return &OutputWriter{
+		writer: writer,
+		mu:     sync.Mutex{},
+		err:    nil,
 	}
 }
 

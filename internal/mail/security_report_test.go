@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
+
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/gokrb5/v8/iana/etypeID"
 )
@@ -106,8 +107,10 @@ func TestSecurityTablesSplitAndWeakestComponent(t *testing.T) {
 	}
 	for _, format := range []reportFormat{reportTerminal, reportHTML, reportPlain} {
 		result := report.renderTLSDetails(format)
-		for _, want := range []string{"Cryptography (TLS / Kerberos)", "Validity (TLS certificates / Kerberos)",
-			"Kerberos ticket encryption", "Kerberos ticket session key", "+69 days", "+8 hours"} {
+		for _, want := range []string{
+			"Cryptography (TLS / Kerberos)", "Validity (TLS certificates / Kerberos)",
+			"Kerberos ticket encryption", "Kerberos ticket session key", "+69 days", "+8 hours",
+		} {
 			if !strings.Contains(result, want) {
 				t.Errorf("format=%v: missing %q:\n%s", format, want, result)
 			}
@@ -118,8 +121,10 @@ func TestSecurityTablesSplitAndWeakestComponent(t *testing.T) {
 func TestCertificateChainValidityDeduplicatesAndLimitsStrength(t *testing.T) {
 	now := time.Now()
 	state := strongTLSState()
-	root := &x509.Certificate{Subject: pkix.Name{CommonName: "root.corp.example"}, PublicKey: testRSAKey(2048),
-		NotBefore: now.Add(-24 * time.Hour), NotAfter: now.Add(365 * 24 * time.Hour)}
+	root := &x509.Certificate{
+		Subject: pkix.Name{CommonName: "root.corp.example"}, PublicKey: testRSAKey(2048),
+		NotBefore: now.Add(-24 * time.Hour), NotAfter: now.Add(365 * 24 * time.Hour),
+	}
 	state.PeerCertificates = append(state.PeerCertificates, root)
 	state.VerifiedChains = [][]*x509.Certificate{{state.PeerCertificates[0], root}}
 	report := NewTestReport(io.Discard, false)
@@ -139,10 +144,14 @@ func TestKerberosEnctypeStrengthDoesNotGuess(t *testing.T) {
 		bits, want int
 		rating     string
 	}{
-		{17, 128, 128, "~128bit"}, {18, 256, 256, "~256bit"},
-		{19, 128, 128, "~128bit"}, {20, 256, 256, "~256bit"},
-		{23, 128, 0, "Legacy / not rated"}, {24, 128, 0, "Legacy / not rated"},
-		{3, 64, 0, "Legacy / not rated"}, {16, 192, 0, "Legacy / not rated"},
+		{17, 128, 128, "~128bit"},
+		{18, 256, 256, "~256bit"},
+		{19, 128, 128, "~128bit"},
+		{20, 256, 256, "~256bit"},
+		{23, 128, 0, "Legacy / not rated"},
+		{24, 128, 0, "Legacy / not rated"},
+		{3, 64, 0, "Legacy / not rated"},
+		{16, 192, 0, "Legacy / not rated"},
 		{0xffff, 4096, 0, "Unavailable (unsupported enctype 65535)"},
 	} {
 		bits, rating := enctypeStrength(testEnctype(test.id, test.bits))
@@ -227,5 +236,7 @@ func TestValidityFutureExpiredAndUnavailable(t *testing.T) {
 	}
 }
 
-var _ kerberos.TicketMetadataProvider = (*adSecurityContext)(nil)
-var _ SecurityContext = (*adSecurityContext)(nil)
+var (
+	_ kerberos.TicketMetadataProvider = (*adSecurityContext)(nil)
+	_ SecurityContext                 = (*adSecurityContext)(nil)
+)

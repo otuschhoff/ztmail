@@ -137,6 +137,7 @@ type harnessDNSOwner struct{ h *commandHarness }
 func (o harnessDNSOwner) Resolve(context.Context, string) ([]netip.Addr, error) {
 	panic("mock delivery must not resolve or contact a network")
 }
+
 func (o harnessDNSOwner) Close(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -170,8 +171,10 @@ func (h *commandHarness) execute(t *testing.T, args ...string) error {
 }
 
 func TestCommandGSSAPIStageOrderAndOwnership(t *testing.T) {
-	for _, mode := range []string{"send", "test", "testmail", "acquisition-error", "delivery-error", "cleanup-warning",
-		"test-cleanup-error", "relay-fallback", "fallback-cleanup-error", "host-fallback", "uncertain", "accepted-output"} {
+	for _, mode := range []string{
+		"send", "test", "testmail", "acquisition-error", "delivery-error", "cleanup-warning",
+		"test-cleanup-error", "relay-fallback", "fallback-cleanup-error", "host-fallback", "uncertain", "accepted-output",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			isolatedSenderConfig(t)
 			h := newCommandHarness(t)
@@ -326,8 +329,10 @@ func TestCommandCancellationDuringPasswordClosesTerminal(t *testing.T) {
 }
 
 func TestCommandPasswordAssemblyAndDefaultLookup(t *testing.T) {
-	for _, mode := range []string{"send", "lookup", "local-user-error", "terminal-open-error", "terminal-close-error",
-		"prompt-error", "password-error", "owner-close-error"} {
+	for _, mode := range []string{
+		"send", "lookup", "local-user-error", "terminal-open-error", "terminal-close-error",
+		"prompt-error", "password-error", "owner-close-error",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			isolatedSenderConfig(t)
 			h := newCommandHarness(t)
@@ -419,8 +424,10 @@ func TestCommandPreservesDeliveryAndCleanupFailures(t *testing.T) {
 }
 
 func TestCommandSenderAndOwnRecipientPolicy(t *testing.T) {
-	for _, mode := range []string{"saved", "explicit", "null", "own-recipient", "host-without-sender",
-		"host-testmail", "host-null-testmail", "lookup-host-without-mail"} {
+	for _, mode := range []string{
+		"saved", "explicit", "null", "own-recipient", "host-without-sender",
+		"host-testmail", "host-null-testmail", "lookup-host-without-mail",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			isolatedSenderConfig(t)
 			h := newCommandHarness(t)
@@ -490,14 +497,16 @@ func TestCommandStateIsPerExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := &x509.Certificate{SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	root := &x509.Certificate{
+		SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
 	der, err := x509.CreateCertificate(rand.Reader, root, root, public, private)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rootPath := filepath.Join(t.TempDir(), "root.pem")
-	if err := os.WriteFile(rootPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
+	if err := os.WriteFile(rootPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, domain := range []string{"one.example", "two.example"} {
@@ -521,9 +530,11 @@ func TestCommandStateIsPerExecution(t *testing.T) {
 				previous = o.report
 			}
 			cmd := newCommandWithDependencies(h.deps)
-			cmd.SetArgs([]string{"--test", "--domain=" + domain, "--cred-source=ccache", "--tls-ca=" + rootPath, "--tls-ca-mode=replace",
+			cmd.SetArgs([]string{
+				"--test", "--domain=" + domain, "--cred-source=ccache", "--tls-ca=" + rootPath, "--tls-ca-mode=replace",
 				"--tls-ca-allow-cert-sha256=" + strings.Repeat("a", 64),
-				"--insecure-tls-allow-expired-server-cert-for=1h", "--insecure-tls-allow-server-certificate-with-unverifiable-issuer"})
+				"--insecure-tls-allow-expired-server-cert-for=1h", "--insecure-tls-allow-server-certificate-with-unverifiable-issuer",
+			})
 			for range 2 {
 				cmd.SetIn(forbiddenReader{})
 				cmd.SetErr(io.Discard)
@@ -547,9 +558,11 @@ func commandCertificateFiles(t *testing.T) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour),
+	leaf := &x509.Certificate{
+		SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour),
 		NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+	}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, leaf, public, private)
 	if err != nil {
 		t.Fatal(err)
@@ -563,7 +576,7 @@ func commandCertificateFiles(t *testing.T) (string, string) {
 		certPath: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
 		keyPath:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}),
 	} {
-		if err := os.WriteFile(path, data, 0600); err != nil {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -578,8 +591,10 @@ func TestCommandCertificateStageOrderAndOwnership(t *testing.T) {
 				cert, key := commandCertificateFiles(t)
 				h := newCommandHarness(t)
 				cause := errors.New("certificate boundary failed")
-				args := []string{"--auth=" + auth, "--client-cert=" + cert, "--client-key=" + key,
-					"--domain=corp.example", "--from=sender@corp.example", "recipient@corp.example"}
+				args := []string{
+					"--auth=" + auth, "--client-cert=" + cert, "--client-key=" + key,
+					"--domain=corp.example", "--from=sender@corp.example", "recipient@corp.example",
+				}
 				want := []string{"host", "stdin", "dns-owner", "deliver", "close-dns"}
 				wantErr := false
 				switch mode {

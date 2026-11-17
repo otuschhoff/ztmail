@@ -40,9 +40,12 @@ func TestPreparedServerTrustAllocationInvariants(t *testing.T) {
 		withCA  bool
 		wantErr bool
 	}{
-		{RootsSystem, false, false}, {RootsSystem, true, true},
-		{RootsAppend, false, true}, {RootsAppend, true, false},
-		{RootsReplace, false, true}, {RootsReplace, true, false},
+		{RootsSystem, false, false},
+		{RootsSystem, true, true},
+		{RootsAppend, false, true},
+		{RootsAppend, true, false},
+		{RootsReplace, false, true},
+		{RootsReplace, true, false},
 	} {
 		t.Run(string(tc.mode)+map[bool]string{false: "/no-ca", true: "/with-ca"}[tc.withCA], func(t *testing.T) {
 			var trust ServerTrust
@@ -129,8 +132,10 @@ func TestPreparedServerTrustOwnershipAndInvalidation(t *testing.T) {
 
 func TestPreparedTLSVerificationRemainsOperationLocal(t *testing.T) {
 	fixture := newCertificateSMTPFixture(t)
-	base, err := PrepareAuthentication(Config{Auth: AuthMTLS, ClientCertificate: fixture.client, TLSMode: "implicit",
-		ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}}})
+	base, err := PrepareAuthentication(Config{
+		Auth: AuthMTLS, ClientCertificate: fixture.client, TLSMode: "implicit",
+		ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +143,10 @@ func TestPreparedTLSVerificationRemainsOperationLocal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := tls.ConnectionState{PeerCertificates: []*x509.Certificate{server, fixture.ca},
-		VerifiedChains: [][]*x509.Certificate{{server, fixture.ca}}}
+	state := tls.ConnectionState{
+		PeerCertificates: []*x509.Certificate{server, fixture.ca},
+		VerifiedChains:   [][]*x509.Certificate{{server, fixture.ca}},
+	}
 	type result struct {
 		config   *tls.Config
 		evidence *AuthenticationResult
@@ -154,8 +161,10 @@ func TestPreparedTLSVerificationRemainsOperationLocal(t *testing.T) {
 				results <- result{err: err}
 				return
 			}
-			config, evidence, err := authenticationTLS(options{auth: call.Auth, relay: "relay.example.test",
-				clientCertificate: call.ClientCertificate, serverTrust: call.ServerTrust, preparedTrust: call.preparedTrust}, io.Discard)
+			config, evidence, err := authenticationTLS(options{
+				auth: call.Auth, relay: "relay.example.test",
+				clientCertificate: call.ClientCertificate, serverTrust: call.ServerTrust, preparedTrust: call.preparedTrust,
+			}, io.Discard)
 			if err == nil {
 				err = config.VerifyConnection(state)
 			}
@@ -178,8 +187,10 @@ func TestPreparedTLSVerificationRemainsOperationLocal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, deniedEvidence, err := authenticationTLS(options{auth: denied.Auth, relay: "relay.example.test",
-		clientCertificate: denied.ClientCertificate, serverTrust: denied.ServerTrust, preparedTrust: denied.preparedTrust}, io.Discard)
+	config, deniedEvidence, err := authenticationTLS(options{
+		auth: denied.Auth, relay: "relay.example.test",
+		clientCertificate: denied.ClientCertificate, serverTrust: denied.ServerTrust, preparedTrust: denied.preparedTrust,
+	}, io.Discard)
 	if err != nil || config.VerifyConnection(state) == nil || deniedEvidence.ServerVerification.PolicyPassed {
 		t.Fatalf("prior acceptance bypassed changed CA deny policy: %v", err)
 	}
@@ -191,8 +202,10 @@ func TestPreparedTrustDoesNotCacheSignerOrTimeDecisions(t *testing.T) {
 		original := fixture.client.PrivateKey.(crypto.Signer)
 		signer := &tlsValidationSigner{Signer: original}
 		fixture.client.PrivateKey = signer
-		base, err := PrepareAuthentication(Config{Auth: AuthMTLS, ClientCertificate: fixture.client, TLSMode: "implicit",
-			ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}}})
+		base, err := PrepareAuthentication(Config{
+			Auth: AuthMTLS, ClientCertificate: fixture.client, TLSMode: "implicit",
+			ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -201,8 +214,10 @@ func TestPreparedTrustDoesNotCacheSignerOrTimeDecisions(t *testing.T) {
 			t.Fatalf("CA reuse bypassed changed signer public-key validation: %v", err)
 		}
 		signer.Signer = original
-		config, _, err := authenticationTLS(options{auth: base.Auth, relay: "relay.example.test",
-			clientCertificate: base.ClientCertificate, serverTrust: base.ServerTrust, preparedTrust: base.preparedTrust}, io.Discard)
+		config, _, err := authenticationTLS(options{
+			auth: base.Auth, relay: "relay.example.test",
+			clientCertificate: base.ClientCertificate, serverTrust: base.ServerTrust, preparedTrust: base.preparedTrust,
+		}, io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,8 +225,10 @@ func TestPreparedTrustDoesNotCacheSignerOrTimeDecisions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		state := tls.ConnectionState{PeerCertificates: []*x509.Certificate{server, fixture.ca},
-			VerifiedChains: [][]*x509.Certificate{{server, fixture.ca}}}
+		state := tls.ConnectionState{
+			PeerCertificates: []*x509.Certificate{server, fixture.ca},
+			VerifiedChains:   [][]*x509.Certificate{{server, fixture.ca}},
+		}
 		if err := config.VerifyConnection(state); err != nil {
 			t.Fatal(err)
 		}
@@ -219,8 +236,10 @@ func TestPreparedTrustDoesNotCacheSignerOrTimeDecisions(t *testing.T) {
 		if err := config.VerifyConnection(state); err == nil {
 			t.Fatal("previously valid server path remained accepted after expiry")
 		}
-		if _, err := config.GetClientCertificate(&tls.CertificateRequestInfo{Version: tls.VersionTLS13,
-			SignatureSchemes: []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256}}); err == nil {
+		if _, err := config.GetClientCertificate(&tls.CertificateRequestInfo{
+			Version:          tls.VersionTLS13,
+			SignatureSchemes: []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256},
+		}); err == nil {
 			t.Fatal("previously valid client certificate remained accepted after expiry")
 		}
 	})

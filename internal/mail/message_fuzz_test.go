@@ -74,8 +74,10 @@ func FuzzMessagePreparation(f *testing.F) {
 }
 
 func FuzzEnvelopeAddressRoundTrip(f *testing.F) {
-	for _, seed := range []string{"user", "user@corp.example", `"a b"@corp.example`, `"a\"b"@corp.example`,
-		`Name <"a\\b"@corp.example>`, "<>", "a@corp.example\nBcc: b@corp.example", "a,b@corp.example", ""} {
+	for _, seed := range []string{
+		"user", "user@corp.example", `"a b"@corp.example`, `"a\"b"@corp.example`,
+		`Name <"a\\b"@corp.example>`, "<>", "a@corp.example\nBcc: b@corp.example", "a,b@corp.example", "",
+	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, value string) {

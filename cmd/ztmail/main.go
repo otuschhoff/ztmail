@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/otuschhoff/ztmail/internal/mail"
 	"github.com/spf13/cobra"
+
+	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
 const (
@@ -506,7 +507,6 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	}
 	accepted = !o.testMode && (err == nil || errors.Is(err, mail.ErrAcceptedOutput))
 	return err
-
 }
 
 func testmailRecipients(

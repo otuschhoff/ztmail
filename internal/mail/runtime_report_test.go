@@ -47,9 +47,11 @@ func runtimeScanOracle(r *TestReport) [runtimeOther + 1]time.Duration {
 }
 
 func TestRuntimeDurationsMatchesScan(t *testing.T) {
-	operations := []string{"DNS", "service_ticket", "LDAP search", "SMTP connection", "SMTP EXTERNAL authentication",
+	operations := []string{
+		"DNS", "service_ticket", "LDAP search", "SMTP connection", "SMTP EXTERNAL authentication",
 		"SMTP QUIT", "GSSAPI cleanup", "Host/domain discovery", "Local user lookup", "Credential prompt",
-		"Report preparation", "AD client setup", "untracked"}
+		"Report preparation", "AD client setup", "untracked",
+	}
 	random := rand.New(rand.NewPCG(4, 733420))
 	for _, count := range []int{0, 1, 2, 10, 100, 1000} {
 		for trial := range 10 {
@@ -115,8 +117,10 @@ func TestRuntimeBreakdownSeparatesQuitAndCleanup(t *testing.T) {
 	report := NewTestReport(io.Discard, false)
 	report.started = time.Now().Add(-time.Second)
 	end := report.started
-	for i, operation := range []string{"DNS lookup", "credential_acquire", "LDAP search", "SMTP EHLO",
-		"SMTP GSSAPI authentication", "SMTP QUIT", "AD credential cleanup"} {
+	for i, operation := range []string{
+		"DNS lookup", "credential_acquire", "LDAP search", "SMTP EHLO",
+		"SMTP GSSAPI authentication", "SMTP QUIT", "AD credential cleanup",
+	} {
 		duration := time.Duration(i+1) * 10 * time.Millisecond
 		end = end.Add(duration)
 		report.traces = append(report.traces, observe.TraceEvent{Operation: operation, Duration: duration})
@@ -174,8 +178,10 @@ func TestRuntimeBreakdownAttributesNestedADWork(t *testing.T) {
 	}
 	for _, format := range []reportFormat{reportTerminal, reportHTML} {
 		result := report.runtimeBreakdownFormat(format)
-		for _, label := range []string{"Host/domain discovery", "Local user lookup", "Credential prompting",
-			"Report preparation / output", "AD setup / orchestration", "Other / untracked"} {
+		for _, label := range []string{
+			"Host/domain discovery", "Local user lookup", "Credential prompting",
+			"Report preparation / output", "AD setup / orchestration", "Other / untracked",
+		} {
 			if !strings.Contains(result, label) {
 				t.Errorf("format=%v: missing %q:\n%s", format, label, result)
 			}

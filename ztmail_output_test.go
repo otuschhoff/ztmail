@@ -19,9 +19,11 @@ func TestLibraryWarningsDoNotImplyAcceptance(t *testing.T) {
 				name = string(method) + "/test"
 			}
 			t.Run(name, func(t *testing.T) {
-				client, err := New(Options{AD: testAD(t), Domain: "corp.example", Auth: method,
+				client, err := New(Options{
+					AD: testAD(t), Domain: "corp.example", Auth: method,
 					ClientCertificate: libraryClientCertificate(t),
-					ServerTrust:       ServerTrust{InsecureAllowUnverifiableIssuer: true}})
+					ServerTrust:       ServerTrust{InsecureAllowUnverifiableIssuer: true},
+				})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -32,8 +34,10 @@ func TestLibraryWarningsDoNotImplyAcceptance(t *testing.T) {
 				if testOnly {
 					result, err = client.Test(t.Context(), &bytes.Buffer{})
 				} else {
-					result, err = client.Send(t.Context(), Message{From: "sender@corp.example",
-						Recipients: []string{"recipient@corp.example"}, Data: []byte("Subject: test\r\n\r\nbody\r\n")})
+					result, err = client.Send(t.Context(), Message{
+						From:       "sender@corp.example",
+						Recipients: []string{"recipient@corp.example"}, Data: []byte("Subject: test\r\n\r\nbody\r\n"),
+					})
 				}
 				if !errors.Is(err, resolveErr) || result.Accepted || resolver.calls != 1 {
 					t.Fatalf("unexpected submission outcome: result=%+v err=%v resolves=%d", result, err, resolver.calls)
@@ -163,8 +167,10 @@ func TestLibraryWaitsForSynchronousLeaseCleanupAfterDeadline(t *testing.T) {
 		defer cancel()
 		done := make(chan error, 1)
 		go func() {
-			_, err := client.Send(ctx, Message{From: "sender@corp.example", Recipients: []string{"recipient@corp.example"},
-				Data: []byte("Subject: test\r\n\r\nbody\r\n")})
+			_, err := client.Send(ctx, Message{
+				From: "sender@corp.example", Recipients: []string{"recipient@corp.example"},
+				Data: []byte("Subject: test\r\n\r\nbody\r\n"),
+			})
 			done <- err
 		}()
 		<-wrapped.entered

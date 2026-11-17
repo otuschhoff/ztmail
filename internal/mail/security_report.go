@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jedib0t/go-pretty/v6/table"
+
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/gokrb5/v8/iana/etypeID"
 )
@@ -126,9 +127,12 @@ func (r *TestReport) cryptoTable() reportTable {
 				},
 			)
 		}
-		return reportTable{header: table.Row{reportProperty, "Cryptography", "NIST strength"}, rows: rows,
-			configs: []table.ColumnConfig{reportColumn(reportDetailColumn, reportDetailWidth),
-				rightAlignedReportColumn(reportRatingColumn)},
+		return reportTable{
+			header: table.Row{reportProperty, "Cryptography", "NIST strength"}, rows: rows,
+			configs: []table.ColumnConfig{
+				reportColumn(reportDetailColumn, reportDetailWidth),
+				rightAlignedReportColumn(reportRatingColumn),
+			},
 			currentDateUTC: "",
 		}
 	}
@@ -143,15 +147,18 @@ func (r *TestReport) cryptoTable() reportTable {
 	if ticketBits > 0 && sessionBits > 0 {
 		ticketStrength = min(ticketBits, sessionBits)
 	}
-	rows = append(rows, table.Row{"Kerberos ticket strength",
+	rows = append(rows, table.Row{
+		"Kerberos ticket strength",
 		metadataValue(
 			metadata.Service,
 		) + "@" + metadataValue(
 			metadata.Realm,
 		) + "; weakest ticket/session-key encryption",
-		equivalentStrength(ticketStrength)})
+		equivalentStrength(ticketStrength),
+	})
 	if hasSSPIContext(metadata) {
-		rows = append(rows, table.Row{"SSPI context protection",
+		rows = append(rows, table.Row{
+			"SSPI context protection",
 			fmt.Sprintf(
 				"%s; Windows ALG_ID=%s; encoded key=%s",
 				metadataValue(
@@ -160,7 +167,8 @@ func (r *TestReport) cryptoTable() reportTable {
 				metadataValue(metadata.Context.AlgorithmID),
 				metadataBits(metadata.Context.KeyBits),
 			),
-			"Unavailable (context algorithm not assessed)"})
+			"Unavailable (context algorithm not assessed)",
+		})
 	}
 	overall := 0
 	if r.tlsStrength > 0 && ticketStrength > 0 {
@@ -184,9 +192,12 @@ func (r *TestReport) cryptoTable() reportTable {
 		}
 		rows = append(rows, table.Row{"Overall estimate limitation", reason, "-"})
 	}
-	return reportTable{header: table.Row{reportProperty, "Cryptography", "NIST strength"}, rows: rows,
-		configs: []table.ColumnConfig{reportColumn(reportDetailColumn, reportDetailWidth),
-			rightAlignedReportColumn(reportRatingColumn)},
+	return reportTable{
+		header: table.Row{reportProperty, "Cryptography", "NIST strength"}, rows: rows,
+		configs: []table.ColumnConfig{
+			reportColumn(reportDetailColumn, reportDetailWidth),
+			rightAlignedReportColumn(reportRatingColumn),
+		},
 		currentDateUTC: "",
 	}
 }
@@ -291,12 +302,14 @@ func (r *TestReport) validityTable() reportTable {
 		appendValidity(cert.label, start, end)
 	}
 	if len(r.tlsValidity) == 0 {
-		appendValidity("TLS certificate", kerberos.MetadataField[time.Time]{Reason: kerberos.MetadataNotEstablished,
+		appendValidity("TLS certificate", kerberos.MetadataField[time.Time]{
+			Reason:     kerberos.MetadataNotEstablished,
 			Value:      time.Time{},
 			Available:  false,
 			Provenance: "",
 		},
-			kerberos.MetadataField[time.Time]{Reason: kerberos.MetadataNotEstablished,
+			kerberos.MetadataField[time.Time]{
+				Reason:     kerberos.MetadataNotEstablished,
 				Value:      time.Time{},
 				Available:  false,
 				Provenance: "",

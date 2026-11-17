@@ -98,8 +98,10 @@ func TestLibraryInvalidHeaderNamesFailBeforeAcquisition(t *testing.T) {
 	}
 	for _, name := range []string{"Bcc ", "Bcc\t", "Resent-Bcc ", "Bad Name", "Bad\x00Name", "Bad\x7fName", "Bad\xffName"} {
 		t.Run(name, func(t *testing.T) {
-			message := Message{Data: []byte(name + ": hidden@corp.example\r\n\tfolded\r\n\r\nbody\r\n"),
-				Recipients: []string{"recipient@corp.example"}}
+			message := Message{
+				Data:       []byte(name + ": hidden@corp.example\r\n\tfolded\r\n\r\nbody\r\n"),
+				Recipients: []string{"recipient@corp.example"},
+			}
 			result, err := client.Send(t.Context(), message)
 			if err == nil || result.Accepted || !strings.Contains(err.Error(), "invalid RFC 5322 message") {
 				t.Fatalf("result=%+v err=%v", result, err)
@@ -133,15 +135,19 @@ func TestLibraryInvalidQuotedMailboxesFailBeforeEffects(t *testing.T) {
 				return nil, nil
 			}
 			client.resolver = forbiddenValidationResolver{t}
-			for _, input := range []string{`"a b@corp.example`, `a b@corp.example`, `"a"suffix@corp.example`,
-				`""@corp.example`, `"a b"@corp.example,other@corp.example`, "\"a\nb\"@corp.example"} {
+			for _, input := range []string{
+				`"a b@corp.example`, `a b@corp.example`, `"a"suffix@corp.example`,
+				`""@corp.example`, `"a b"@corp.example,other@corp.example`, "\"a\nb\"@corp.example",
+			} {
 				for _, surface := range []string{"sender", "recipient", "header"} {
 					if surface == "header" && strings.Contains(input, ",") {
 						continue
 					}
 					t.Run(input+"/"+surface, func(t *testing.T) {
-						message := Message{From: "sender@corp.example", Recipients: []string{"recipient@corp.example"},
-							Data: []byte("Subject: test\n\nbody\n")}
+						message := Message{
+							From: "sender@corp.example", Recipients: []string{"recipient@corp.example"},
+							Data: []byte("Subject: test\n\nbody\n"),
+						}
 						switch surface {
 						case "sender":
 							message.From = input

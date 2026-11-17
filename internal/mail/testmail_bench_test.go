@@ -28,8 +28,10 @@ var testMessageBenchmarkCases = []struct {
 }
 
 func testMessageBenchmarkFixture(observations int, debug bool) *TestReport {
-	r := &TestReport{output: io.Discard, started: fixtureEpoch, values: make(map[string]string),
-		authentication: AuthenticationResult{Method: AuthGSSAPI}}
+	r := &TestReport{
+		output: io.Discard, started: fixtureEpoch, values: make(map[string]string),
+		authentication: AuthenticationResult{Method: AuthGSSAPI},
+	}
 	r.Value("Authentication method", "GSSAPI")
 	r.Value("Authentication", "OK")
 	r.Value("AD domain", "corp.example")
@@ -38,8 +40,10 @@ func testMessageBenchmarkFixture(observations int, debug bool) *TestReport {
 	r.Value("User", "synthetic@corp.example")
 	r.Value("Transport security", "TLS off")
 	for i := range observations {
-		r.rows = append(r.rows, reportRow{"WARN", fmt.Sprintf("Synthetic check %04d", i),
-			fmt.Sprintf("Observation %04d: dc.corp.example:389; user%d@corp.example; <offline & synthetic>", i, i)})
+		r.rows = append(r.rows, reportRow{
+			"WARN", fmt.Sprintf("Synthetic check %04d", i),
+			fmt.Sprintf("Observation %04d: dc.corp.example:389; user%d@corp.example; <offline & synthetic>", i, i),
+		})
 	}
 	if debug {
 		r.EnableDebug()

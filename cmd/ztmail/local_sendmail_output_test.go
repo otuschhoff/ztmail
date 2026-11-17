@@ -45,7 +45,7 @@ func TestNativeOutputFailureRetainsActualUncertainty(t *testing.T) {
 	for _, short := range []bool{false, true} {
 		t.Run(map[bool]string{false: "writer error", true: "short write"}[short], func(t *testing.T) {
 			executable, _, _ := fakeLocalSendmail(t)
-			if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf 'status\\n'\nexit 75\n"), 0700); err != nil {
+			if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf 'status\\n'\nexit 75\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			cause := errors.New("native output broken")

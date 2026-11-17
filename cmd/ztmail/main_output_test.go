@@ -51,8 +51,10 @@ func TestCommandOutputFailureStopsAtOwnershipBoundary(t *testing.T) {
 		{name: "before-delivery", failAt: "Authenticated AD identity", test: true, want: []string{"host", "ad:ccache", "release", "close-ad"}},
 		{name: "submission-status", failAt: "Submitting to", want: []string{"host", "stdin", "ad:ccache", "release", "close-ad"}},
 		{name: "test-cleanup", failAt: "AD credential cleanup", test: true, want: []string{"host", "ad:ccache", "deliver", "release", "close-ad"}},
-		{name: "accepted-status", failAt: "Message accepted by relay", accepted: true,
-			want: []string{"host", "stdin", "ad:ccache", "deliver", "release", "close-ad"}},
+		{
+			name: "accepted-status", failAt: "Message accepted by relay", accepted: true,
+			want: []string{"host", "stdin", "ad:ccache", "deliver", "release", "close-ad"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolatedSenderConfig(t)

@@ -48,9 +48,11 @@ func TestDNSOwnerCleanupDetachedAndAwaited(t *testing.T) {
 }
 
 func TestMTLSCLIExplicitFlagConflictsBeforeInput(t *testing.T) {
-	for _, flag := range []string{"--cred-source=auto", "--password-prompt=false", "--realm=EXAMPLE.TEST", "--spn=smtp/relay",
+	for _, flag := range []string{
+		"--cred-source=auto", "--password-prompt=false", "--realm=EXAMPLE.TEST", "--spn=smtp/relay",
 		"--ldap-race-candidates=8", "--no-ldap-race=false", "--keytab=missing", "--ccache=missing", "--principal=user",
-		"--ldap-ca=missing", "--sendmail-path=/not/sendmail"} {
+		"--ldap-ca=missing", "--sendmail-path=/not/sendmail",
+	} {
 		t.Run(flag, func(t *testing.T) {
 			command := newCommand()
 			command.SetArgs([]string{"--auth=mtls-external", "--client-cert=missing", "--client-key=missing", flag})
@@ -111,8 +113,10 @@ func TestMTLSSenderRecipientErrorsBeforeDNS(t *testing.T) {
 
 func TestMTLSClientFileFailureDoesNotProbeCredentialsOrReadInput(t *testing.T) {
 	command := newCommand()
-	command.SetArgs([]string{"--auth=mtls-external", "--domain=example.test", "--client-cert=" + filepath.Join(t.TempDir(), "missing.pem"),
-		"--client-key=missing.key", "--test"})
+	command.SetArgs([]string{
+		"--auth=mtls-external", "--domain=example.test", "--client-cert=" + filepath.Join(t.TempDir(), "missing.pem"),
+		"--client-key=missing.key", "--test",
+	})
 	command.SetIn(failingReader{})
 	if err := command.Execute(); err == nil || !strings.Contains(err.Error(), "read client certificate") ||
 		errors.Is(err, errADCredentialsUnavailable) {

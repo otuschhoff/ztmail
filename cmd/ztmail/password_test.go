@@ -30,12 +30,14 @@ func (f *fakePasswordTerminal) Read(p []byte) (int, error) {
 	f.principalReads++
 	return f.input.Read(p)
 }
+
 func (f *fakePasswordTerminal) Write(p []byte) (int, error) {
 	if f.writeErr != nil {
 		return 0, f.writeErr
 	}
 	return f.output.Write(p)
 }
+
 func (f *fakePasswordTerminal) ReadPassword() ([]byte, error) {
 	f.passwordReads++
 	if f.onPasswordRead != nil {
@@ -128,8 +130,10 @@ func TestPasswordPromptExecutionRuntimeReporting(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var output bytes.Buffer
 			report := newTestReport(&output, false)
-			terminal := &fakePasswordTerminal{input: strings.NewReader(test.input), password: []byte("synthetic-secret"),
-				passwordErr: test.passwordError, writeErr: test.writeError}
+			terminal := &fakePasswordTerminal{
+				input: strings.NewReader(test.input), password: []byte("synthetic-secret"),
+				passwordErr: test.passwordError, writeErr: test.writeError,
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if test.canceled {

@@ -10,8 +10,10 @@ import (
 )
 
 func FuzzDomainFormatting(f *testing.F) {
-	for _, seed := range []string{"", "<script>&\"'", "user@CORP.EXAMPLE", "dc.corp.example.evil",
-		"dc.corp.example-other", "\x00\xff", "<span style=\"color:#6b7280\">@corp.example</span>"} {
+	for _, seed := range []string{
+		"", "<script>&\"'", "user@CORP.EXAMPLE", "dc.corp.example.evil",
+		"dc.corp.example-other", "\x00\xff", "<span style=\"color:#6b7280\">@corp.example</span>",
+	} {
 		f.Add(seed, "corp.example")
 	}
 	f.Fuzz(func(t *testing.T, value, domain string) {

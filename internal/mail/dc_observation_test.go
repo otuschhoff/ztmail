@@ -48,8 +48,10 @@ func TestDCObservationsOnlyShowApplicableObservedServices(t *testing.T) {
 	}
 	for _, format := range []reportFormat{reportTerminal, reportPlain, reportHTML} {
 		result := report.renderDebug(format)
-		for _, unwanted := range []string{"canceled.corp.example", "untested.corp.example", "Not tested",
-			"failed.corp.example", "connected.corp.example", "Canceled; reachability unknown", "Responded (not authentication proof)"} {
+		for _, unwanted := range []string{
+			"canceled.corp.example", "untested.corp.example", "Not tested",
+			"failed.corp.example", "connected.corp.example", "Canceled; reachability unknown", "Responded (not authentication proof)",
+		} {
 			if strings.Contains(result, unwanted) {
 				t.Errorf("format %v includes %q:\n%s", format, unwanted, result)
 			}
@@ -61,8 +63,10 @@ func TestEmptyDCObservations(t *testing.T) {
 	report := NewTestReport(io.Discard, false)
 	endpoint := discovery.Endpoint{FQDN: "dc.corp.example", Port: 88}
 	report.Inventory(discovery.InventoryEvent{Advertised: []discovery.Endpoint{endpoint}})
-	report.Trace(context.Background(), observe.TraceEvent{Kind: observe.ExchangeTrace, Phase: observe.TraceCompleted,
-		Protocol: "kerberos", Server: endpoint.Address(), Outcome: observe.Canceled})
+	report.Trace(context.Background(), observe.TraceEvent{
+		Kind: observe.ExchangeTrace, Phase: observe.TraceCompleted,
+		Protocol: "kerberos", Server: endpoint.Address(), Outcome: observe.Canceled,
+	})
 	if row := report.dcObservationRow(endpoint.Address(), "ldap", endpoint); row != nil {
 		t.Fatalf("untested row must be omitted: %v", row)
 	}
