@@ -18,7 +18,8 @@ import (
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
-func fakeLocalSendmail(t *testing.T) (executable, argsPath, messagePath string) {
+func fakeLocalSendmail(t *testing.T) (string, string, string) {
+	var executable, argsPath, messagePath string
 	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("native fallback is Linux-only")
@@ -33,7 +34,7 @@ func fakeLocalSendmail(t *testing.T) (executable, argsPath, messagePath string) 
 	if err := os.WriteFile(executable, []byte(script), 0o700); err != nil { // #nosec G306 -- Owner-only executable fixture in a private TempDir.
 		t.Fatal(err)
 	}
-	return
+	return executable, argsPath, messagePath
 }
 
 func TestSendmailFallbackEligibility(t *testing.T) {

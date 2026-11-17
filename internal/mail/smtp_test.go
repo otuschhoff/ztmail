@@ -239,19 +239,20 @@ type smtpResult struct {
 	err      error
 }
 
-func serveSMTP(conn net.Conn, rejectRecipient, quitFailure bool) (result smtpResult) {
+func serveSMTP(conn net.Conn, rejectRecipient, quitFailure bool) smtpResult {
 	return serveSMTPWithTLS(conn, rejectRecipient, quitFailure, nil)
 }
 
-func serveSMTPWithTLS(conn net.Conn, rejectRecipient, quitFailure bool, tlsConfig *tls.Config) (result smtpResult) {
+func serveSMTPWithTLS(conn net.Conn, rejectRecipient, quitFailure bool, tlsConfig *tls.Config) smtpResult {
 	return serveSMTPAuthReply(conn, rejectRecipient, quitFailure, tlsConfig, "235 authenticated")
 }
 
-func serveSMTPAuthReply(conn net.Conn, rejectRecipient, quitFailure bool, tlsConfig *tls.Config, authReply string) (result smtpResult) {
+func serveSMTPAuthReply(conn net.Conn, rejectRecipient, quitFailure bool, tlsConfig *tls.Config, authReply string) smtpResult {
+	var result smtpResult
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		result.err = err
-		return
+		return result
 	}
 	r := textproto.NewReader(bufio.NewReader(conn))
 	w := bufio.NewWriter(conn)
@@ -263,7 +264,7 @@ func serveSMTPAuthReply(conn net.Conn, rejectRecipient, quitFailure bool, tlsCon
 	}
 	if err := reply("220 test ESMTP"); err != nil {
 		result.err = err
-		return
+		return result
 	}
 	authStep := 0
 	secure := false
@@ -271,7 +272,7 @@ func serveSMTPAuthReply(conn net.Conn, rejectRecipient, quitFailure bool, tlsCon
 		line, err := r.ReadLine()
 		if err != nil {
 			result.err = err
-			return
+			return result
 		}
 		result.commands = append(result.commands, line)
 		var response string
@@ -284,12 +285,12 @@ func serveSMTPAuthReply(conn net.Conn, rejectRecipient, quitFailure bool, tlsCon
 		case line == "STARTTLS" && tlsConfig != nil && !secure:
 			if err := reply("220 start TLS"); err != nil {
 				result.err = err
-				return
+				return result
 			}
 			tlsConn := tls.Server(conn, tlsConfig)
 			if err := tlsConn.Handshake(); err != nil {
 				result.err = err
-				return
+				return result
 			}
 			conn = tlsConn
 			r = textproto.NewReader(bufio.NewReader(conn))
@@ -299,21 +300,21 @@ func serveSMTPAuthReply(conn net.Conn, rejectRecipient, quitFailure bool, tlsCon
 		case strings.HasPrefix(line, "AUTH GSSAPI "):
 			if line != "AUTH GSSAPI "+base64.StdEncoding.EncodeToString([]byte("request")) {
 				result.err = fmt.Errorf("bad initial response: %q", line)
-				return
+				return result
 			}
 			authStep = 1
 			response = "334 " + base64.StdEncoding.EncodeToString([]byte("reply"))
 		case authStep == 1:
 			if line != "" {
 				result.err = fmt.Errorf("expected empty AP-REP response, got %q", line)
-				return
+				return result
 			}
 			authStep = 2
 			response = "334 " + base64.StdEncoding.EncodeToString([]byte("signed-offer"))
 		case authStep == 2:
 			if line != base64.StdEncoding.EncodeToString([]byte("signed-selection")) {
 				result.err = fmt.Errorf("bad SASL selection: %q", line)
-				return
+				return result
 			}
 			authStep = 3
 			response = authReply
@@ -329,12 +330,12 @@ func serveSMTPAuthReply(conn net.Conn, rejectRecipient, quitFailure bool, tlsCon
 		case line == "DATA":
 			if err := reply("354 send message"); err != nil {
 				result.err = err
-				return
+				return result
 			}
 			message, err := io.ReadAll(r.DotReader())
 			if err != nil {
 				result.err = err
-				return
+				return result
 			}
 			result.message = string(message)
 			response = "250 queued"
@@ -342,14 +343,14 @@ func serveSMTPAuthReply(conn net.Conn, rejectRecipient, quitFailure bool, tlsCon
 			if !quitFailure {
 				result.err = reply("221 bye")
 			}
-			return
+			return result
 		default:
 			result.err = fmt.Errorf("unexpected SMTP command %q", line)
-			return
+			return result
 		}
 		if err := reply(response); err != nil {
 			result.err = err
-			return
+			return result
 		}
 	}
 }

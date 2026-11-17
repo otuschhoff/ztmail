@@ -68,17 +68,18 @@ func newCertificateSMTPFixture(t testing.TB) certificateSMTPFixture {
 	}
 }
 
-func serveCertificateSMTP(conn net.Conn, fixture certificateSMTPFixture, implicit, external, rejectAuth bool) (result smtpResult) {
+func serveCertificateSMTP(conn net.Conn, fixture certificateSMTPFixture, implicit, external, rejectAuth bool) smtpResult {
+	var result smtpResult
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(4 * time.Second)); err != nil {
 		result.err = err
-		return
+		return result
 	}
 	if implicit {
 		secure := tls.Server(conn, fixture.server)
 		if err := secure.Handshake(); err != nil {
 			result.err = err
-			return
+			return result
 		}
 		conn = secure
 	}
@@ -88,13 +89,13 @@ func serveCertificateSMTP(conn net.Conn, fixture certificateSMTPFixture, implici
 		return result.err == nil
 	}
 	if !reply("220 relay.example.test") {
-		return
+		return result
 	}
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil {
 			result.err = err
-			return
+			return result
 		}
 		command := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		result.commands = append(result.commands, command)
@@ -108,16 +109,16 @@ func serveCertificateSMTP(conn net.Conn, fixture certificateSMTPFixture, implici
 				capabilities += "250-AUTH EXTERNAL\r\n"
 			}
 			if !reply(capabilities + "250 SIZE 1048576") {
-				return
+				return result
 			}
 		case command == "STARTTLS":
 			if !reply("220 begin TLS") {
-				return
+				return result
 			}
 			secure := tls.Server(conn, fixture.server)
 			if err := secure.Handshake(); err != nil {
 				result.err = err
-				return
+				return result
 			}
 			conn, reader, implicit = secure, bufio.NewReader(secure), true
 		case command == "AUTH EXTERNAL =":
@@ -129,27 +130,27 @@ func serveCertificateSMTP(conn net.Conn, fixture certificateSMTPFixture, implici
 				response = "535 5.7.8 rejected"
 			}
 			if !reply(response) {
-				return
+				return result
 			}
 		case strings.HasPrefix(command, "MAIL FROM:"), strings.HasPrefix(command, "RCPT TO:"):
 			if !reply("250 OK") {
-				return
+				return result
 			}
 		case command == "DATA":
 			if !reply("354 send content") {
-				return
+				return result
 			}
 			data, err := io.ReadAll(textproto.NewReader(reader).DotReader())
 			result.message, result.err = string(data), err
 			if err != nil || !reply("250 accepted") {
-				return
+				return result
 			}
 		case command == "QUIT":
 			reply("221 bye")
-			return
+			return result
 		default:
 			result.err = fmt.Errorf("unexpected certificate SMTP command %q", command)
-			return
+			return result
 		}
 	}
 }

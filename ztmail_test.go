@@ -204,11 +204,12 @@ type wireResult struct {
 	err      error
 }
 
-func smtpPeer(conn net.Conn, mode string) (result wireResult) {
+func smtpPeer(conn net.Conn, mode string) wireResult {
+	var result wireResult
 	defer conn.Close()
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		result.err = err
-		return
+		return result
 	}
 	reader := textproto.NewReader(bufio.NewReader(conn))
 	writer := bufio.NewWriter(conn)
@@ -220,14 +221,14 @@ func smtpPeer(conn net.Conn, mode string) (result wireResult) {
 		return err
 	}
 	if result.err = reply("220 synthetic ESMTP"); result.err != nil {
-		return
+		return result
 	}
 	authStage := 0
 	for {
 		var line string
 		line, result.err = reader.ReadLine()
 		if result.err != nil {
-			return
+			return result
 		}
 		result.commands = append(result.commands, line)
 		response := "250 OK"
@@ -256,23 +257,23 @@ func smtpPeer(conn net.Conn, mode string) (result wireResult) {
 			}
 		case line == "DATA":
 			if result.err = reply("354 Send data"); result.err != nil {
-				return
+				return result
 			}
 			result.message, result.err = io.ReadAll(reader.DotReader())
 			if result.err != nil || mode == "uncertain" {
-				return
+				return result
 			}
 		case line == "QUIT":
 			if mode != "quit" {
 				result.err = reply("221 Bye")
 			}
-			return
+			return result
 		default:
 			result.err = fmt.Errorf("unexpected command %q", line)
-			return
+			return result
 		}
 		if result.err = reply(response); result.err != nil {
-			return
+			return result
 		}
 	}
 }

@@ -96,19 +96,19 @@ func TestADDNSIPv4OnlyResponse(t *testing.T) {
 					conn, peer := net.Pipe()
 					workers.Go(func() {
 						defer peer.Close()
-						if err := peer.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-							t.Error(err)
+						if deadlineErr := peer.SetDeadline(time.Now().Add(5 * time.Second)); deadlineErr != nil {
+							t.Error(deadlineErr)
 							return
 						}
 						packet := make([]byte, 65535)
-						n, err := peer.Read(packet)
-						if err != nil {
-							t.Error(err)
+						n, packetErr := peer.Read(packet)
+						if packetErr != nil {
+							t.Error(packetErr)
 							return
 						}
 						var response dnsmessage.Message
-						if err := response.Unpack(packet[:n]); err != nil {
-							t.Error(err)
+						if unpackErr := response.Unpack(packet[:n]); unpackErr != nil {
+							t.Error(unpackErr)
 							return
 						}
 						response.Response = true
@@ -135,13 +135,13 @@ func TestADDNSIPv4OnlyResponse(t *testing.T) {
 							t.Errorf("unexpected DNS question: %v", question)
 							return
 						}
-						reply, err := response.Pack()
-						if err != nil {
-							t.Error(err)
+						reply, packetErr := response.Pack()
+						if packetErr != nil {
+							t.Error(packetErr)
 							return
 						}
-						if _, err := peer.Write(reply); err != nil {
-							t.Error(err)
+						if _, writeErr := peer.Write(reply); writeErr != nil {
+							t.Error(writeErr)
 						}
 					})
 					return conn, nil
@@ -151,8 +151,8 @@ func TestADDNSIPv4OnlyResponse(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() {
-				if err := client.Close(context.Background()); err != nil {
-					t.Error(err)
+				if closeErr := client.Close(context.Background()); closeErr != nil {
+					t.Error(closeErr)
 				}
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -341,13 +341,13 @@ func TestADOptions(t *testing.T) {
 		dns.PurposeApplication, dns.PurposeDiscovery, dns.PurposeBootstrap,
 		dns.PurposeQualification, dns.PurposeRecursion, dns.PurposeDiagnostic,
 	} {
-		policy, err := settings.DNS.DNS.HostPolicies.ForPurpose(purpose)
+		policy, policyErr := settings.DNS.DNS.HostPolicies.ForPurpose(purpose)
 		want := dns.HostPolicy{
 			OnFailure: dns.AllowPartial, OnTimeout: dns.AllowPartial,
 			OnMalformed: dns.AllowPartial, OnNXDOMAIN: dns.AllowPartial, Preference: dns.PreferIPv4,
 		}
-		if err != nil || policy != want {
-			t.Fatalf("DNS purpose %s must use liberal IPv4-first host resolution: policy=%+v err=%v", purpose, policy, err)
+		if policyErr != nil || policy != want {
+			t.Fatalf("DNS purpose %s must use liberal IPv4-first host resolution: policy=%+v err=%v", purpose, policy, policyErr)
 		}
 	}
 	if settings.Credentials.KDCProvider != nil || settings.Credentials.DialContext != nil {
@@ -357,8 +357,8 @@ func TestADOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Close(context.Background()); err != nil {
-		t.Fatal(err)
+	if closeErr := client.Close(context.Background()); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 	o.dnsServers = []string{"192.0.2.1", "[2001:db8::1]:5353"}
 	settings, err = adOptions(o)

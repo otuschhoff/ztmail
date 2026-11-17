@@ -35,23 +35,25 @@ fixed-baseline reconciliation, test-fixture assertion, API-documentation,
 naming-only, diagnostics-summary, report-cell formatter, table-classification,
 JSON table-conversion, security-report construction, authentication trust-wording,
 formatter result-name disposition, TLS certificate-chain, TLS-recording,
-promoted curve-selector and fifty-finding test-shadow slices are complete;
+promoted curve-selector, fifty-finding test-shadow and fifty-finding fixture-return
+slices are complete;
 the complete backlog is not yet a clean full-tree gate.
 
 **Latest lint status (2026-11-17):** the
-[approved fifty-finding test-shadow slice](#approved-fifty-finding-test-shadow-slice-2026-11-17)
-corrects **50 additional distinct govet shadow findings** through type-resolved
-local-variable renames in 21 test files. The preceding TLS-report production
-file remains unchanged and finding-free.
-Full reports now contain **379/375/374 findings**, with
+[approved fifty-finding fixture-return slice](#approved-fifty-finding-fixture-return-slice-2026-11-17)
+corrects **50 additional distinct findings**: 34 naked returns, eight named
+results and eight shadow warnings across six test files. Every production file
+and the tagged LDAP race test remain unchanged.
+Full reports now contain **329/325/324 findings**, with
 **0/0/0 fixed-baseline findings**, on
 Linux/Windows/Darwin. All three incremental gates pass.
-Full configured `make test TEST_SHUFFLE=21432` passes before and after the
+Full configured `make test TEST_SHUFFLE=21433` passes before and after the
 latest slice, including formatting, the Linux lint gate, release-note tests,
 the full race suite and vet. Complete three-platform diagnostic comparisons
 prove exactly the approved 50 removals per platform, with no added or collateral
-removed findings. Semantic binding and exact reverse-edit proofs preserve
-behavior and every production byte.
+removed findings. Normalized fixture-AST, semantic binding and exact reverse-edit
+proofs preserve behavior and every production byte. The initial validation
+exposed one directly coupled shadow; it was corrected and the full suite rerun.
 The preceding accepted contracts, zero revive/forcetypeassert findings and
 eight visible NilAway diagnostics remain unchanged. The analyzer selection,
 opt-in struct enforcement, exclusions and fixed adoption baseline are unchanged.
@@ -81,6 +83,16 @@ this checkpoint does not authorize a push, tag or release.
 
 The executive assessment and finding evidence describe the review baseline,
 not an assertion that already resolved defects remain in current code.
+
+**Fixture-return commit checkpoint (2026-11-17):** the user authorized
+committing the completed fifty-finding fixture-return slice after its final
+validation. Its execution record retains the pre-checkpoint uncommitted state
+as historical evidence. This checkpoint corrects **50 distinct findings**
+and reduces full findings from **379/375/374 to 329/325/324**, with zero
+fixed-baseline findings. All validated source/protected hashes were rechecked
+before staging; unrelated user changes are excluded. The next phase's scope
+must respect the remaining contracts and historical dispositions. No push,
+tag or release is authorized by this checkpoint.
 
 ## Executive assessment
 
@@ -4626,6 +4638,124 @@ live AD/DNS, delivery or production certification is claimed. This batch and
 the preceding TLS slices remain uncommitted on `ffc2e87`, with an empty index;
 unrelated `.gitignore` and `.vscode` changes are preserved. No commit, push,
 tag or release.
+
+## Approved fifty-finding fixture-return slice (2026-11-17)
+
+**Baseline and authorization:** committed checkpoint **`c6a70fc`**, with
+**379/375/374 full findings** and zero fixed-baseline findings. The user
+explicitly approved another **50 additional distinct test-only findings across
+six files, without committing**. Source/protected hashes, full reports and
+analyzer inventories were archived first; full configured
+`make test TEST_SHUFFLE=21433` passed before any rewrite.
+Classification: **S: fixture return declarations/expressions and local naming;
+B: none; M: none**. The batch stops at the approved 50; Phase 11 remains open.
+
+### Exact approved inventory
+
+| Test file | Naked returns | Named results | Shadow warnings | Total |
+|---|---:|---:|---:|---:|
+| [smtp_mtls_test.go](../internal/mail/smtp_mtls_test.go) | 13 | 1 | 0 | 14 |
+| [smtp_test.go](../internal/mail/smtp_test.go) | 13 | 3 | 0 | 16 |
+| [ztmail_test.go](../ztmail_test.go) | 8 | 1 | 0 | 9 |
+| [local_sendmail_test.go](../cmd/ztmail/local_sendmail_test.go) | 0 | 3 | 0 | 3 |
+| [kerberos_test.go](../cmd/ztmail/kerberos_test.go) | 0 | 0 | 6 | 6 |
+| [mtls_prerequisites_test.go](../internal/mail/mtls_prerequisites_test.go) | 0 | 0 | 2 | 2 |
+| **Total distinct source findings** | **34** | **8** | **8** | **50** |
+
+These are 50 baseline source occurrences, not 150 platform copies or previously
+closed findings. No suppression, exception, dependency, production-code or
+policy change contributes to this count.
+
+### Fixture contracts and mechanical preservation
+
+An AST-anchored session tool removes eight result names from six helper
+signatures: `serveCertificateSMTP`, `serveSMTP`, `serveSMTPWithTLS`,
+`serveSMTPAuthReply`, `smtpPeer` and `fakeLocalSendmail`. The four helpers that
+use their result variables receive equivalent zero-value locals at body entry;
+the two forwarding wrappers need no local. Output types, arity, argument lists
+and call sites are unchanged.
+
+The rewrite makes **35 returns explicit**: the 34 reported long-function
+returns plus the short sendmail helper's unreported bare return, which must
+become explicit when its three result names are removed. That necessary
+expression change is not counted as another finding.
+
+Read-only preflight verifies all six exact helper shapes and return counts.
+The three existing deferred calls are exactly `conn.Close()` with no arguments;
+none observes or mutates a result slot. No fixture launches a goroutine.
+After accounting only for the intended result declaration, zero-value locals
+and explicit returns, **all six function ASTs are identical**. Nested reply
+closures, protocol branches, error assignment, command/message collection,
+deadlines and cleanup evaluation remain unchanged.
+
+The error-local rewrite uses exact Go type-object declarations/references and
+type-checks the two complete affected test-package variants. Final preflight
+preserves **2,303 non-nil declaration/use binding entries** across the two
+renamed files. It changes **30 identifier tokens belonging to nine locals**:
+eight reported shadow declarations plus one directly coupled declaration.
+
+### Coupled shadow exposed by initial validation
+
+The first full post-edit `make test` passed, but the informational Linux report
+contained **330**, not the required 329 findings. Renaming the enclosing DNS
+packet error exposed a previously unreported `peer.Write` error shadow against
+the outer AD-options error. The original nearer error was no longer live after
+that inner declaration, so the baseline analyzer had not reported it.
+
+The directly coupled write-error local is now `writeErr`; the shared read/pack
+error is `packetErr`, and the owner-close error uses `closeErr`. The rewrite was
+re-preflighted against the original two files and reapplied with exact
+type-binding checks. The first attempt's logs, reports and disposition are
+retained. The complete configured suite was then rerun successfully. This
+correction adds no baseline finding to the approved count.
+
+### Measured result and validation
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 379 | 375 | 374 |
+| Corrected approved findings | 50 | 50 | 50 |
+| **Final full findings** | **329** | **325** | **324** |
+| Remaining nakedret findings | 0 | 0 | 0 |
+| Remaining nonamedreturns findings | 6 | 6 | 6 |
+| Remaining govet findings | 36 | 34 | 34 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Complete report identity counters prove exactly the selected 50 removals, with
+no added or collateral removals. Recorded byte edits supply exact original/new
+source-coordinate mappings, including embedded file/line/column references in
+the unchanged NilAway traces; raw reports are retained. The same **eight
+NilAway findings** remain visible, rather than counting their shifted fixture
+trace locations as fixes. Enabled/disabled analyzer inventories are identical:
+**37 analyzers enabled**, zero revive/forcetypeassert findings, and no changes
+to thresholds, exclusions, opt-in struct enforcement or fixed adoption baseline
+`10f974b02c984122789c558e1ee594b49d1297cd`.
+
+The final `make test TEST_SHUFFLE=21433` passes formatter checks, the Linux lint
+gate, release-note extraction tests, the full race suite and vet.
+Windows/Darwin analysis gates, `go build ./...` and `git diff --check` pass.
+The editor reports no diagnostics in the six changed Go files; no
+full-workspace clean-editor claim is made.
+
+Reversing the recorded return/identifier edits reconstructs every original
+selected file byte-for-byte. The other **140 source/protected files** remained
+unchanged before this documentation update, including all production code,
+the preceding TLS work, the tagged
+[ldap_race_test.go](../internal/mail/ldap_race_test.go), directives and unrelated
+user files. That tagged file's five remaining findings are outside this batch.
+Source snapshots, rewrite tools/plans, compiler-export inventory, full logs,
+raw reports/inventories and AST/binding/source/diagnostic proofs remain in
+session evidence.
+
+**Re-evaluation and limits:** all 50 approved findings are corrected without
+policy relaxation. The remaining **329/325/324 findings** need separately
+approved work; the complete backlog is not clean. No new behavior, coverage
+percentage, performance measurement, native Windows/macOS execution, live AD/DNS,
+delivery or production certification is claimed. This batch remains
+**uncommitted on `c6a70fc`**, with an empty index; unrelated `.gitignore` and
+`.vscode` changes remain intact. No commit, push, tag or release.
 
 ## Reusable task prompt
 

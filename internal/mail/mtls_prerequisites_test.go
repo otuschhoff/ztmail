@@ -87,8 +87,8 @@ func TestMTLSPrerequisiteDNSWithoutCredentialMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := owner.Close(context.Background()); err != nil {
-			t.Errorf("AD owner cleanup: %v", err)
+		if closeErr := owner.Close(context.Background()); closeErr != nil {
+			t.Errorf("AD owner cleanup: %v", closeErr)
 		}
 		workers.Wait()
 	}()
@@ -282,8 +282,8 @@ func TestMTLSPrerequisiteParsedLeafExpiryIsNotSignedExpiry(t *testing.T) {
 	}
 	parsedCopy := *leaf
 	parsedCopy.NotAfter = now.Add(time.Second)
-	if _, err := parsedCopy.Verify(options); err != nil {
-		t.Fatalf("Go-only parsed-field prototype failed: %v", err)
+	if _, verifyErr := parsedCopy.Verify(options); verifyErr != nil {
+		t.Fatalf("Go-only parsed-field prototype failed: %v", verifyErr)
 	}
 	derCopy, err := x509.ParseCertificate(parsedCopy.Raw)
 	if err != nil {
