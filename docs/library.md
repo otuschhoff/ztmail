@@ -111,6 +111,34 @@ func sendNotification(ctx context.Context, appAD *adclient.Client) error {
   sendmail stdin handling, source probing and password prompts belong to the
   CLI, not the public library API.
 
+## Operational logging
+
+`Options.Logger` optionally accepts a caller-owned `*slog.Logger`. Nil disables
+logging; the library neither installs a global logger nor closes your handler.
+For example, with `log/slog` and `os` imported:
+
+```go
+logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+mailer, err := ztmail.New(ztmail.Options{
+    AD: appAD, Domain: "corp.example.com", Logger: logger,
+})
+```
+
+SMTP records carry relay, port, authentication mode, TLS mode, probe status and
+operation outcome/duration. Debug-level records add relay lookup, connection
+attempt and DATA-acceptance metadata. They do not contain credentials, message
+content, sender/recipient addresses or raw protocol/error text.
+
+Each operation adds its own fields without mutating the supplied logger.
+Handlers must support concurrent calls and return promptly; arbitrary blocking
+handlers can extend operation latency. Logging is best effort, and handler
+errors do not change `Result.Accepted`, returned errors or no-retry semantics.
+Warnings and `Test` reports retain their existing APIs and checked output.
+
+The borrowed AD owner is not reconfigured. To log its operations as well,
+configure its SDK `observe.Hooks.Logger` when constructing it, optionally using
+the same application logger. The CLI wires its own SDK owners automatically.
+
 ## Message and result semantics
 
 `Message.Data` is a complete RFC 5322 message, not a dot-terminated SMTP stream.

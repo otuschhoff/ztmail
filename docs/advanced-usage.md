@@ -62,6 +62,40 @@ external DNS traffic. Bootstrap servers are discovery hints, not automatically
 trusted AD data servers. Library clients retain the qualification policy and
 diagnostic configuration of their application-owned AD client.
 
+## Operational logging
+
+`--log-level off|debug|info|warn|error` controls optional standard-library
+`log/slog` records; the default is `off`. `--log-format text|json` selects
+the record format, with `text` as the default. Both are independent of
+`--verbose` and the report-only `--debug`, and work for ordinary submissions.
+
+```sh
+ztmail --log-level debug --log-format json -oi -t < message.eml
+ztmail --test --log-level info
+```
+
+Records go to stderr using an invocation-owned logger, never a process-global
+logger. Debug records describe AD SDK operations/exchanges, relay lookup and
+connection attempts. Info records describe successful SMTP completion; warnings
+flag uncertain acceptance or accepted-message output failures. Returned errors
+remain the caller's responsibility: failure metadata is available at debug level
+without duplicating raw error chains or SMTP peer replies.
+
+Prompts, actionable errors, verbose status and diagnostic reports retain their
+existing checked-output behavior. `--log-format json` does not turn these other
+outputs into JSON; stderr can contain both logs and ordinary diagnostics.
+`--testmail` attachments are unchanged and do not contain operational logs.
+Required-output failures still stop unsafe work or retain the accepted/no-retry
+classification. Optional logging-sink failures never change delivery results or
+trigger fallback/retry; applications needing log-sink error reporting must
+provide an appropriate handler.
+
+Records exclude passwords, authentication tokens, message headers/bodies and
+sender/recipient addresses. They can contain internal relay/DC names, addresses,
+protocol metadata and timings; review them before sharing. Custom library
+handlers must be prompt and concurrency-safe, as with other borrowed callbacks.
+See [library logger injection](library.md#operational-logging).
+
 ## Certificate authentication and server trust
 
 `--auth gssapi` is the unchanged default; `--cred-source` selects only the

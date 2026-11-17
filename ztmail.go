@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -104,6 +105,9 @@ type Options struct {
 	// LDAP racing cleanup has a separate five-second allowance. Synchronous CPU
 	// work and arbitrary blocking writers/signers can extend wall-clock latency.
 	Timeout time.Duration
+	// Logger receives optional operational metadata, never message or credential
+	// contents. Nil disables logging. Logging failures do not change delivery results.
+	Logger *slog.Logger
 	// LDAPRaceCandidates opts into immediate complete canonical-mail reads
 	// across 1-8 DCs. Zero preserves ordinary LDAP selection. Each lookup owns
 	// and closes a single-use racing view without changing the AD owner.
@@ -221,6 +225,7 @@ func New(o Options) (*Client, error) {
 		TestMail:       false,
 		Report:         nil,
 		Warning:        nil,
+		Logger:         o.Logger,
 		Authentication: nil,
 	})
 	if err != nil {
@@ -601,6 +606,7 @@ func (c *Client) submit(
 		Auth: c.options.Auth, ClientCertificate: c.options.ClientCertificate, ServerTrust: c.options.ServerTrust,
 		Authentication: func(authentication mail.AuthenticationResult) { result.Authentication = authentication },
 		Warning:        func(warning error) { result.Warnings = append(result.Warnings, warning) },
+		Logger:         c.options.Logger,
 		TestMail:       false,
 	}.WithPreparedTrust(c.preparedTrust),
 		result.Recipients,

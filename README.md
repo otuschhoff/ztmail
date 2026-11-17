@@ -168,6 +168,17 @@ topology. Review them before sharing. See the
 [diagnostics guide](docs/diagnostics.md) for table meanings, timing limitations,
 crypto estimates and the JSON schema.
 
+### Enable operational logging
+
+```sh
+ztmail --log-level debug --log-format json -oi -t < message.eml
+```
+
+Logging is off by default. These optional `log/slog` records go to stderr,
+independently of `--verbose` and report-only `--debug`. Prompts, required status
+messages and report formats stay unchanged; `--log-format json` formats log
+records, not the entire stderr stream. See [logging controls and privacy](docs/advanced-usage.md#operational-logging).
+
 ### Select or save a sender
 
 ```sh

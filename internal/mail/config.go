@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"time"
 )
@@ -26,6 +27,7 @@ type Config struct {
 	TestMail                         bool
 	Report                           *TestReport
 	Warning                          func(error)
+	Logger                           *slog.Logger
 	Auth                             AuthMode
 	ClientCertificate                *tls.Certificate
 	ServerTrust                      ServerTrust
@@ -48,6 +50,7 @@ type options struct {
 	testMail                         bool
 	report                           *TestReport
 	warning                          func(error)
+	logger                           *slog.Logger
 	auth                             AuthMode
 	clientCertificate                *tls.Certificate
 	serverTrust                      ServerTrust
@@ -78,7 +81,7 @@ func Deliver(
 	return deliver(ctx, options{
 		relay: c.Relay, hello: c.Hello, spn: c.SPN, from: c.From,
 		tlsMode: c.TLSMode, port: c.Port, timeout: c.Timeout, testMode: c.Test, testMail: c.TestMail,
-		report: c.Report, warning: c.Warning,
+		report: c.Report, warning: c.Warning, logger: c.Logger,
 		auth: c.Auth, clientCertificate: c.ClientCertificate, serverTrust: c.ServerTrust, authentication: c.Authentication,
 		preparedTrust: c.preparedTrust, dial: nil,
 	},

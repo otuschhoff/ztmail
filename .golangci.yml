@@ -38,6 +38,7 @@ linters:
     - sqlclosecheck
     - copyloopvar
     - durationcheck
+    - sloglint
     - nilaway # Remove if not using .custom-gcl.yml
 
     # Readability, Simplicity & Local Reasoning
@@ -65,6 +66,13 @@ linters:
     - nolintlint
 
   settings:
+    sloglint:
+      no-global: all
+      context: scope
+      attr-only: true
+      static-msg: true
+      key-naming-case: snake
+
     govet:
       enable-all: true
       disable:

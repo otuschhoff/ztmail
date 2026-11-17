@@ -63,6 +63,7 @@ func deliver(
 		TLSMode: o.tlsMode, Port: o.port, Timeout: o.timeout, Test: o.testMode, TestMail: o.testMail, Report: o.report,
 		Auth: mail.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate, ServerTrust: o.tlsTrust,
 		Warning:        nil,
+		Logger:         o.logger,
 		Authentication: nil,
 	}.WithPreparedTrust(o.preparedTrust),
 		recipients, message, backend, log)

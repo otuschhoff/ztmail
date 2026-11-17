@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strings"
@@ -44,6 +45,7 @@ type commandFlags struct {
 	testMode                                              bool
 	testMail                                              bool
 	debug                                                 bool
+	logLevel, logFormat                                   string
 	setDefaultFrom, sendmailPath                          string
 	setDefaultFromAD, showDefaultFrom                     bool
 	unsetDefaultFrom, noSendmailFallback                  bool
@@ -64,6 +66,7 @@ type operationOptions struct {
 	clientCertificate       *tls.Certificate
 	tlsTrust                mail.ServerTrust
 	preparedTrust           mail.Config
+	logger                  *slog.Logger
 }
 
 func main() {
@@ -146,6 +149,16 @@ func (deps commandDependencies) execute(cmd *cobra.Command, recipients []string,
 		return err //nolint:wrapcheck // Preserve the version-output writer's error unchanged.
 	}
 	o.setDefaultFromRequested = cmd.Flags().Changed("set-default-from")
+	logOutput := &commandLogOutput{writer: cmd.ErrOrStderr()}
+	logger, loggerErr := newCommandLogger(o.logLevel, o.logFormat, logOutput)
+	if loggerErr != nil {
+		return loggerErr
+	}
+	o.logger = logger
+	if logger != nil {
+		cmd.SetErr(logOutput)
+		logger.DebugContext(cmd.Context(), "command started", slog.String("component", "cli"))
+	}
 	if err := validateAuthenticationFlags(cmd, o); err != nil {
 		return err
 	}
@@ -166,6 +179,8 @@ func (deps commandDependencies) execute(cmd *cobra.Command, recipients []string,
 
 func registerCommandFlags(cmd *cobra.Command, flags *commandFlags, showVersion *bool) {
 	f := cmd.Flags()
+	f.StringVar(&flags.logLevel, "log-level", "off", "Operational logging: off, debug, info, warn, error (stderr; independent of --verbose/--debug)")
+	f.StringVar(&flags.logFormat, "log-format", "text", "Operational log format: text or json; prompts and reports retain their existing formats")
 	f.StringVar(
 		&flags.authMethod,
 		"auth",

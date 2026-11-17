@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"net/textproto"
@@ -90,6 +91,59 @@ func TestNewDefaultsAndValidation(t *testing.T) {
 	dns, err := ad.DNS()
 	if err != nil || dns.Snapshot().Closed {
 		t.Fatal("New closed the borrowed AD client")
+	}
+}
+
+func TestOperationalLoggingPreservesDelivery(t *testing.T) {
+	for _, mode := range []string{"accepted", "quit", "uncertain", "auth", "broken-logger"} {
+		t.Run(mode, func(t *testing.T) {
+			var output bytes.Buffer
+			var sink io.Writer = &output
+			if mode == "broken-logger" {
+				sink = brokenWriter{err: errors.New("optional logging failed")}
+			}
+			logger := slog.New(slog.NewJSONHandler(sink, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			client, err := New(Options{
+				AD: testAD(t), Domain: "corp.example", TLS: TLSOff, Timeout: time.Second, Logger: logger,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if client.options.Logger != logger {
+				t.Fatal("New did not retain the injected logger")
+			}
+			credentials := newSession()
+			client.acquire = func(context.Context) (session, error) { return credentials, nil }
+			port, wire := server(t, mode)
+			client.options.Port = port
+			result, sendErr := client.Send(t.Context(), Message{
+				Recipients: []string{"private-recipient@corp.example"},
+				From:       "private-sender@corp.example",
+				Data:       []byte("Subject: private-subject\r\n\r\nprivate-body\r\n"),
+			})
+			record := <-wire
+			wantAccepted := mode != "uncertain" && mode != "auth"
+			if result.Accepted != wantAccepted || (sendErr == nil) != wantAccepted ||
+				errors.Is(sendErr, ErrDeliveryUncertain) != (mode == "uncertain") ||
+				credentials.releases.Load() != 1 || (len(record.message) != 0) != (mode != "auth") {
+				t.Fatalf("logging changed delivery: result=%+v err=%v", result, sendErr)
+			}
+			if mode == "quit" && len(result.Warnings) != 1 {
+				t.Fatalf("logging changed cleanup warnings: %v", result.Warnings)
+			}
+			if mode == "broken-logger" {
+				return
+			}
+			logs := output.String()
+			if !strings.Contains(logs, "SMTP operation finished") {
+				t.Fatalf("missing operation outcome: %q", logs)
+			}
+			for _, private := range []string{"private-recipient", "private-sender", "private-subject", "private-body"} {
+				if strings.Contains(logs, private) {
+					t.Fatalf("log leaked %q", private)
+				}
+			}
+		})
 	}
 }
 

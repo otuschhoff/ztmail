@@ -58,6 +58,13 @@ The [initial updated-policy reassessment](#updated-lint-policy-reassessment-2026
 and earlier phase counts/gates remain historical evidence under their recorded
 configurations, not current clean-gate claims.
 
+**Authorized post-refactoring logging follow-up:** after commit `bfaba43`, the
+user requested instance-scoped `log/slog` integration and enabled `sloglint`.
+The current configuration therefore has 38 analyzers. The 37-analyzer counts
+and unchanged-policy statements in the Phase 11 execution record describe that
+completed commit, not a restriction on this separately authorized follow-up.
+Logging is opt-in and does not replace required CLI/report output.
+
 ## Phase 11 full-reconciliation completion (2026-11-17)
 
 The user authorized committing the preceding fifty-finding fixture-return slice

@@ -180,6 +180,9 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 	settings.Credentials = credentials
 	settings.Trust = trust
 	settings.Protection = "tls"
+	settings.Hooks.Logger = o.logger
+	settings.Credentials.Hooks.Logger = o.logger
+	settings.Discovery.Hooks.Logger = o.logger
 
 	if o.report != nil {
 		settings.DNSSummary = o.report.DNSSummary
@@ -189,20 +192,20 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 		}
 		hooks := observe.Hooks{
 			Observe: o.report.Operation, Exchange: o.report.Exchange,
-			Logger: nil,
+			Logger: o.logger,
 			Trace:  nil,
 		}
 		hooks.Trace = settings.Hooks.Trace
 		settings.Hooks = hooks
 		settings.Credentials.Hooks = observe.Hooks{
 			Observe:  o.report.Operation,
-			Logger:   nil,
+			Logger:   o.logger,
 			Exchange: nil,
 			Trace:    nil,
 		}
 		settings.Discovery.Hooks = observe.Hooks{
 			Observe:  o.report.Operation,
-			Logger:   nil,
+			Logger:   o.logger,
 			Exchange: nil,
 			Trace:    nil,
 		}

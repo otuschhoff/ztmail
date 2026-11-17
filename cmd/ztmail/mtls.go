@@ -106,6 +106,7 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 			TestMail:       false,
 			Report:         nil,
 			Warning:        nil,
+			Logger:         o.logger,
 			Authentication: nil,
 		},
 	)

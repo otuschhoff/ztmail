@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"net/smtp"
@@ -172,10 +173,14 @@ func (a *gssAuth) nextSASLToken(challenge []byte) ([]byte, error) {
 }
 
 func deliver(ctx context.Context, o options, recipients []string, message []byte, backend Resolver, log io.Writer) (err error) {
+	o.logger = smtpLogger(o)
+	started := time.Now()
+	o.logger.DebugContext(ctx, "SMTP operation started")
 	log = TrackOutput(log)
 	accepted := false
 	defer func() {
 		err = JoinOutput(err, log, o.report, accepted)
+		logSMTPOutcome(ctx, o.logger, started, o.testMode, accepted, err)
 	}()
 	o.report.AuthenticationMethod(o.auth)
 	if o.auth == AuthGSSAPI || o.auth == "" {
@@ -403,6 +408,9 @@ func deliverSMTPMessage(ctx context.Context, c *smtp.Client, o options, recipien
 		return err
 	}
 	*accepted = true
+	if o.logger != nil {
+		o.logger.DebugContext(ctx, "SMTP DATA accepted")
+	}
 	if o.testMail {
 		o.report.Value("Testmail delivery", "Accepted by relay (not mailbox delivery proof)")
 		o.report.Step("SMTP DATA", nil, "testmail accepted by relay")
@@ -633,6 +641,7 @@ func dialRelayWithDialer(ctx context.Context, o options, backend Resolver, dial 
 	dnsDone := o.report.Measure("DNS relay lookup")
 	addresses, err := backend.Resolve(ctx, o.relay)
 	dnsDone()
+	logRelayLookup(ctx, o.logger, len(addresses), err)
 	if err != nil {
 		o.report.Step("Relay DNS lookup", err, "")
 		return nil, fmt.Errorf("AD DNS relay lookup: %w: %w", ErrRelayUnavailable, err)
@@ -678,6 +687,12 @@ func dialRelayAttempt(ctx context.Context, o options, address netip.Addr, remain
 	work, cancel := relayAttemptContext(ctx, remaining)
 	conn, err := dial(work, "tcp", net.JoinHostPort(address.String(), strconv.Itoa(o.port)))
 	cancel()
+	if o.logger != nil {
+		o.logger.DebugContext(ctx, "relay connection attempt finished",
+			slog.Bool("ipv6", address.Is6()),
+			slog.Bool("success", err == nil),
+		)
+	}
 	if err == nil {
 		o.report.Step(
 			"SMTP TCP connection",

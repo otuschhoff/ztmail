@@ -78,14 +78,18 @@ and the usual private SDK access are needed on a cold machine. Do not substitute
 a stock/global golangci-lint binary: it does not contain the NilAway module plugin.
 Delete only `dist/lint/golangci-lint` to force a rebuild after changing Go versions.
 
-[`.golangci.yml`](../.golangci.yml) enables all 23 requested analyzers, including
-the built-in `exhaustruct_v5`, with tests and `native_smoke` sources included.
-Analysis is CGO-free, bounded to two analyzer workers and a 15-minute timeout.
+[`.golangci.yml`](../.golangci.yml) enables 38 analyzers, including the built-in
+`exhaustruct_v5` and `sloglint`, with tests and `native_smoke` sources included.
+Analysis is CGO-free with a five-minute timeout. `sloglint` requires injected
+loggers, context-aware calls when a context is in scope, typed attributes,
+static messages and snake_case keys. Required CLI/report output is not logging
+and continues to use checked writers.
 NilAway analyzes this module, not dependency internals; its experimental
 struct-initialization/anonymous-function analyses remain at upstream defaults.
 Exhaustiveness defaults do not treat a `default` switch branch as sufficient,
-and full struct initialization is not made opt-in or relaxed for empty literals.
-There are no exclusion presets or issue-count/deduplication limits.
+and struct initialization is enforced for explicitly annotated types. Existing
+test-specific exclusions are declared in the configuration; there are no
+issue-count/deduplication limits.
 
 The approved adoption gate uses fixed revision
 `10f974b02c984122789c558e1ee594b49d1297cd`, **not** `HEAD~1` or a moving main.
