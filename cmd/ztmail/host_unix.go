@@ -21,6 +21,7 @@ func platformDomain() (string, error) {
 	return readPlatformDomain(f)
 }
 
+//nolint:nonamedreturns // Deferred Close clears the domain and joins cleanup failures into the result.
 func readPlatformDomain(f io.ReadCloser) (domain string, err error) {
 	defer func() {
 		if closeErr := f.Close(); closeErr != nil {

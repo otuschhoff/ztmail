@@ -148,6 +148,7 @@ func (s *fakeSession) Resolve(context.Context, string) ([]netip.Addr, error) {
 	return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 }
 
+//nolint:ireturn // Implements mail.Backend's security-context ownership boundary in tests.
 func (s *fakeSession) NewSecurityContext(context.Context, string, *tls.ConnectionState) (mail.SecurityContext, error) {
 	s.contexts.Add(1)
 	return &fakeContext{cleanupErr: s.cleanupErr}, s.securityErr

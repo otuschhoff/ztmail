@@ -83,6 +83,35 @@ func (f *fakeBackend) Resolve(context.Context, string) ([]netip.Addr, error) {
 	return []netip.Addr{f.address}, nil
 }
 
+func smtpTCPPort(tb testing.TB, listener net.Listener) int {
+	tb.Helper()
+	address := listener.Addr()
+	tcp, ok := address.(*net.TCPAddr)
+	if !ok || tcp == nil {
+		tb.Fatalf("SMTP fixture requires a non-nil TCP address, got %T (%v)", address, address)
+	}
+	return tcp.Port
+}
+
+func TestUpgradeSMTPTransportNonSTARTTLSModes(t *testing.T) {
+	for _, mode := range []string{tlsOff, tlsImplicit, "unsupported"} {
+		t.Run(mode, func(t *testing.T) {
+			var output bytes.Buffer
+			o := options{tlsMode: mode, report: NewTestReport(&output, true)}
+			evidence := AuthenticationResult{TLSEstablished: true}
+			if err := upgradeSMTPTransport(t.Context(), nil, o, nil, &evidence); err != nil {
+				t.Fatal(err)
+			}
+			if !evidence.TLSEstablished {
+				t.Fatal("non-STARTTLS path changed existing transport evidence")
+			}
+			if got := strings.Contains(output.String(), "explicitly disabled; no confidentiality"); got != (mode == tlsOff) {
+				t.Fatalf("mode=%q output=%q", mode, &output)
+			}
+		})
+	}
+}
+
 func TestRelayDNSFailuresDoNotCreateContext(t *testing.T) {
 	for _, backend := range []*fakeBackend{
 		{resolveErr: errors.New("AD DNS unavailable")},

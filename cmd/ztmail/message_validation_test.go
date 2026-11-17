@@ -40,7 +40,7 @@ func TestQuotedDefaultSenderRoundTripAndNativeWire(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				message, from, err := applySender(message, o.from, "", o.domain)
+				message, from, err := mail.ApplySender(message, o.from, "", o.domain)
 				if err != nil || from != address {
 					t.Fatalf("sender=%q err=%v", from, err)
 				}

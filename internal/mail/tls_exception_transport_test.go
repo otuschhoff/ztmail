@@ -60,7 +60,7 @@ func TestTransportExceptionsAndPermissiveClientPolicy(t *testing.T) {
 			var warnings []error
 			err = Deliver(context.Background(), Config{
 				Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
-				Port: listener.Addr().(*net.TCPAddr).Port, Timeout: 3 * time.Second, Auth: AuthMTLS,
+				Port: smtpTCPPort(t, listener), Timeout: 3 * time.Second, Auth: AuthMTLS,
 				ClientCertificate: fixture.client, ServerTrust: policy, Report: report, Test: true,
 				Authentication: func(result AuthenticationResult) { auth = result },
 				Warning:        func(err error) { warnings = append(warnings, err) },

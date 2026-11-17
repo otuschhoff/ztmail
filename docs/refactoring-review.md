@@ -30,18 +30,21 @@ initialization/readability findings from approved production and test debt.
 Phase 10 is also complete under its approved measured-simplification scope;
 its [execution record](#phase-10-execution-record) accounts for all 37 diagnostic
 identities and the three approved fixture-only allocation dispositions.
-Phase 11 remains open. Its approved analysis-repair/formatting preparatory
-slice is complete; the complete backlog is not yet a clean full-tree gate.
+Phase 11 remains open. Its approved analysis-repair/formatting and
+fixed-baseline reconciliation slices are complete; the complete backlog is
+not yet a clean full-tree gate.
 
 **Latest lint status (2026-11-17):** the
-[approved preparatory slice](#approved-analysis-repair-and-formatting-slice-2026-11-17)
-repairs NilAway scope/pinning, restores native-tag/test coverage and complete
-reporting, and eliminates all gofumpt/gci findings. Full reports now contain
-**600/595/595 findings**, with **72/71/72 fixed-baseline findings**, on
-Linux/Windows/Darwin. All three gates still fail: formatting exposes 45
-previously existing findings to diff-line gating on each platform, without
-introducing a new full-report diagnostic identity. The user's new analyzer
-selection, opt-in struct enforcement and exclusions are explicitly retained.
+[approved reconciliation](#approved-fixed-baseline-finding-reconciliation-2026-11-17)
+addresses all **72 distinct** gated occurrences through **52 corrections**
+and **20 narrowly justified exceptions**. Full reports now contain
+**531/527/526 findings**, with **0/0/0 fixed-baseline findings**, on
+Linux/Windows/Darwin. All three incremental gates and `make test` pass.
+Two additional existing shadow warnings are corrected; direct calls replacing
+function-variable aliases also reveal five additional paths to an existing
+guarded nil-slice diagnostic. Those warnings remain visible, not suppressed.
+The user's analyzer selection, opt-in struct enforcement, exclusions and
+fixed adoption baseline are unchanged.
 The [initial updated-policy reassessment](#updated-lint-policy-reassessment-2026-11-17)
 and earlier phase counts/gates remain historical evidence under their recorded
 configurations, not current clean-gate claims.
@@ -2973,6 +2976,188 @@ semantics require their own corrections or explicit dispositions. This slice
 does not authorize accepting those findings or weakening the approved policy.
 The user subsequently authorized committing this slice. No push, tag or
 release was performed.
+
+## Approved fixed-baseline finding reconciliation (2026-11-17)
+
+**Starting source:** `7181761`. The user approved reconciliation of all
+**72 distinct** remaining gated occurrences, including narrowly justified
+exceptions. Windows contains 71 of these occurrences because its build does
+not include the Unix resolver-file cleanup function. This follow-on scope
+supersedes the preceding preparatory slice's open triage boundary; it does not
+retire the baseline or complete Phase 11's full-tree reconciliation.
+
+### Approved scope and preservation boundaries
+
+- **Structural:** replace the 18 flagged TCP-address assertions with checked
+  extraction; remove four read-only command function aliases and qualify all
+  callers, including native-tag tests; add accurate API comments; simplify
+  local shadowing, return order and equivalent conditions/switches; extract
+  default-sender management preparation without changing validation order.
+- **Behavioral:** no intended product-policy, output, error-text, error-chain,
+  public-API, input-ownership or submission/retry change. Preserve the two
+  mutable command test hooks, interface-return contracts, named results used
+  by deferred cleanup, and the deliberate bare-close-sentinel comparison.
+  Keep executable-fixture and intentionally unsafe-key test semantics.
+- **Measured optimization:** none. Complexity reduction is recorded below,
+  but no allocation or throughput improvement is claimed.
+
+The 37 selected linters, their thresholds, both formatters, NilAway scope and
+pin, opt-in exhaustruct enforcement, test/default exclusions, native tag,
+unlimited reporting and undeduplicated output remain unchanged. Configuration
+fingerprints are identical to the preceding slice. The adoption baseline is
+still `10f974b02c984122789c558e1ee594b49d1297cd`; there is no Make/CI entrypoint,
+toolchain or dependency change.
+
+### Original per-occurrence dispositions
+
+The complete source-anchored inventory, platform membership and disposition
+of each occurrence are retained with the session evidence. Counts below are
+diagnostic occurrences, not unique source lines: for example, the cleanup
+test helper's return order produced both revive and staticcheck findings.
+
+| Analyzer | Original distinct findings | Corrected | Narrow exceptions |
+|---|---:|---:|---:|
+| errorlint | 1 | 0 | 1 |
+| forcetypeassert | 18 | 18 | 0 |
+| gochecknoglobals | 6 | 4 | 2 |
+| gosec | 6 | 0 | 6 |
+| govet | 5 | 5 | 0 |
+| ireturn | 3 | 0 | 3 |
+| nestif | 2 | 2 | 0 |
+| nonamedreturns | 3 | 1 | 2 |
+| revive | 16 | 16 | 0 |
+| staticcheck | 6 | 6 | 0 |
+| wrapcheck | 6 | 0 | 6 |
+| **Total** | **72** | **52** | **20** |
+
+Corrections and exact preservation decisions:
+
+- The 17 flagged internal SMTP fixture/benchmark assertions use a shared
+  checked [TCP-port helper](../internal/mail/smtp_test.go). It accepts
+  `testing.TB`, reports the actual address type and rejects typed-nil TCP
+  addresses. The root integration test checks its single assertion locally.
+  Listener ownership, peer-error checks and cleanup remain intact; unrelated
+  full-tree assertions are not silently included in this slice.
+- Read-only aliases for `ApplySender`, `EnvelopeAddress`, `CanonicalMail`
+  and `DNSName` are removed. Direct calls retain the same arguments and
+  results. `newTestReport` and `prepareMessage` remain explicitly documented
+  mutable test hooks; this is not a new global-state framework.
+- Seventeen actual API comments now document the flagged APIs and eight
+  public type aliases, including individual comments for
+  [ErrAcceptedOutput](../internal/mail/output.go) and
+  [ErrRelayUnavailable](../internal/mail/smtp.go). Their missing comments
+  had previously become invisible through declaration grouping; that
+  documentation debt is now genuinely corrected. The aliases remain aliases.
+  Authentication evidence is not described as proof of message delivery.
+- [Default-sender preparation](../cmd/ztmail/default_sender.go) retains action,
+  recipient, sender-flag, credential-source and AD-option validation order.
+  AD lookup still enables password prompting; non-AD management still bypasses
+  AD option validation. The STARTTLS switch retains advertisement checking,
+  timing, handshake evidence, post-TLS EHLO error handling and off-mode output.
+  Implicit TLS and unsupported private modes remain no-ops in this helper.
+- Cache-path De Morgan simplification preserves short-circuit bounds, Windows
+  drive paths and exact rejection errors. The testmail sender switch preserves
+  empty, null and explicitly configured sender semantics. SMTP authentication
+  error renames still assign into the outer named result on return, preserving
+  deferred security/connection cleanup. Only the pure mTLS forwarding wrapper
+  loses an unnecessary result name. The private cleanup test helper now returns
+  its error last, and both callers change consistently.
+- The errorlint exception preserves **bare** `net.ErrClosed` equality:
+  wrapped/joined independent close failures must not disappear. Existing
+  close-cause regression tests remain authoritative.
+- The three interface-return exceptions retain the backend security-context
+  ownership contract and its test implementation. The two named-result
+  exceptions retain deferred resolver/racing-view cleanup that invalidates
+  returned data and joins close errors.
+- Five rule-specific G306 exceptions retain owner-only `0700` executable
+  sendmail fixtures in private temporary directories. The single G302
+  exception retains deliberate `0644` key permissions so the test verifies
+  production rejection. No production permission is weakened.
+- The six wrapcheck exceptions preserve the existing version writer error,
+  delivery adapter and already-contextualized output/recipient errors.
+  Exceptions are source-local and explained; there is no blanket analyzer
+  exclusion or gratuitous diagnostic-prefix change.
+
+### Coupled findings and exact full-report accounting
+
+Qualifying former aliases brings two existing shadow warnings into the changed
+lines: DNS override validation and envelope-sender validation. Both are fixed
+with scoped error names. Direct `ApplySender` calls also expose two unwrapped
+return diagnostics, one gated and one full-report-only. Each receives the same
+narrow command-boundary exception preserving established sender diagnostics.
+These are additional to the 72-original-occurrence table.
+
+Direct calls make five additional NilAway paths visible through
+[RewriteSender](../internal/mail/message.go): four from fallback tests and
+one from certificate-submission validation. These are additional traces to
+the already reported guarded slice access, not newly added dereferences.
+The positive-index check short-circuits access to the byte before the first
+newline; the rewrite loop requires an offset below the input length.
+[Boundary tests](../internal/mail/message_nil_test.go) cover nil, empty,
+newline-free, leading-LF and leading-CRLF input without panic or input mutation.
+All eight resulting NilAway diagnostics remain in full reports, including
+the three previously visible warnings; no NilAway suppression was added.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 600 | 595 | 595 |
+| Prior occurrences removed or locally excepted | 74 | 73 | 74 |
+| Newly visible guarded NilAway paths | 5 | 5 | 5 |
+| **Final full findings** | **531** | **527** | **526** |
+| Final full production / tests | 257 / 274 | 257 / 270 | 257 / 269 |
+| Fixed-baseline findings before | 72 | 71 | 72 |
+| **Final fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Coordinate-normalized full-report comparison additionally records an existing
+gocognit finding changing score, not a new warning: command-construction
+complexity decreases from **24 to 17** and remains above the configured
+threshold of 15. Its diagnostic count remains one. Thus the table's arithmetic
+does not misclassify that changed metric as a removed and newly introduced
+problem. No finding is hidden by advancing the adoption baseline.
+
+### Validation and re-evaluation
+
+- Before production edits, **42 selected test/subtest events** passed,
+  including six new management-validation cases and three new non-STARTTLS
+  mode cases alongside existing password, cache-path and cleanup contracts.
+  Focused post-change checks pass with ordinary and native-tag builds.
+- Final twice-shuffled full race/coverage tests pass: **3,362 passing
+  test/subtest events**, six skips and **92.0%** statement coverage.
+- All final tests also pass against an overlay of all **39 original
+  production files**: **1,681 passing test/subtest events**, three skips.
+  CLI help is byte-identical between original-production and final runs.
+  This is behavior-preservation evidence, not a claim that the refactored
+  ASTs are identical.
+- Actual enabled inventories retain the same **37 linters** on all three
+  platforms. Uncapped full reports and all three fixed-baseline gates complete.
+  Both configured formatters produce an empty diff across all **123 tracked
+  Go files**. `git diff --check` passes.
+- The actual **`make test` passes**, including its formatting and lint
+  prerequisites, release-note script tests, shuffled full race tests and
+  ordinary vet. Full-report warnings remain informational in this adoption
+  gate; passing Make is not a claim of a clean full-tree lint run.
+- Race-enabled Linux native smoke passes with **seven test/subtest events**.
+  Native-tag build, vet and test linking pass on Linux/Windows/Darwin,
+  amd64/arm64. Cross-target linking does not execute Windows/macOS tests.
+- Original/final source, per-occurrence dispositions, reports/inventories,
+  output comparison, coverage and validation evidence are retained in the
+  session. Unrelated user editor/ignore changes are preserved.
+
+**Re-evaluation:** all approved original occurrences and coupled changed-line
+findings are accounted for; incremental gates are green without policy,
+baseline, public-API or error-contract changes. The approved reconciliation
+slice is complete. Its intentional exceptions are accepted local contracts,
+not claims that the corresponding generic rule now holds everywhere.
+
+**Next boundary:** Phase 11 still requires an approved per-occurrence
+reconciliation of the **531/527/526 full-tree findings**, including the now
+visible nil-flow paths, remaining complexity, error checking and historical
+dispositions under the selected policy. Do not retire the adoption baseline,
+enable a clean full-tree gate, suppress the remaining debt or change product
+behavior without that review. No benchmark/fuzz campaign, live corporate
+DNS/AD pilot, platform-runtime certification or release was performed here.
+The user subsequently authorized committing this slice. No push or tag was made.
 
 ## Reusable task prompt
 

@@ -28,7 +28,7 @@ func (c *smtpConnection) close() {
 func smtpCloseErrors(client, raw error) error {
 	// Only the bare sentinel is TLS's repeated-Close result. Wrapped/joined
 	// errors may carry an independent failure and must not be discarded.
-	if client == net.ErrClosed {
+	if client == net.ErrClosed { //nolint:errorlint // Wrapped or joined close failures must remain visible.
 		return raw
 	}
 	if raw == nil || errors.Is(client, raw) {

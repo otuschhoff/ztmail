@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
 const defaultSenderDirectoryMode = 0o700
@@ -28,7 +30,7 @@ func defaultSenderAddress(value string) (string, error) {
 	if !strings.Contains(value, "@") {
 		return "", errors.New("default sender must be a fully qualified mailbox, e.g. user@example.com")
 	}
-	address, err := envelopeAddress(value, "", false)
+	address, err := mail.EnvelopeAddress(value, "", false)
 	if err != nil {
 		return "", fmt.Errorf("default sender: %w", err)
 	}
@@ -64,8 +66,8 @@ func writeDefaultSender(value string) (path string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), defaultSenderDirectoryMode); err != nil {
-		return "", fmt.Errorf("create default sender directory: %w", err)
+	if mkdirErr := os.MkdirAll(filepath.Dir(path), defaultSenderDirectoryMode); mkdirErr != nil {
+		return "", fmt.Errorf("create default sender directory: %w", mkdirErr)
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".default-from-*")
 	if err != nil {
@@ -114,6 +116,17 @@ func validateDefaultSenderAction(o operationOptions, recipients []string) error 
 		return errors.New("--set-default-from-ad requires --cred-source auto to permit password fallback")
 	}
 	return nil
+}
+
+func prepareDefaultSenderAction(o *operationOptions, recipients []string) error {
+	if err := validateDefaultSenderAction(*o, recipients); err != nil {
+		return err
+	}
+	if !o.setDefaultFromAD {
+		return nil
+	}
+	o.passwordPrompt = true
+	return validateOptions(*o)
 }
 
 func manageDefaultSender(ctx context.Context, o operationOptions, out, log io.Writer,

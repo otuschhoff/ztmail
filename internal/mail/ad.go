@@ -40,6 +40,7 @@ type CanonicalMailbox struct {
 	HostWithoutMail bool
 }
 
+// CanonicalMail reads the identity's canonical AD mailbox, distinguishing computer accounts without mail.
 func CanonicalMail(
 	ctx context.Context,
 	client directory.UniqueFinder,
@@ -173,6 +174,10 @@ func directoryComputer(entry *adldap.Entry) (bool, error) {
 	return host, nil
 }
 
+// LookupCanonicalMail optionally races mailbox reads without taking ownership of client.
+// Failure to close its temporary racing view clears the mailbox and returns the cleanup error.
+//
+//nolint:nonamedreturns // Deferred racing-view cleanup must invalidate the mailbox and join errors.
 func LookupCanonicalMail(
 	ctx context.Context,
 	client *adclient.Client,
@@ -212,6 +217,10 @@ func (s *ADBackend) Resolve(ctx context.Context, host string) ([]netip.Addr, err
 	return result.Addresses, err
 }
 
+// NewSecurityContext creates an SPN-bound GSSAPI context using the supplied TLS channel binding.
+// The caller owns the returned context and must close it.
+//
+//nolint:ireturn // Implements Backend's owned security-context contract.
 func (s *ADBackend) NewSecurityContext(
 	ctx context.Context,
 	spn string,

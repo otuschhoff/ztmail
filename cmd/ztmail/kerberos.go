@@ -130,7 +130,7 @@ func cachePath(path string) (string, error) {
 	if after, ok := strings.CutPrefix(path, "FILE:"); ok {
 		path = after
 	} else if i := strings.IndexByte(path, ':'); i >= 0 &&
-		!(i == 1 && len(path) > 2 && (path[2] == '\\' || path[2] == '/')) {
+		(i != 1 || len(path) <= 2 || (path[2] != '\\' && path[2] != '/')) {
 		return "", errors.New("only read-only FILE credential caches are supported; specify --ccache or --keytab")
 	}
 	if path == "" {
@@ -545,5 +545,5 @@ func (s *adSession) closeFailedAttempt(ctx context.Context, err error) error {
 			err = errors.Join(err, fmt.Errorf("%w: %w", errADCleanup, closeErr))
 		}
 	}
-	return mail.JoinOutput(err, nil, s.report, false)
+	return mail.JoinOutput(err, nil, s.report, false) //nolint:wrapcheck // JoinOutput already preserves causes and output classification.
 }

@@ -475,7 +475,7 @@ func TestCanonicalMailUsesAuthenticatedIdentity(t *testing.T) {
 				tt.entries[i].DN = "CN=Mailer,DC=corp,DC=example"
 			}
 			client := &fakeDirectory{t: t, entries: tt.entries, err: tt.err}
-			got, err := canonicalMail(context.Background(), client, identity)
+			got, err := mail.CanonicalMail(context.Background(), client, identity)
 			if got.Address != tt.want || (err != nil) != tt.fail {
 				t.Fatalf("got=%+v err=%v", got, err)
 			}
@@ -496,13 +496,13 @@ func TestIdentityFilter(t *testing.T) {
 		{"user*)(x@EXAMPLE.COM", `(sAMAccountName=user\2a\29\28x)`},
 	} {
 		fixture := &fakeDirectory{t: t}
-		_, err := canonicalMail(context.Background(), fixture, kerberos.Identity{Principal: tt.principal, Realm: "EXAMPLE.COM"})
+		_, err := mail.CanonicalMail(context.Background(), fixture, kerberos.Identity{Principal: tt.principal, Realm: "EXAMPLE.COM"})
 		if !errors.Is(err, directory.ErrNotFound) || len(fixture.requests) != 2 ||
 			!strings.Contains(fixture.requests[1].Filter, tt.want) {
 			t.Fatalf("requests=%v err=%v", fixture.requests, err)
 		}
 	}
-	if _, err := canonicalMail(context.Background(), &fakeDirectory{t: t}, kerberos.Identity{Principal: "missing-realm", Realm: "EXAMPLE.COM"}); err == nil {
+	if _, err := mail.CanonicalMail(context.Background(), &fakeDirectory{t: t}, kerberos.Identity{Principal: "missing-realm", Realm: "EXAMPLE.COM"}); err == nil {
 		t.Fatal("invalid identity accepted")
 	}
 }

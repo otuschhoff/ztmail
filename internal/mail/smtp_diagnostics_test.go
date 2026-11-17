@@ -55,7 +55,7 @@ func TestSMTPFinalAuthFailureIsNotReportedAsQuitFailure(t *testing.T) {
 	var output bytes.Buffer
 	o := options{
 		testMode: true, report: NewTestReport(&output, true), relay: "relay.example.test",
-		port: listener.Addr().(*net.TCPAddr).Port, hello: "host.example.test", tlsMode: "off", timeout: 3 * time.Second,
+		port: smtpTCPPort(t, listener), hello: "host.example.test", tlsMode: "off", timeout: 3 * time.Second,
 	}
 	security := &fakeSecurity{offer: []byte{1, 0, 0, 0}}
 	backend := &fakeBackend{security: security, address: netip.MustParseAddr("127.0.0.1")}

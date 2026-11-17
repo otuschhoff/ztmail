@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
 type failingReader struct{}
@@ -174,7 +176,7 @@ func TestDNSName(t *testing.T) {
 		{"mail.example.com:25", "", true},
 		{"bad\n.example.com", "", true},
 	} {
-		got, err := dnsName(tt.input)
+		got, err := mail.DNSName(tt.input)
 		if (err != nil) != tt.fail || got != tt.want {
 			t.Errorf("%q = %q, %v; want %q, fail=%v", tt.input, got, err, tt.want, tt.fail)
 		}

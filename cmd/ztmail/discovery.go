@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
 var errHostDomainUnavailable = errors.New("host AD domain unavailable")
@@ -22,14 +24,14 @@ func discoverHost(ctx context.Context, override string) (string, string, error) 
 	if err != nil {
 		return "", "", fmt.Errorf("read host DNS name: %w", err)
 	}
-	host, err = dnsName(host)
+	host, err = mail.DNSName(host)
 	if err != nil {
 		return "", "", fmt.Errorf("host name: %w", err)
 	}
 	if override != "" {
-		domain, err := dnsName(override)
-		if err != nil {
-			return "", "", fmt.Errorf("--domain: %w", err)
+		domain, nameErr := mail.DNSName(override)
+		if nameErr != nil {
+			return "", "", fmt.Errorf("--domain: %w", nameErr)
 		}
 		if hostDomain(host) == "" {
 			host = strings.Split(host, ".")[0] + "." + domain
@@ -44,7 +46,7 @@ func discoverHost(ctx context.Context, override string) (string, string, error) 
 	}
 	domain, suffixErr := platformDomain()
 	if suffixErr == nil && domain != "" {
-		domain, err = dnsName(domain)
+		domain, err = mail.DNSName(domain)
 		if err == nil {
 			return strings.Split(host, ".")[0] + "." + domain, domain, nil
 		}

@@ -176,6 +176,65 @@ func TestDefaultSenderActionConflicts(t *testing.T) {
 	}
 }
 
+func TestDefaultSenderActionValidationOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "action conflicts precede recipients and AD options",
+			args: []string{"--set-default-from-ad", "--show-default-from", "--timeout=0s", "recipient@example.com"},
+			want: "default sender set, AD lookup, show and unset actions are mutually exclusive",
+		},
+		{
+			name: "recipients precede AD options",
+			args: []string{"--set-default-from-ad", "--timeout=0s", "recipient@example.com"},
+			want: "default sender management does not accept recipients, --test, --testmail or --debug",
+		},
+		{
+			name: "sender flags precede credential source",
+			args: []string{"--set-default-from-ad", "--from=sender@example.com", "--cred-source=keytab", "--keytab=missing"},
+			want: "default sender management does not accept -f or -t",
+		},
+		{
+			name: "credential source precedes AD options",
+			args: []string{"--set-default-from-ad", "--cred-source=keytab", "--keytab=missing", "--timeout=0s"},
+			want: "--set-default-from-ad requires --cred-source auto to permit password fallback",
+		},
+		{
+			name: "AD options precede host discovery",
+			args: []string{"--set-default-from-ad", "--timeout=0s"},
+			want: "--timeout must be positive",
+		},
+		{
+			name: "non-AD management does not validate AD options",
+			args: []string{"--show-default-from", "--timeout=0s"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolatedSenderConfig(t)
+			h := newCommandHarness(t)
+			cmd := newCommandWithDependencies(h.deps)
+			cmd.SetArgs(tc.args)
+			cmd.SetIn(forbiddenReader{})
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			err := cmd.Execute()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || err.Error() != tc.want {
+				t.Fatalf("error=%v, want %q", err, tc.want)
+			}
+			if len(h.events) != 0 {
+				t.Fatalf("management validation performed external work: %v", h.events)
+			}
+		})
+	}
+}
+
 func TestDefaultSenderFilesystemErrorsLeaveNoTemporaryFiles(t *testing.T) {
 	path := isolatedSenderConfig(t)
 	if err := os.MkdirAll(path, 0o700); err != nil {

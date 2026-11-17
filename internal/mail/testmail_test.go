@@ -52,7 +52,7 @@ func TestGeneratedTestmailDelivery(t *testing.T) {
 			backend := &fakeBackend{security: security, address: netip.MustParseAddr("127.0.0.1")}
 			err = Deliver(context.Background(), Config{
 				Relay: "relay.corp.example", Hello: "worker.corp.example",
-				Port: listener.Addr().(*net.TCPAddr).Port, Timeout: 3 * time.Second, TLSMode: "off",
+				Port: smtpTCPPort(t, listener), Timeout: 3 * time.Second, TLSMode: "off",
 				SPN: "smtp/relay.corp.example", From: "self@corp.example", TestMail: true, Report: report,
 			},
 				[]string{"recipient@corp.example"}, nil, backend, &output)

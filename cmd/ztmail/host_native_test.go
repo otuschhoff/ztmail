@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
 func TestNativeSmokeHostConfiguration(t *testing.T) {
@@ -26,7 +28,7 @@ func TestNativeSmokeHostConfiguration(t *testing.T) {
 			t.Fatal("empty Unix DNS suffix was not reported as an error")
 		}
 		t.Log("Windows has no primary DNS suffix; explicit --domain is required.")
-	} else if _, err := dnsName(domain); err != nil {
+	} else if _, err := mail.DNSName(domain); err != nil {
 		t.Fatalf("native DNS suffix is invalid: %v", err)
 	}
 }

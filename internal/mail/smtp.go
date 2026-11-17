@@ -17,8 +17,10 @@ import (
 )
 
 var (
+	// ErrDeliveryUncertain means acceptance could not be established; retrying may duplicate the message.
 	ErrDeliveryUncertain = errors.New("SMTP delivery status uncertain")
-	ErrRelayUnavailable  = errors.New("SMTP relay unreachable")
+	// ErrRelayUnavailable marks failure to establish a connection to any relay address.
+	ErrRelayUnavailable = errors.New("SMTP relay unreachable")
 )
 
 func warn(o options, log io.Writer, err error) {
@@ -313,13 +315,13 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 		defer func() {
 			err = closeSMTPSecurity(security, o, log, accepted, err)
 		}()
-		if err := authenticateSMTPGSSAPI(ctx, c, o, security, log); err != nil {
-			return err
+		if authErr := authenticateSMTPGSSAPI(ctx, c, o, security, log); authErr != nil {
+			return authErr
 		}
 		evidence.SMTPAuthConfirmed = true
 	} else {
-		if err := authenticateSMTPCertificate(ctx, c, o, evidence, log); err != nil {
-			return err
+		if authErr := authenticateSMTPCertificate(ctx, c, o, evidence, log); authErr != nil {
+			return authErr
 		}
 	}
 	reportAuthentication(o, *evidence)
@@ -379,7 +381,8 @@ func upgradeSMTPTransport(
 	config *tls.Config,
 	evidence *AuthenticationResult,
 ) error {
-	if o.tlsMode == tlsRequired {
+	switch o.tlsMode {
+	case tlsRequired:
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			o.report.Step("SMTP STARTTLS", errors.New("relay does not offer STARTTLS"), "")
 			return errors.New("relay does not offer STARTTLS; refusing an unencrypted submission")
@@ -394,7 +397,7 @@ func upgradeSMTPTransport(
 		if err != nil {
 			return fmt.Errorf("SMTP STARTTLS: %w", err)
 		}
-	} else if o.tlsMode == tlsOff {
+	case tlsOff:
 		o.report.Line("SKIP", "TLS", "explicitly disabled; no confidentiality")
 	}
 	return nil

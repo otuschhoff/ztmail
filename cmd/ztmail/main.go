@@ -128,21 +128,15 @@ func newCommandWithDependencies(deps commandDependencies) *cobra.Command {
 				return err
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), version)
-			return err
+			return err //nolint:wrapcheck // Preserve the version-output writer's error unchanged.
 		}
 		o.setDefaultFromRequested = cmd.Flags().Changed("set-default-from")
 		if err := validateAuthenticationFlags(cmd, o); err != nil {
 			return err
 		}
 		if defaultSenderActionCount(o) > 0 {
-			if err := validateDefaultSenderAction(o, recipients); err != nil {
+			if err := prepareDefaultSenderAction(&o, recipients); err != nil {
 				return err
-			}
-			if o.setDefaultFromAD {
-				o.passwordPrompt = true
-				if err := validateOptions(o); err != nil {
-					return err
-				}
 			}
 			return manageDefaultSender(cmd.Context(), o, cmd.OutOrStdout(), cmd.ErrOrStderr(), deps.lookupDefaultSender)
 		}
@@ -370,7 +364,7 @@ func validateOptions(o operationOptions) error {
 	}
 	for _, target := range []struct{ flag, value string }{{"relay", o.relay}, {"hostname", o.hello}} {
 		if target.value != "" {
-			if _, err := dnsName(target.value); err != nil {
+			if _, err := mail.DNSName(target.value); err != nil {
 				return fmt.Errorf("invalid --%s: %w", target.flag, err)
 			}
 		}
@@ -520,7 +514,7 @@ func testmailRecipients(
 				"host account has no canonical AD mailbox; testmail requires a non-null -f address or saved default sender",
 			)
 		}
-		address, err := envelopeAddress(configuredFrom, domain, false)
+		address, err := mail.EnvelopeAddress(configuredFrom, domain, false)
 		if err != nil {
 			return nil, fmt.Errorf("host testmail sender: %w", err)
 		}

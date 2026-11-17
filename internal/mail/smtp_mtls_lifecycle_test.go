@@ -35,7 +35,7 @@ func TestCertificateExternalCancellationAndFreshEvidence(t *testing.T) {
 	var auth AuthenticationResult
 	config := Config{
 		Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
-		Port: listener.Addr().(*net.TCPAddr).Port, Timeout: 3 * time.Second, Auth: AuthMTLSExternal,
+		Port: smtpTCPPort(t, listener), Timeout: 3 * time.Second, Auth: AuthMTLSExternal,
 		ClientCertificate: fixture.client, ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
 		From: "sender@example.test", Authentication: func(result AuthenticationResult) { auth = result },
 	}

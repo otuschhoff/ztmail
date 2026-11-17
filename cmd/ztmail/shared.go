@@ -17,12 +17,8 @@ type (
 )
 
 var (
-	newTestReport   = mail.NewTestReport
-	prepareMessage  = mail.PrepareMessage
-	applySender     = mail.ApplySender
-	envelopeAddress = mail.EnvelopeAddress
-	canonicalMail   = mail.CanonicalMail
-	dnsName         = mail.DNSName
+	newTestReport  = mail.NewTestReport  //nolint:gochecknoglobals // Tests inject output setup failures before external work.
+	prepareMessage = mail.PrepareMessage //nolint:gochecknoglobals // Tests inject blocked input and cancellation.
 )
 
 func reportAcceptedCleanup(log io.Writer, report *testReport, warning string, cause error) error {
@@ -42,6 +38,7 @@ func (s *adSession) Resolve(ctx context.Context, host string) ([]netip.Addr, err
 	return addresses, err
 }
 
+//nolint:ireturn // Implements mail.Backend's owned security-context contract.
 func (s *adSession) NewSecurityContext(
 	ctx context.Context,
 	spn string,
@@ -58,6 +55,7 @@ func deliver(
 	backend submissionBackend,
 	log io.Writer,
 ) error {
+	//nolint:wrapcheck // This adapter preserves delivery classification and diagnostic text.
 	return mail.Deliver(ctx, mail.Config{
 		Relay: o.relay, Hello: o.hello, SPN: o.spn, From: o.from,
 		TLSMode: o.tlsMode, Port: o.port, Timeout: o.timeout, Test: o.testMode, TestMail: o.testMail, Report: o.report,

@@ -69,7 +69,7 @@ func TestCertificateRequiredOutputFailure(t *testing.T) {
 				writer := outputFailureWriter{match: stage, cause: cause}
 				config := Config{
 					Auth: AuthMTLSExternal, Relay: "relay.example.test", Hello: "host.example.test", TLSMode: "implicit",
-					Port: listener.Addr().(*net.TCPAddr).Port, Timeout: time.Second, ClientCertificate: fixture.client,
+					Port: smtpTCPPort(t, listener), Timeout: time.Second, ClientCertificate: fixture.client,
 					ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
 					From:        "from@example.test", Test: test,
 				}

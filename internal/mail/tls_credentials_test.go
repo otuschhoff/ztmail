@@ -134,7 +134,7 @@ func TestTLSPEMLoadingAndPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(keyPath, 0o644); err != nil {
+		if err := os.Chmod(keyPath, 0o644); err != nil { // #nosec G302 -- Intentionally unsafe key mode verifies permission rejection.
 			t.Fatal(err)
 		}
 		if _, err := LoadClientCertificate(certPath, keyPath); err == nil {

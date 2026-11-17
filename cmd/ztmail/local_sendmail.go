@@ -134,7 +134,7 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 	}
 	if from != "" {
 		var err error
-		message, _, err = applySender(message, from, "", o.domain)
+		message, _, err = mail.ApplySender(message, from, "", o.domain)
 		if err != nil {
 			return errors.Join(cause, fmt.Errorf("fallback sender: %w", err))
 		}
@@ -148,6 +148,7 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 		reason = "Mail relay unreachable"
 	}
 	if _, err := fmt.Fprintf(log, "Warning: %s; using host sendmail %s.\n", reason, executable); err != nil {
+		//nolint:wrapcheck // JoinOutput preserves the contextual fallback error and output classification.
 		return mail.JoinOutput(
 			errors.Join(cause, fmt.Errorf("report sendmail fallback: %w", err)),
 			log,
@@ -157,6 +158,7 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 	}
 	if o.verbose {
 		if _, err := fmt.Fprintf(log, "Primary submission failed: %v\n", cause); err != nil {
+			//nolint:wrapcheck // JoinOutput preserves the contextual diagnostic error and output classification.
 			return mail.JoinOutput(
 				errors.Join(cause, fmt.Errorf("report primary submission failure: %w", err)),
 				log,

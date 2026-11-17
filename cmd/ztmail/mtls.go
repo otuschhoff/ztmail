@@ -129,7 +129,7 @@ func runCertificateSubmission(
 	recipients []string,
 	message []byte,
 	log io.Writer,
-) (err error) {
+) error {
 	return systemDependencies().runCertificateSubmission(ctx, o, recipients, message, log)
 }
 
@@ -152,9 +152,9 @@ func (deps commandDependencies) runCertificateSubmission(ctx context.Context, o 
 			return errors.New("mTLS testmail requires a non-null sender")
 		}
 		if !o.testMail {
-			message, o.from, err = applySender(message, o.from, "", o.domain)
+			message, o.from, err = mail.ApplySender(message, o.from, "", o.domain)
 			if err != nil {
-				return err
+				return err //nolint:wrapcheck // Preserve sender-validation diagnostics at the command boundary.
 			}
 		}
 		o.report.Value("Mail (from)", o.from)

@@ -61,7 +61,7 @@ func TestCertificateTestmailEvidenceSnapshot(t *testing.T) {
 			report.EnableTestMail()
 			err = Deliver(context.Background(), Config{
 				Relay: "relay.example.test", Hello: "host.example.test",
-				Port: listener.Addr().(*net.TCPAddr).Port, Timeout: 3 * time.Second, TLSMode: "implicit",
+				Port: smtpTCPPort(t, listener), Timeout: 3 * time.Second, TLSMode: "implicit",
 				Auth: method, ClientCertificate: fixture.client, ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
 				From: "sender@example.test", TestMail: true, Report: report,
 			},

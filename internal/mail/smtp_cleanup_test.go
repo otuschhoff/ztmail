@@ -92,7 +92,7 @@ func TestSMTPConnectionCleanupRetainsCancellationCause(t *testing.T) {
 	}
 }
 
-func runCleanupSMTPSubmission(t *testing.T, quitFailure bool, log io.Writer) (error, *smtpCloseCounter) {
+func runCleanupSMTPSubmission(t *testing.T, quitFailure bool, log io.Writer) (*smtpCloseCounter, error) {
 	t.Helper()
 	client, server := net.Pipe()
 	var conn smtpCloseCounter
@@ -108,12 +108,12 @@ func runCleanupSMTPSubmission(t *testing.T, quitFailure bool, log io.Writer) (er
 	if conn.calls.Load() != 1 {
 		t.Errorf("underlying SMTP transport closed %d times", conn.calls.Load())
 	}
-	return err, &conn
+	return &conn, err
 }
 
 func TestSMTPConnectionCleanupAfterAcceptanceWarnsOnce(t *testing.T) {
 	var output bytes.Buffer
-	err, conn := runCleanupSMTPSubmission(t, false, &output)
+	conn, err := runCleanupSMTPSubmission(t, false, &output)
 	if err != nil || strings.Count(output.String(), conn.cause.Error()) != 1 {
 		t.Fatalf("known acceptance must warn once without retry error: %v; output=%q", err, output.String())
 	}
@@ -123,7 +123,7 @@ func TestSMTPConnectionCleanupAcceptedOutputFailure(t *testing.T) {
 	cause := errors.New("connection cleanup output cause")
 	var writer outputFailureWriter
 	writer.match, writer.cause = smtpConnectionCleanup, cause
-	err, conn := runCleanupSMTPSubmission(t, true, writer)
+	conn, err := runCleanupSMTPSubmission(t, true, writer)
 	if !errors.Is(err, ErrAcceptedOutput) || !errors.Is(err, cause) || !errors.Is(err, conn.cause) {
 		t.Fatalf("accepted cleanup/output causes lost: %v", err)
 	}

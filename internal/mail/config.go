@@ -53,6 +53,9 @@ type options struct {
 	dial                             func(context.Context, string, string) (net.Conn, error)
 }
 
+// Deliver submits a message once or runs the configured no-email probe.
+// The caller retains backend ownership. ErrDeliveryUncertain and ErrAcceptedOutput
+// must not trigger an automatic retry because the message may already be accepted.
 func Deliver(
 	ctx context.Context,
 	c Config,

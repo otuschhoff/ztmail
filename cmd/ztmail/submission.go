@@ -23,9 +23,9 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 	}
 	o.report.Value("SPN", o.spn)
 	if o.from != "" {
-		sender, err := envelopeAddress(o.from, domain, true)
-		if err != nil {
-			return preparedSubmission{}, fmt.Errorf("envelope sender: %w", err)
+		sender, senderErr := mail.EnvelopeAddress(o.from, domain, true)
+		if senderErr != nil {
+			return preparedSubmission{}, fmt.Errorf("envelope sender: %w", senderErr)
 		}
 		if o.from != "<>" {
 			o.from = sender
@@ -53,7 +53,7 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 	var message []byte
 	if o.testMail {
 		for i, recipient := range recipients {
-			recipients[i], err = envelopeAddress(recipient, domain, false)
+			recipients[i], err = mail.EnvelopeAddress(recipient, domain, false)
 			if err != nil {
 				return preparedSubmission{}, fmt.Errorf("testmail recipient: %w", err)
 			}
@@ -170,11 +170,11 @@ func prepareADSubmission(submission preparedSubmission, session *adSession) (pre
 	var err error
 	submission.recipients, err = mail.RecipientFallback(submission.recipients, session.mail, o.domain)
 	if err != nil {
-		return preparedSubmission{}, err
+		return preparedSubmission{}, err //nolint:wrapcheck // Preserve recipient-validation diagnostics at the command boundary.
 	}
-	submission.message, submission.options.from, err = applySender(submission.message, o.from, session.mail, o.domain)
+	submission.message, submission.options.from, err = mail.ApplySender(submission.message, o.from, session.mail, o.domain)
 	if err != nil {
-		return preparedSubmission{}, err
+		return preparedSubmission{}, err //nolint:wrapcheck // Preserve sender-validation diagnostics at the command boundary.
 	}
 	return submission, nil
 }
@@ -194,9 +194,10 @@ func prepareADTestmail(submission preparedSubmission, session *adSession) (prepa
 			"host account has no canonical mailbox; using configured sender as testmail recipient")
 	}
 	o.report.Value("Canonical mail", session.mail)
-	if o.from == "" {
+	switch o.from {
+	case "":
 		o.from = session.mail
-	} else if o.from == "<>" {
+	case "<>":
 		o.from = ""
 	}
 	return submission, nil

@@ -29,13 +29,21 @@ const (
 )
 
 type (
-	AuthMode               = mail.AuthMode
-	RootMode               = mail.RootMode
-	CASelector             = mail.CASelector
-	CASelectorKind         = mail.CASelectorKind
-	ServerTrust            = mail.ServerTrust
-	AuthenticationResult   = mail.AuthenticationResult
-	CertificateInfo        = mail.CertificateInfo
+	// AuthMode selects GSSAPI, client-certificate, or SASL EXTERNAL authentication.
+	AuthMode = mail.AuthMode
+	// RootMode selects system, appended, or replacement TLS trust roots.
+	RootMode = mail.RootMode
+	// CASelector matches a CA certificate or public key by SHA-256 digest.
+	CASelector = mail.CASelector
+	// CASelectorKind selects certificate or SubjectPublicKeyInfo SHA-256 matching.
+	CASelectorKind = mail.CASelectorKind
+	// ServerTrust configures TLS roots, CA restrictions, and explicit verification exceptions.
+	ServerTrust = mail.ServerTrust
+	// AuthenticationResult records TLS and SMTP authentication evidence, not message delivery.
+	AuthenticationResult = mail.AuthenticationResult
+	// CertificateInfo records certificate metadata and estimated classical key strength.
+	CertificateInfo = mail.CertificateInfo
+	// ServerVerificationInfo distinguishes issuer trust from acceptance under configured policy exceptions.
 	ServerVerificationInfo = mail.ServerVerificationInfo
 )
 

@@ -52,7 +52,7 @@ func TestSMTPRequiredOutputFailure(t *testing.T) {
 			backend := &fakeBackend{security: security, address: netip.MustParseAddr("127.0.0.1")}
 			writer := outputFailureWriter{match: stage, cause: cause}
 			o := options{
-				relay: "relay.example.test", hello: "host.example.test", port: listener.Addr().(*net.TCPAddr).Port,
+				relay: "relay.example.test", hello: "host.example.test", port: smtpTCPPort(t, listener),
 				from: "from@example.test", timeout: time.Second, tlsMode: "off", testMail: true, report: NewTestReport(writer, true),
 			}
 			err = deliver(context.Background(), o, []string{"to@example.test"}, nil, backend, writer)
@@ -108,7 +108,7 @@ func TestSMTPWarningOutputFailure(t *testing.T) {
 				cause = io.ErrShortWrite
 			}
 			o := options{
-				relay: "relay.example.test", hello: "host.example.test", port: listener.Addr().(*net.TCPAddr).Port,
+				relay: "relay.example.test", hello: "host.example.test", port: smtpTCPPort(t, listener),
 				from: "from@example.test", timeout: time.Second, tlsMode: "off",
 			}
 			backend := &fakeBackend{security: &fakeSecurity{offer: []byte{1, 0, 0, 0}}, address: netip.MustParseAddr("127.0.0.1")}
@@ -152,7 +152,7 @@ func TestSMTPOutputFailureDuringTestmailRendering(t *testing.T) {
 	report.tlsDetails = []table.Row{{"Status", gate}}
 	backend := &fakeBackend{security: &fakeSecurity{offer: []byte{1, 0, 0, 0}}, address: netip.MustParseAddr("127.0.0.1")}
 	o := options{
-		relay: "relay.example.test", hello: "host.example.test", port: listener.Addr().(*net.TCPAddr).Port,
+		relay: "relay.example.test", hello: "host.example.test", port: smtpTCPPort(t, listener),
 		from: "from@example.test", timeout: 5 * time.Second, tlsMode: "off", testMail: true, report: report,
 	}
 	delivered := make(chan error, 1)

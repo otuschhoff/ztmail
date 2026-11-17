@@ -8,7 +8,9 @@ import (
 )
 
 var (
-	ErrOutputFailed   = errors.New("required output failed")
+	// ErrOutputFailed marks failure to write required status or report output.
+	ErrOutputFailed = errors.New("required output failed")
+	// ErrAcceptedOutput means a message was accepted but required output failed; do not retry.
 	ErrAcceptedOutput = errors.New("message accepted; status output failed; do not retry")
 )
 

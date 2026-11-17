@@ -178,7 +178,7 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 					var output bytes.Buffer
 					var auth AuthenticationResult
 					config := Config{
-						Relay: "relay.example.test", Hello: "host.example.test", Port: listener.Addr().(*net.TCPAddr).Port,
+						Relay: "relay.example.test", Hello: "host.example.test", Port: smtpTCPPort(t, listener),
 						Timeout: 3 * time.Second, TLSMode: mode, Auth: method, ClientCertificate: fixture.client,
 						ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
 						Test:        true, Report: NewTestReport(&output, true), Authentication: func(result AuthenticationResult) { auth = result },
@@ -230,7 +230,7 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 				results <- serveCertificateSMTP(conn, fixture, implicit, failure != "missing-external", failure == "auth-reject")
 			}()
 			config := Config{
-				Relay: "relay.example.test", Hello: "host.example.test", Port: listener.Addr().(*net.TCPAddr).Port,
+				Relay: "relay.example.test", Hello: "host.example.test", Port: smtpTCPPort(t, listener),
 				Timeout: 3 * time.Second, TLSMode: mode, Auth: AuthMTLSExternal, ClientCertificate: fixture.client,
 				ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}}, From: "sender@example.test",
 			}

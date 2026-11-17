@@ -96,6 +96,9 @@ func invalidMessage(err error) error {
 		"The message was rejected locally; nothing was sent to the mail gateway.", err)
 }
 
+// PrepareMessage validates RFC 5322 input, removes blind-recipient headers, and
+// returns message bytes and envelope recipients. A solitary dot terminates input
+// unless ignoreDots is set; fromHeaders enables recipient extraction from headers.
 func PrepareMessage(
 	in io.Reader,
 	args []string,

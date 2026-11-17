@@ -30,7 +30,7 @@ func fakeLocalSendmail(t *testing.T) (executable, argsPath, messagePath string) 
 	t.Setenv("ZTMAIL_TEST_ARGS", argsPath)
 	t.Setenv("ZTMAIL_TEST_MESSAGE", messagePath)
 	script := "#!/bin/sh\n[ \"$ZTMAIL_SENDMAIL_FALLBACK\" = 1 ] || exit 99\nprintf '%s\\n' \"$@\" > \"$ZTMAIL_TEST_ARGS\"\ncat > \"$ZTMAIL_TEST_MESSAGE\"\n"
-	if err := os.WriteFile(executable, []byte(script), 0o700); err != nil {
+	if err := os.WriteFile(executable, []byte(script), 0o700); err != nil { // #nosec G306 -- Owner-only executable fixture in a private TempDir.
 		t.Fatal(err)
 	}
 	return
@@ -118,7 +118,7 @@ func TestSendmailFallbackPreservesOrOverridesSender(t *testing.T) {
 		}
 		wantMessage := original
 		if from != "" && from != "<>" {
-			wantMessage, _, err = applySender(original, from, "", o.domain)
+			wantMessage, _, err = mail.ApplySender(original, from, "", o.domain)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -227,7 +227,7 @@ func TestNativeSubmissionFailureSafety(t *testing.T) {
 	if err := submitLocalSendmail(ctx, executable+"missing", "", []string{"root"}, nil, io.Discard); err == nil || errors.Is(err, mail.ErrDeliveryUncertain) {
 		t.Fatalf("start failure must be definite: %v", err)
 	}
-	if err := os.WriteFile(executable, []byte("#!/bin/sh\nexit 75\n"), 0o700); err != nil {
+	if err := os.WriteFile(executable, []byte("#!/bin/sh\nexit 75\n"), 0o700); err != nil { // #nosec G306 -- Owner-only executable failure fixture.
 		t.Fatal(err)
 	}
 	o := operationOptions{commandFlags: commandFlags{sendmailPath: executable, timeout: time.Second}}
@@ -235,8 +235,8 @@ func TestNativeSubmissionFailureSafety(t *testing.T) {
 	if !errors.Is(err, errADCredentialsUnavailable) || !errors.Is(err, mail.ErrDeliveryUncertain) {
 		t.Fatalf("native failure must retain original error and uncertainty: %v", err)
 	}
-	if err := os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0o700); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0o700); writeErr != nil { // #nosec G306 -- Owner-only executable cancellation fixture.
+		t.Fatal(writeErr)
 	}
 	expiring, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
@@ -303,7 +303,7 @@ func TestFallbackShortOutputPreventsSubmission(t *testing.T) {
 
 func TestNativeExitZeroOutputFailureIsNotUncertain(t *testing.T) {
 	executable, _, _ := fakeLocalSendmail(t)
-	if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf 'accepted\\n'\nexit 0\n"), 0o700); err != nil {
+	if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf 'accepted\\n'\nexit 0\n"), 0o700); err != nil { // #nosec G306 -- Owner-only executable acceptance fixture.
 		t.Fatal(err)
 	}
 	cause := errors.New("child output broken")

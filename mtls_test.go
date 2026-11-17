@@ -89,9 +89,13 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 			if strings.HasPrefix(mode, "tls-only") {
 				method = AuthMTLS
 			}
+			tcpAddr, ok := listener.Addr().(*net.TCPAddr)
+			if !ok || tcpAddr == nil {
+				t.Fatalf("SMTP fixture requires a non-nil TCP address, got %T", listener.Addr())
+			}
 			client, err := New(Options{
 				AD: ad, Domain: "corp.example", Relay: "relay.corp.example",
-				Port: listener.Addr().(*net.TCPAddr).Port, TLS: TLSImplicit, Auth: method,
+				Port: tcpAddr.Port, TLS: TLSImplicit, Auth: method,
 				ClientCertificate: clientCert, ServerTrust: ServerTrust{
 					Mode: RootsReplace, Certificates: [][]byte{der},
 					InsecureAllowUnverifiableIssuer: mode == "tls-warning",
@@ -231,8 +235,8 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 		"client.key": {Type: "PRIVATE KEY", Bytes: keyDER},
 		"root.pem":   {Type: "CERTIFICATE", Bytes: caDER},
 	} {
-		if err := os.WriteFile(filepath.Join(directory, name), pem.EncodeToMemory(block), 0o600); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(filepath.Join(directory, name), pem.EncodeToMemory(block), 0o600); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 	}
 	dns, err := net.ListenPacket("udp", "127.0.0.2:53")
@@ -259,8 +263,8 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 			}
 			reply := dnsmessage.Message{
 				Header: dnsmessage.Header{
-					ID: request.Header.ID, Response: true,
-					Authoritative: true, RecursionDesired: request.Header.RecursionDesired, RecursionAvailable: true,
+					ID: request.ID, Response: true,
+					Authoritative: true, RecursionDesired: request.RecursionDesired, RecursionAvailable: true,
 				},
 				Questions: request.Questions,
 			}

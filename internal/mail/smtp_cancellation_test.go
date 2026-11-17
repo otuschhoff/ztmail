@@ -216,7 +216,7 @@ func TestSMTPIOCancellation(t *testing.T) {
 				defer cancel()
 				o := options{
 					relay: "relay.example.test", hello: "host.example.test", from: "sender@example.test",
-					port: listener.Addr().(*net.TCPAddr).Port, timeout: 3 * time.Second, tlsMode: mode,
+					port: smtpTCPPort(t, listener), timeout: 3 * time.Second, tlsMode: mode,
 					clientCertificate: fixture.client, serverTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
 					testMode: boundary == "QUIT",
 				}
@@ -413,7 +413,7 @@ func TestSMTPProtocolAndCreationErrorsSurviveLateCancel(t *testing.T) {
 			}
 			o := options{
 				relay: "relay.example.test", hello: "host.example.test", from: "sender@example.test",
-				port: listener.Addr().(*net.TCPAddr).Port, timeout: time.Second, tlsMode: "off",
+				port: smtpTCPPort(t, listener), timeout: time.Second, tlsMode: "off",
 			}
 			finished := make(chan error, 1)
 			go func() { finished <- deliver(ctx, o, []string{"recipient@example.test"}, nil, backend, io.Discard) }()
