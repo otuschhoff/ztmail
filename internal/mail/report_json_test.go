@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	netmail "net/mail"
 	"net/netip"
@@ -12,9 +13,156 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jedib0t/go-pretty/v6/table"
+
 	"github.com/otuschhoff/adbind/ad/discovery"
 	"github.com/otuschhoff/adbind/ad/observe"
 )
+
+func TestJSONReportTableBoundaries(t *testing.T) {
+	tests := []struct {
+		name         string
+		source       reportTable
+		columns      []string
+		rows         [][]string
+		wireFragment string
+	}{
+		{
+			name: "nil header and rows", source: reportTable{},
+			columns: []string{"Key", "Value"}, rows: [][]string{},
+		},
+		{
+			name: "explicit empty rows", source: reportTable{rows: []table.Row{}},
+			columns: []string{"Key", "Value"}, rows: [][]string{},
+		},
+		{
+			name: "explicit empty header", source: reportTable{header: table.Row{}},
+			columns: []string{}, rows: [][]string{},
+		},
+		{
+			name: "header without rows", source: reportTable{header: table.Row{"Property", "Result"}},
+			columns: []string{"Property", "Result"}, rows: [][]string{},
+		},
+		{
+			name: "nil and empty row cells",
+			source: reportTable{header: table.Row{"value"}, rows: []table.Row{
+				nil, {},
+			}},
+			columns: []string{"value"}, rows: [][]string{{}, {}},
+		},
+		{
+			name: "ragged rows retain widths",
+			source: reportTable{header: table.Row{"first", "second"}, rows: []table.Row{
+				{"one"}, {"two", "three", "extra"}, {},
+			}},
+			columns: []string{"first", "second"}, rows: [][]string{{"one"}, {"two", "three", "extra"}, {}},
+		},
+		{
+			name: "mixed header types",
+			source: reportTable{header: table.Row{
+				"label", int64(17), true, nil, time.Second, netip.MustParseAddr("192.0.2.1"),
+			}},
+			columns: []string{"label", "17", "true", "<nil>", "1s", "192.0.2.1"}, rows: [][]string{},
+		},
+		{
+			name: "mixed cell types",
+			source: reportTable{header: table.Row{"values"}, rows: []table.Row{
+				{nil, true, 17, 1.25, time.Second, []int{1, 2}},
+			}},
+			columns: []string{"values"}, rows: [][]string{{"<nil>", "true", "17", "1.25", "1s", "[1 2]"}},
+		},
+		{
+			name: "raw unicode and escaped text",
+			source: reportTable{header: table.Row{"<&>\"header"}, rows: []table.Row{
+				{"<script>&\"'\n\tJörg@corp.example", "FILE:/tmp/user<&>.ccache"},
+			}},
+			columns:      []string{"<&>\"header"},
+			rows:         [][]string{{"<script>&\"'\n\tJörg@corp.example", "FILE:/tmp/user<&>.ccache"}},
+			wireFragment: `\u003cscript\u003e\u0026\"'\n\tJörg@corp.example`,
+		},
+		{
+			name: "invalid utf8 follows json normalization",
+			source: reportTable{header: table.Row{string([]byte{0xff})}, rows: []table.Row{
+				{string([]byte{'a', 0xff, 'b'})},
+			}},
+			columns: []string{"\ufffd"}, rows: [][]string{{"a\ufffdb"}}, wireFragment: `a\ufffdb`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			report := NewTestReport(io.Discard, false)
+			report.snapshotAt = fixtureEpoch
+			data, err := report.jsonSnapshotTables(reportTables{summary: tt.source})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.HasPrefix(data, []byte("{\n  \"schema_version\": 2,\n")) || !bytes.HasSuffix(data, []byte("}\n")) {
+				t.Fatalf("JSON indentation, schema prefix or final newline changed:\n%s", data)
+			}
+			var snapshot jsonTestReport
+			if err := json.Unmarshal(data, &snapshot); err != nil {
+				t.Fatal(err)
+			}
+			want := []jsonReportTable{{ID: "summary", Title: "Summary", Columns: tt.columns, Rows: tt.rows}}
+			if !reflect.DeepEqual(snapshot.Tables, want) {
+				t.Fatalf("JSON table conversion: got %#v, want %#v", snapshot.Tables, want)
+			}
+			if tt.wireFragment != "" && !bytes.Contains(data, []byte(tt.wireFragment)) {
+				t.Fatalf("JSON cell encoding lost %q:\n%s", tt.wireFragment, data)
+			}
+		})
+	}
+}
+
+type jsonReportCell struct {
+	value string
+	calls *[]string
+}
+
+func (c jsonReportCell) String() string {
+	*c.calls = append(*c.calls, c.value)
+	return c.value
+}
+
+func TestJSONReportTableStringificationOrder(t *testing.T) {
+	calls := []string{}
+	cell := func(value string) jsonReportCell {
+		return jsonReportCell{value: value, calls: &calls}
+	}
+	source := reportTable{
+		header: table.Row{cell("first header"), cell("second header")},
+		rows: []table.Row{
+			{cell("first row first cell"), cell("first row second cell")},
+			{cell("second row first cell"), cell("second row second cell")},
+		},
+	}
+	report := NewTestReport(io.Discard, false)
+	if _, err := report.jsonSnapshotTables(reportTables{summary: source}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"first header", "second header",
+		"first row first cell", "first row second cell",
+		"second row first cell", "second row second cell",
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("cell stringification order/count: got %v, want %v", calls, want)
+	}
+}
+
+func TestJSONSnapshotEncodingFailure(t *testing.T) {
+	report := NewTestReport(io.Discard, false)
+	report.snapshotAt = time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC)
+	data, err := report.jsonSnapshotTables(reportTables{})
+	if err == nil || data != nil {
+		t.Fatalf("unencodable snapshot: got data=%q, err=%v; want nil data and encoding error", data, err)
+	}
+	var marshalError *json.MarshalerError
+	if !errors.As(err, &marshalError) || marshalError.Type != reflect.TypeFor[time.Time]() ||
+		!strings.HasPrefix(err.Error(), "encode testmail JSON report: ") {
+		t.Fatalf("encoding error lost its time marshaler cause or report context: %v", err)
+	}
+}
 
 func TestTestmailJSONTablesSnapshot(t *testing.T) {
 	for _, mode := range []struct {

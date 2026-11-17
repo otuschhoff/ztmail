@@ -250,17 +250,7 @@ func (t reportTable) numericColumns() []bool {
 			if value == "" || value == "-" {
 				continue
 			}
-			value = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(value, "Starts in "), "Expired "), " ago")
-			number, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimPrefix(value, "~"), "bit"), 64)
-			if err == nil && !math.IsNaN(number) && !math.IsInf(number, 0) {
-				numbers++
-				continue
-			}
-			if _, err := time.ParseDuration(value); err == nil {
-				numbers++
-				continue
-			}
-			if reportNumericDuration.MatchString(value) {
+			if numericReportValue(value) {
 				numbers++
 				continue
 			}
@@ -269,6 +259,18 @@ func (t reportTable) numericColumns() []bool {
 		numeric[column] = numbers > labels
 	}
 	return numeric
+}
+
+func numericReportValue(value string) bool {
+	value = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(value, "Starts in "), "Expired "), " ago")
+	number, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimPrefix(value, "~"), "bit"), 64)
+	if err == nil && !math.IsNaN(number) && !math.IsInf(number, 0) {
+		return true
+	}
+	if _, err := time.ParseDuration(value); err == nil {
+		return true
+	}
+	return reportNumericDuration.MatchString(value)
 }
 
 func columnAlignment(numeric []bool, column int) string {
@@ -286,25 +288,28 @@ func (t reportTable) cellKey(row table.Row, column int) string {
 		return fmt.Sprint(row[0])
 	}
 	if column < len(t.header) {
-		key := fmt.Sprint(t.header[column])
-		if (key == reportValidityStart || key == reportValidityEnd) && len(t.currentDateUTC) == 10 {
-			value := fmt.Sprint(row[column])
-			if strings.HasPrefix(value, t.currentDateUTC) {
-				return currentDayDateKey
-			}
-			if strings.HasPrefix(value, t.currentDateUTC[:8]) {
-				return currentMonthDateKey
-			}
-			if strings.HasPrefix(value, t.currentDateUTC[:5]) {
-				return currentYearDateKey
-			}
-		}
-		return key
+		return t.validityCellKey(row, column, fmt.Sprint(t.header[column]))
 	}
 	return ""
 }
 
-func formatReportCell(value, key string, format reportFormat, color bool, domain string) (result string) {
+func (t reportTable) validityCellKey(row table.Row, column int, key string) string {
+	if (key == reportValidityStart || key == reportValidityEnd) && len(t.currentDateUTC) == 10 {
+		value := fmt.Sprint(row[column])
+		if strings.HasPrefix(value, t.currentDateUTC) {
+			return currentDayDateKey
+		}
+		if strings.HasPrefix(value, t.currentDateUTC[:8]) {
+			return currentMonthDateKey
+		}
+		if strings.HasPrefix(value, t.currentDateUTC[:5]) {
+			return currentYearDateKey
+		}
+	}
+	return key
+}
+
+func formatReportCell(value, key string, format reportFormat, color bool, domain string) string {
 	formatter := reportFormatter{
 		format: format, color: color, domain: domain,
 		domainPattern: nil,
@@ -312,6 +317,7 @@ func formatReportCell(value, key string, format reportFormat, color bool, domain
 	return formatter.formatReportCell(value, key)
 }
 
+//nolint:nonamedreturns // Deferred HTML monospace wrapping must update the formatted result.
 func (f *reportFormatter) formatReportCell(value, key string) (result string) {
 	format, color := f.format, f.color
 	technical := format == reportHTML && technicalReportCell(key) &&
@@ -330,63 +336,10 @@ func (f *reportFormatter) formatReportCell(value, key string) (result string) {
 	if format == reportPlain || (format == reportTerminal && !color) {
 		return styled
 	}
-	dimLength := 0
-	switch key {
-	case currentYearDateKey:
-		dimLength = 5
-	case currentMonthDateKey:
-		dimLength = 8
-	case currentDayDateKey:
-		dimLength = 10
+	if cell, formatted := formatSpecialReportCell(value, key, format); formatted {
+		return cell
 	}
-	if dimLength > 0 && len(value) >= 10 {
-		date, rest := value[:dimLength], value[dimLength:]
-		if format == reportHTML {
-			return `<span style="color:#6b7280">` + html.EscapeString(date) + "</span>" + html.EscapeString(rest)
-		}
-		return text.FgHiBlack.EscapeSeq() + date + text.Reset.EscapeSeq() + rest
-	}
-	if key == reportCredentialSource {
-		source, path, found := strings.Cut(value, " (")
-		if found && strings.HasSuffix(path, ")") &&
-			(strings.EqualFold(source, "ccache") || strings.EqualFold(source, "keytab")) {
-			path = "(" + path
-			if format == reportHTML {
-				return html.EscapeString(source) + ` <span style="color:#6b7280">` + html.EscapeString(path) + "</span>"
-			}
-			return source + " " + text.FgHiBlack.EscapeSeq() + path + text.Reset.EscapeSeq()
-		}
-	}
-	if value == "-" {
-		if format == reportHTML {
-			return `<span style="color:#6b7280">-</span>`
-		}
-		return text.FgHiBlack.EscapeSeq() + "-" + text.Reset.EscapeSeq()
-	}
-	shade, ansi := "", text.FgCyan
-	ok := false
-	if key == "Authentication" || key == "Transport security" {
-		shade = "#0891b2"
-		if strings.Contains(value, "FAILED") {
-			shade, ansi = "#b91c1c", text.FgRed
-		} else if strings.HasPrefix(value, "WARNING:") || strings.Contains(value, "not independently confirmed") ||
-			strings.Contains(value, "not confirmed") || strings.Contains(value, "not presented") {
-			shade, ansi = reportWarningColor, text.FgYellow
-		} else if strings.HasPrefix(value, "OK") || strings.Contains(value, "verified") {
-			shade, ansi = "#15803d", text.FgGreen
-			ok = strings.HasPrefix(value, "OK")
-		}
-	} else if key == reportCredentialSource && strings.EqualFold(value, "password") {
-		shade, ansi = reportWarningColor, text.FgYellow
-	} else if key == "Age" && value == "new" {
-		shade, ansi = "#6b7280", text.FgHiBlack
-	} else if strings.HasPrefix(value, "[FAIL] ") {
-		shade, ansi = "#b91c1c", text.FgRed
-	} else if strings.HasPrefix(value, "[WARN] ") || strings.HasPrefix(value, "[SKIP] ") {
-		shade, ansi = reportWarningColor, text.FgYellow
-	} else if strings.HasPrefix(value, "[INFO] ") {
-		shade = "#0891b2"
-	}
+	shade, ansi, ok := reportCellStyle(value, key)
 	if shade == "" {
 		return styled
 	}
@@ -403,6 +356,80 @@ func (f *reportFormatter) formatReportCell(value, key string) (result string) {
 		return `<span style="color:` + shade + `">` + styled + "</span>"
 	}
 	return ansi.EscapeSeq() + styled + text.Reset.EscapeSeq()
+}
+
+func formatSpecialReportCell(value, key string, format reportFormat) (string, bool) {
+	dimLength := 0
+	switch key {
+	case currentYearDateKey:
+		dimLength = 5
+	case currentMonthDateKey:
+		dimLength = 8
+	case currentDayDateKey:
+		dimLength = 10
+	}
+	if dimLength > 0 && len(value) >= 10 {
+		date, rest := value[:dimLength], value[dimLength:]
+		if format == reportHTML {
+			return `<span style="color:#6b7280">` + html.EscapeString(date) + "</span>" + html.EscapeString(rest), true
+		}
+		return text.FgHiBlack.EscapeSeq() + date + text.Reset.EscapeSeq() + rest, true
+	}
+	if key == reportCredentialSource {
+		if cell, formatted := formatCredentialSourceCell(value, format); formatted {
+			return cell, true
+		}
+	}
+	if value == "-" {
+		if format == reportHTML {
+			return `<span style="color:#6b7280">-</span>`, true
+		}
+		return text.FgHiBlack.EscapeSeq() + "-" + text.Reset.EscapeSeq(), true
+	}
+	return "", false
+}
+
+func formatCredentialSourceCell(value string, format reportFormat) (string, bool) {
+	source, path, found := strings.Cut(value, " (")
+	if found && strings.HasSuffix(path, ")") &&
+		(strings.EqualFold(source, "ccache") || strings.EqualFold(source, "keytab")) {
+		path = "(" + path
+		if format == reportHTML {
+			return html.EscapeString(source) + ` <span style="color:#6b7280">` + html.EscapeString(path) + "</span>", true
+		}
+		return source + " " + text.FgHiBlack.EscapeSeq() + path + text.Reset.EscapeSeq(), true
+	}
+	return "", false
+}
+
+func reportCellStyle(value, key string) (string, text.Color, bool) {
+	shade, ansi := "", text.FgCyan
+	ok := false
+	switch {
+	case key == "Authentication" || key == "Transport security":
+		shade = "#0891b2"
+		switch {
+		case strings.Contains(value, "FAILED"):
+			shade, ansi = "#b91c1c", text.FgRed
+		case strings.HasPrefix(value, "WARNING:") || strings.Contains(value, "not independently confirmed") ||
+			strings.Contains(value, "not confirmed") || strings.Contains(value, "not presented"):
+			shade, ansi = reportWarningColor, text.FgYellow
+		case strings.HasPrefix(value, "OK") || strings.Contains(value, "verified"):
+			shade, ansi = "#15803d", text.FgGreen
+			ok = strings.HasPrefix(value, "OK")
+		}
+	case key == reportCredentialSource && strings.EqualFold(value, "password"):
+		shade, ansi = reportWarningColor, text.FgYellow
+	case key == "Age" && value == "new":
+		shade, ansi = "#6b7280", text.FgHiBlack
+	case strings.HasPrefix(value, "[FAIL] "):
+		shade, ansi = "#b91c1c", text.FgRed
+	case strings.HasPrefix(value, "[WARN] ") || strings.HasPrefix(value, "[SKIP] "):
+		shade, ansi = reportWarningColor, text.FgYellow
+	case strings.HasPrefix(value, "[INFO] "):
+		shade = "#0891b2"
+	}
+	return shade, ansi, ok
 }
 
 func technicalReportCell(key string) bool {

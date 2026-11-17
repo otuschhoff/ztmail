@@ -3,16 +3,140 @@ package mail
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	netmail "net/mail"
 	"net/netip"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jedib0t/go-pretty/v6/table"
 )
+
+func TestAuthenticationTrustWordingMatrix(t *testing.T) {
+	tests := []struct {
+		name                   string
+		passed, issuer, expiry bool
+		want                   string
+	}{
+		{name: "not passed", want: "Not established / policy not passed"},
+		{name: "not passed with issuer exception", issuer: true, want: "Not established / policy not passed"},
+		{name: "not passed with expiry exception", expiry: true, want: "Not established / policy not passed"},
+		{name: "not passed with both exceptions", issuer: true, expiry: true, want: "Not established / policy not passed"},
+		{name: "passed", passed: true, want: "Policy passed; trusted issuer"},
+		{
+			name: "passed with issuer exception", passed: true, issuer: true,
+			want: "Policy passed under explicit issuer exception; untrusted anchor (not issuer-verified)",
+		},
+		{
+			name: "passed with expiry exception", passed: true, expiry: true,
+			want: "Policy passed; trusted issuer; leaf expiry waived",
+		},
+		{
+			name: "passed with both exceptions", passed: true, issuer: true, expiry: true,
+			want: "Policy passed under explicit issuer exception; untrusted anchor (not issuer-verified); leaf expiry waived",
+		},
+	}
+	for _, method := range []AuthMode{AuthGSSAPI, AuthMTLS, AuthMTLSExternal} {
+		t.Run(string(method), func(t *testing.T) {
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					for flags := range 16 {
+						t.Run(fmt.Sprintf("flags-%04b", flags), func(t *testing.T) {
+							policy := ServerVerificationInfo{
+								RootMode: RootsReplace, AnchorSHA256: "anchor<&>",
+								PolicyPassed: tt.passed, IssuerExceptionUsed: tt.issuer, ExpiryExceptionUsed: tt.expiry,
+								Trusted: flags&1 != 0, AllowConfigured: flags&2 != 0,
+								DenyConfigured: flags&4 != 0, IssuerExceptionConfigured: flags&8 != 0,
+								ExpiryGrace: 48 * time.Hour, ExpiredLeafAge: time.Hour,
+							}
+							auth := AuthenticationResult{
+								Method: method, TLSEstablished: true,
+								ClientCertificateRequested: true, ServerVerification: policy,
+							}
+							report := NewTestReport(io.Discard, false)
+							report.snapshotAt, report.color = fixtureEpoch, true
+							report.EnableDebug()
+							report.authentication = auth
+							got := report.authenticationTable()
+							want := reportTable{
+								header: table.Row{"Property", "Details"},
+								configs: []table.ColumnConfig{
+									reportColumn(reportDetailColumn, reportDetailWidth),
+								},
+								rows: []table.Row{
+									{"Authentication method", string(method)},
+									{"TLS established", "true"},
+									{"Client certificate requested", "true"},
+									{"Client certificate presented", "false"},
+									{"SMTP AUTH confirmed", "false"},
+									{"Server root mode", string(RootsReplace)},
+									{"Server trust anchor SHA256", "anchor<&>"},
+									{"Server verification", tt.want},
+									{"CA policy", fmt.Sprintf("allow configured=%t; deny configured=%t; policy passed=%t",
+										policy.AllowConfigured, policy.DenyConfigured, tt.passed)},
+									{
+										"Configured insecure options",
+										fmt.Sprintf("expiry grace=48h0m0s; unverifiable issuer=%t", policy.IssuerExceptionConfigured),
+									},
+									{"Used verification exceptions", fmt.Sprintf("expired leaf=%t; expiry age=1h0m0s; untrusted issuer=%t",
+										tt.expiry, tt.issuer)},
+								},
+							}
+							if !reflect.DeepEqual(got, want) {
+								t.Fatalf("authentication table mismatch: rows=%v, want %v", got.rows, want.rows)
+							}
+							var fingerprints [4][sha256.Size]byte
+							for i, format := range []reportFormat{reportPlain, reportHTML, reportTerminal} {
+								actual := report.renderAuthenticationTable(format, got)
+								expected := report.renderAuthenticationTable(format, want)
+								if actual != expected {
+									t.Fatalf("authentication renderer %v differs from characterized table:\n%s", format, actual)
+								}
+								fingerprints[i] = sha256.Sum256([]byte(actual))
+							}
+							data, err := report.jsonSnapshotTables(reportTables{authentication: got})
+							if err != nil {
+								t.Fatal(err)
+							}
+							var snapshot jsonTestReport
+							if err := json.Unmarshal(data, &snapshot); err != nil {
+								t.Fatal(err)
+							}
+							if !reflect.DeepEqual(snapshot.Authentication, auth) {
+								t.Fatal("JSON authentication observations differ from the captured input")
+							}
+							found := false
+							for _, item := range snapshot.Tables {
+								if item.ID == "authentication" {
+									found = true
+									if len(item.Rows) != len(want.rows) ||
+										!reflect.DeepEqual(item.Rows[7], []string{"Server verification", tt.want}) {
+										t.Fatalf("JSON trust wording differs from raw table: %v", item.Rows)
+									}
+								}
+							}
+							if !found {
+								t.Fatal("JSON omitted the authentication table")
+							}
+							if !reflect.DeepEqual(report.authentication, auth) {
+								t.Fatal("report rendering mutated authentication observations")
+							}
+							fingerprints[3] = sha256.Sum256(data)
+							t.Logf("report fingerprints: %x", fingerprints)
+						})
+					}
+				})
+			}
+		})
+	}
+}
 
 func TestAuthenticationBooleanText(t *testing.T) {
 	for _, established := range []bool{false, true} {

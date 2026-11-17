@@ -32,25 +32,36 @@ its [execution record](#phase-10-execution-record) accounts for all 37 diagnosti
 identities and the three approved fixture-only allocation dispositions.
 Phase 11 remains open. Its approved analysis-repair/formatting,
 fixed-baseline reconciliation, test-fixture assertion, API-documentation,
-naming-only and diagnostics-summary slices are complete; the complete backlog
-is not yet a clean full-tree gate.
+naming-only, diagnostics-summary, report-cell formatter, table-classification,
+JSON table-conversion, security-report construction, authentication trust-wording
+and formatter result-name disposition slices are complete;
+the complete backlog is not yet a clean full-tree gate.
 
 **Latest lint status (2026-11-17):** the
-[approved diagnostics-summary slice](#approved-diagnostics-summary-slice-2026-11-17)
-resolves **one cognitive-complexity finding** by separating row assembly from
-unchanged value-formatting rules. Full reports now contain
-**445/441/440 findings**, with **0/0/0 fixed-baseline findings**, on
+[approved formatter result-name disposition slice](#approved-formatter-result-name-disposition-slice-2026-11-17)
+accounts for **two named-result findings: one correction and one approved,
+explained exception** for deferred HTML wrapping.
+Full reports now contain **432/428/427 findings**, with
+**0/0/0 fixed-baseline findings**, on
 Linux/Windows/Darwin. All three incremental gates pass.
 `make test` was last executed successfully for the preceding assertion slice;
-the latest extraction passes the same 39 focused race-test/subtest events before
-and after, with 100% statement coverage of both resulting summary functions,
-affected-package build/vet and exact extraction checks. The preceding accepted
-contracts, zero revive/forcetypeassert findings and eight visible NilAway
-diagnostics remain unchanged. The analyzer selection, opt-in struct enforcement,
-exclusions and fixed adoption baseline are unchanged.
+the latest slice passes the same 348 focused race-test/subtest events before
+and after, with 100% statement coverage of both formatter entry points,
+affected-package build/vet and exact signature/comment-only source checks.
+The preceding accepted contracts, zero revive/forcetypeassert findings and
+eight visible NilAway diagnostics remain unchanged. The analyzer selection,
+opt-in struct enforcement, exclusions and fixed adoption baseline are unchanged.
 The [initial updated-policy reassessment](#updated-lint-policy-reassessment-2026-11-17)
 and earlier phase counts/gates remain historical evidence under their recorded
 configurations, not current clean-gate claims.
+
+**Report-refactoring commit checkpoint (2026-11-17):** the user authorized
+committing the six completed report slices together after their separate
+validation. Their execution records retain the pre-checkpoint uncommitted state
+as historical evidence. This checkpoint accounts for **12 corrected findings and
+one approved named-result exception**, reducing full findings from
+**445/441/440 to 432/428/427** without changing the fixed adoption baseline.
+Phase 11 remains open; this checkpoint does not authorize a push, tag or release.
 
 The executive assessment and finding evidence describe the review baseline,
 not an assertion that already resolved defects remain in current code.
@@ -3541,6 +3552,666 @@ complete; the user subsequently authorized committing it. No push, tag or releas
 **Next boundary:** reconcile the remaining **445/441/440 full-tree findings**
 through separately approved inventories. Passing incremental gates and a
 finding-free diagnostics source file do not authorize baseline retirement.
+
+## Approved report-cell formatter slice (2026-11-17)
+
+**Baseline and authorization:** the user authorized committing the completed
+summary slice, committed as `23337cd`, and explicitly approved this
+**four-finding formatter slice**. Classification:
+**S: private helper extraction and ordered switches with green characterization;
+B: none; M: none**. This slice is complete and remains uncommitted.
+Phase 11 remains open.
+
+### Inventory and preservation boundary
+
+The approved cluster is confined to the cell formatter in
+[report_table.go](../internal/mail/report_table.go):
+
+| Findings | Disposition |
+|---|---|
+| One cognitive-complexity finding, `formatReportCell` **45** | Separate special-cell formatting, credential-path formatting and style selection into three private helpers. All affected functions satisfy the unchanged limit **15**. |
+| Two if/else-chain findings | Convert the outer style selection and nested authentication selection into ordered, tagless switches with identical predicates and precedence. |
+| One nesting finding, outer style selection **8** | Resolve through the same decomposition/switch rewrite, without raising the nesting threshold. |
+
+Semantic references identify terminal and markup table rendering, the existing
+wrapper and the domain-reuse tests as direct method callers. Relevant callers,
+date/credential tests and the snapshot/JSON report paths were inspected.
+No other table-rendering or TLS-strength work is included.
+
+The main method retains its captured format/color values, initial domain and
+technical-name rendering, early unstyled return and deferred HTML monospace
+wrapping. Special cells retain date-before-credential-before-placeholder
+precedence. Style selection retains authentication-before-generic-status
+precedence and failure-before-warning-before-success behavior, including the
+original case sensitivity and `OK` prefix semantics.
+
+The two existing named-result warnings remain visible, including the method's
+result updated by deferred wrapping. Numeric-column and calendar-key complexity
+findings are outside this slice. No API, schema, escaping, output, caching,
+ownership, locking, error or delivery/retry behavior is intentionally changed.
+There are no new project files, dependencies or suppressions.
+
+### Green characterization and exact results
+
+Two tests were added to the existing
+[report-table tests](../internal/mail/report_table_test.go) before changing
+production code:
+
+- **25 precedence cases across eight modes** assert complete styled/unstyled
+  outputs: overlapping failure/warning/success evidence, authentication versus
+  generic status prefixes, case sensitivity, password/age styles, HTML escaping,
+  bold `OK` prefixes, deferred technical wrapping and unknown-format behavior.
+- **12 special-cell cases across five modes** cover short/exact dates, escaped
+  suffixes and paths, unterminated/empty cache paths, unrelated credential
+  sources/keys, password-with-path distinctions, empty cells and placeholders.
+
+Expected HTML escaping uses the standard library, imported as `htmlpkg` to
+avoid shadowing pre-existing test locals named `html`. Existing test bodies
+remain byte-identical; the characterization source hash is unchanged throughout
+the production refactor.
+
+The same **348 focused race-test/subtest events** pass before and after with
+shuffle seed `21424` and `count=1`. Both original formatter entry points had
+**100% statement coverage** before the change; both entry points and all three
+new helpers have **100% statement coverage** afterward. Existing selected tests
+also exercise domain-pattern reuse, validity-date dimming, credential styles,
+JSON/plain consistency, snapshot ownership and observer progress.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 445 | 441 | 440 |
+| Approved formatter findings resolved | 4 | 4 | 4 |
+| **Final full findings** | **441** | **437** | **436** |
+| Remaining gocognit findings | 38 | 38 | 38 |
+| Remaining gocritic findings | 3 | 3 | 3 |
+| Remaining nestif findings | 26 | 26 | 26 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Additional verification:
+
+- Full-report comparison resolves exactly the four approved identities per
+  platform. It maps unchanged original test lines across the import/test
+  additions, including same-file shadow-reference coordinates, rather than
+  treating moved pre-existing findings as fixes or regressions.
+- Source checks confine production changes to the original formatter method
+  body and three adjacent private helpers. Ordered style predicates compare
+  identically before/after. All other production source in the file and the
+  remaining **121 tracked Go files** are byte-identical to the checkpoint.
+- `go build ./internal/mail`, `go vet ./internal/mail` and editor diagnostics
+  pass. Both configured formatters have an empty tracked-source diff, and
+  `git diff --check` passes.
+- The same **37 analyzers**, thresholds, exclusions, opt-in struct enforcement,
+  dependencies, directives, entrypoints and baseline
+  `10f974b02c984122789c558e1ee594b49d1297cd` remain unchanged. All eight known
+  NilAway findings remain visible; diagnostics.go stays finding-free.
+- Hash checks preserve unrelated tracked/user files apart from this intentional
+  review update. Source snapshots, per-occurrence dispositions, characterization
+  hashes, coverage, focused logs and complete lint reports remain in the session.
+
+The full `make test` suite was not repeated for this bounded formatter slice.
+Statement coverage does not claim exhaustive branch coverage. No new performance
+measurement, native-platform execution, live AD/DNS, delivery or production
+certification is claimed.
+
+**Re-evaluation:** all four approved findings are resolved without collateral
+diagnostic changes, policy changes or suppressions. The slice is complete and
+uncommitted. No push, tag or release.
+
+**Next boundary:** reconcile the remaining **441/437/436 full-tree findings**
+through separately approved inventories; do not retire or advance the fixed
+adoption baseline merely because incremental gates pass.
+
+## Approved table-classification slice (2026-11-17)
+
+**Baseline and authorization:** the validated, **uncommitted formatter working
+tree on `23337cd`** was archived before this slice. The user explicitly chose
+**continue without commit** and approved the three-finding classification
+inventory. Classification: **S: private helper extraction with green
+characterization; B: none; M: none**. Both this slice and the preceding formatter
+slice are complete and remain uncommitted. Phase 11 remains open.
+
+### Inventory and preservation boundary
+
+The approved findings are confined to
+[report_table.go](../internal/mail/report_table.go):
+
+| Findings | Disposition |
+|---|---|
+| One cognitive-complexity finding, `numericColumns` **21** | Extract numeric-value recognition into `numericReportValue`; retain width discovery, missing/neutral votes and strict-majority selection in the loop. |
+| One cognitive-complexity finding, `cellKey` **20** | Extract guarded calendar-key selection into `validityCellKey`; retain property-label fallback and header/bounds handling in the caller. |
+| One nesting finding, `cellKey` header branch **7** | Move the whole guarded validity block, including its fallback key, without eager row access. |
+
+Semantic references identify numeric alignment, the terminal/markup renderers
+and the existing numeric tests as callers. Calendar-formatting, snapshot and JSON
+tests were inspected. Both original methods and both helpers now satisfy the
+unchanged complexity/nesting thresholds.
+
+Numeric classification preserves nonnil empty result slices, maximum header/row
+width, missing cells as label votes, neutral trimmed empty/dash cells, and a
+strict numeric majority. Relative-prefix/suffix normalization and finite-float,
+Go-duration and human-duration recognition keep their original order. Tilde/bit
+stripping remains restricted to float parsing; invalid and nonfinite numbers
+do not become numeric values.
+
+Key selection preserves nil-versus-empty headers and property-label precedence.
+The helper retains the original Start/End and ten-character reference-date
+guards before reading a row cell, then checks day, month and year prefixes in
+that order. It does not introduce date parsing or new index validation.
+
+No public API, report schema, style, escaping, output, cache, ownership, locking,
+error or delivery/retry behavior is intentionally changed. The completed
+formatter implementation is preserved byte-for-byte, and its two existing
+named-result warnings remain visible. There are no new project files,
+dependencies or suppressions.
+
+### Green characterization and exact results
+
+Two tests were added to the existing
+[report-table tests](../internal/mail/report_table_test.go) before production
+changes:
+
+- **20 numeric-column cases** cover empty/result shapes, ragged widths, missing
+  and neutral votes, strict majorities/ties, numeric syntax, strength strings,
+  nonfinite/overflow values, durations, normalization order and malformed input.
+- **24 cell-key cases** cover nil/empty headers, property-label precedence,
+  non-string headers, header bounds, Start/End keys, day/month/year precedence,
+  literal prefix matching, unavailable values and guarded nil-row access.
+
+All previous test bodies and imports are byte-identical to the working-tree
+baseline. The characterization source hash is unchanged during extraction.
+The same **406 focused race-test/subtest events** pass before and after with
+shuffle seed `21424` and `count=1`. Both original methods had **100% statement
+coverage** before extraction; both methods and both new helpers have **100%
+statement coverage** afterward. Selected regressions also exercise the preceding
+formatter, alignment, calendar dimming, snapshot ownership/observer progress,
+JSON output and diagnostic summaries.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 441 | 437 | 436 |
+| Approved classification findings resolved | 3 | 3 | 3 |
+| **Final full findings** | **438** | **434** | **433** |
+| Remaining gocognit findings | 36 | 36 | 36 |
+| Remaining gocritic findings | 3 | 3 | 3 |
+| Remaining nestif findings | 25 | 25 | 25 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Additional verification:
+
+- Full-report identity comparison resolves exactly the three approved findings
+  per platform. Unchanged source-line mapping accounts for moved production/test
+  diagnostics and same-file shadow-reference coordinates, not new exclusions.
+  Analyzer inventories compare identically with the same **37 analyzers**.
+- Mechanical source checks reproduce each extraction from the original guarded
+  statements and parser order, and reverse only those extractions to recover
+  the complete baseline production file. All other source in that file,
+  including the formatter, and the other **121 tracked Go files** are
+  byte-identical to the working-tree baseline.
+- `go build ./internal/mail`, `go vet ./internal/mail`, editor diagnostics,
+  the configured formatters' tracked-source diff and `git diff --check` pass.
+- Thresholds, exclusions, opt-in struct enforcement, dependencies, directives,
+  entrypoints and baseline `10f974b02c984122789c558e1ee594b49d1297cd` are unchanged.
+  All eight known NilAway findings remain visible; revive and forcetypeassert
+  remain at zero, and diagnostics.go stays finding-free.
+- Hash checks preserve unrelated tracked/user files apart from this intentional
+  review update. Source snapshots, characterization hashes, source-preservation
+  proofs, coverage, focused logs and complete lint reports remain in the session.
+
+The full `make test` suite was not repeated for this bounded slice. Statement
+coverage does not claim exhaustive branch coverage. No new performance
+measurement, native-platform execution, live AD/DNS, delivery or production
+certification is claimed.
+
+**Re-evaluation:** all three approved findings are resolved without collateral
+diagnostic changes, policy changes or suppressions. Both approved working-tree
+slices remain uncommitted, HEAD remains `23337cd`, and the index remains empty.
+No push, tag or release.
+
+**Next boundary:** reconcile the remaining **438/434/433 full-tree findings**
+through separately approved inventories; no further slice is yet approved.
+Do not retire or advance the fixed adoption baseline merely because incremental
+gates pass.
+
+## Approved JSON table-conversion slice (2026-11-17)
+
+**Baseline and authorization:** the validated, **uncommitted formatter and
+classification working tree on `23337cd`** was archived before this slice. The
+user approved the one-finding JSON table-conversion inventory. Classification:
+**S: private table-conversion helper plus characterization; B: none; M: none**.
+The preceding instruction to continue without committing remains in effect;
+all three completed working-tree slices remain uncommitted. Phase 11 remains
+open.
+
+### Inventory and preservation boundary
+
+The sole finding in [report_json.go](../internal/mail/report_json.go),
+`jsonSnapshotTables` cognitive complexity **19**, is resolved by extracting the
+local closure's conversion statements into `jsonReportTableFrom`. The closure
+still appends tables in the original order; both functions satisfy the unchanged
+limit **15**.
+
+Semantic references identify `jsonSnapshot`, MIME testmail generation, snapshot
+reuse tests and the schema fuzz target as method callers. Those paths and the
+typed JSON fixture consumer were inspected. No caller signature changes.
+
+The helper retains the original allocations and `fmt.Sprint` calls verbatim,
+apart from indentation. Nil headers still produce Key/Value columns, while
+explicitly empty headers produce empty arrays. Empty outer/inner row slices
+remain arrays rather than nulls; ragged rows retain their widths. Header cells
+are stringified before row cells, each exactly once in the original order.
+
+Snapshot metadata, authentication evidence, schema version **2**, table
+selection/order, notes, indentation, escaping, final newline and wrapped encoding
+errors remain unchanged. The earlier formatter/classification source is
+preserved byte-for-byte. No API, schema, ownership, locking, delivery/retry or
+error behavior is intentionally changed. There are no new project files,
+dependencies or suppressions.
+
+### Green characterization and exact results
+
+Three tests were added to the existing
+[JSON report tests](../internal/mail/report_json_test.go) before production
+changes:
+
+- **Ten table-conversion cases** cover nil/empty headers and rows, header-only
+  tables, ragged widths, mixed header/cell types, Unicode and escaped text,
+  invalid-UTF-8 normalization, indentation and the final newline.
+- An observable `Stringer` fixture verifies exact header-first, row-major
+  stringification order and invocation count.
+- An out-of-range snapshot year exercises JSON encoding failure, asserting nil
+  output, the report error context and the preserved `json.MarshalerError` cause.
+
+Existing test bodies are byte-identical; only the required `errors` and existing
+table-package imports were added. The characterization source hash is unchanged
+during extraction.
+
+The same **47 focused race-test/subtest events** pass before and after with
+shuffle seed `21425` and `count=1`. This includes the existing schema fuzz
+**seeds**, not a fuzz campaign. The original snapshot method had **100% statement
+coverage** before extraction; both it and the new helper have **100% statement
+coverage** afterward. Selected regressions also cover MIME snapshots in all
+debug/verbose modes, DC-note selection, calendar precision, credential and
+certificate evidence, source/snapshot independence, rendering reuse and output
+failure propagation.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 438 | 434 | 433 |
+| Approved conversion findings resolved | 1 | 1 | 1 |
+| **Final full findings** | **437** | **433** | **432** |
+| Remaining gocognit findings | 35 | 35 | 35 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Additional verification:
+
+- Full-report identity comparison resolves exactly the approved finding per
+  platform, mapping unchanged test/source lines and embedded shadow coordinates
+  rather than treating shifted diagnostics as removals/additions. The same
+  **37 analyzers** have identical inventories.
+- A mechanical source proof reconstructs the complete resulting production file
+  from exactly one closure-body substitution and the original conversion
+  statements in the new helper. All other production source, original test
+  bodies and the other **121 tracked Go files** match the working-tree baseline.
+- `go build ./internal/mail`, `go vet ./internal/mail`, editor diagnostics,
+  the configured formatters' tracked-source diff and `git diff --check` pass.
+- Thresholds, exclusions, opt-in struct enforcement, dependencies, directives,
+  entrypoints and baseline `10f974b02c984122789c558e1ee594b49d1297cd` are unchanged.
+  Eight NilAway findings and the two report-formatter named-result warnings
+  remain visible. Revive and forcetypeassert remain at zero; report_json.go and
+  diagnostics.go are finding-free.
+- Unrelated tracked/user hashes are preserved apart from this intentional review
+  update. Source snapshots, characterization hashes, source-preservation proofs,
+  coverage, focused logs and complete lint reports remain in the session.
+
+The full `make test` suite was not repeated for this bounded slice. Statement
+coverage does not claim exhaustive branch coverage. No new performance
+measurement, native-platform execution, live AD/DNS, delivery or production
+certification is claimed.
+
+**Re-evaluation:** the approved finding is resolved without collateral
+diagnostic changes, policy changes or suppressions. All three working-tree slices
+remain uncommitted, HEAD remains `23337cd`, and the index remains empty. No push,
+tag or release.
+
+**Next boundary:** reconcile the remaining **437/433/432 full-tree findings**
+through separately approved inventories; no further slice is yet approved.
+Do not retire or advance the fixed adoption baseline merely because incremental
+gates pass.
+
+## Approved security-report construction slice (2026-11-17)
+
+**Baseline and authorization:** the validated, **uncommitted formatter,
+classification and JSON working tree on `23337cd`** was archived before this
+slice. The user approved the two-finding security-report construction inventory.
+Classification: **S: two private helper extractions plus characterization;
+B: none; M: none**. The instruction to continue without committing remains in
+effect; all four completed working-tree slices remain uncommitted. Phase 11
+remains open.
+
+### Inventory and preservation boundary
+
+The two findings in [security_report.go](../internal/mail/security_report.go)
+are resolved without changing strength, trust or validity policy:
+
+| Findings | Disposition |
+|---|---|
+| `cryptoTable` cognitive complexity **20** | Move the complete certificate-authentication branch to `certificateCryptoTable`, retaining the TLS-row clone/fallback and method guard in the caller. |
+| `validityTable` cognitive complexity **21** | Move the local closure's row-construction statements to `validityReportRow`, passing the original once-captured snapshot time. |
+
+Both original methods and both helpers satisfy the unchanged limit **15**.
+Semantic references identify debug-table generation, TLS rendering, JSON/MIME
+snapshots and existing security/calendar tests as callers. These paths and the
+certificate-evidence tests were inspected; no caller signatures change.
+
+Certificate crypto rows retain local-key provenance, the presentation and
+positive-strength requirements, weakest-component estimates, limitation text,
+table configuration and existing TLS-row order. Certificate mode still excludes
+Kerberos ratings rather than substituting unrelated ticket/context evidence.
+Kerberos strength, SSPI separation and limitation precedence are untouched.
+
+Validity rows retain UTC precision, exact five-second and 48-hour boundaries,
+future starts, exact/past expiries, unavailable/zero timestamps and start
+provenance. TLS, local-client, ticket and SSPI rows keep their original order and
+labels. The helper uses the original captured time; it does not read the clock
+again. Table headers, alignment and the captured UTC date are unchanged.
+
+There are no intentional public API, schema, output, ownership, locking, error,
+authentication, trust or delivery/retry changes. All earlier working-tree slices
+are preserved byte-for-byte. There are no new project files, dependencies or
+suppressions.
+
+### Green characterization and exact results
+
+Three tests were added to the existing
+[security-report tests](../internal/mail/security_report_test.go):
+
+- **Nine certificate-crypto cases across both mTLS modes** assert complete
+  tables, including headers/configuration, absent versus merely configured or
+  presented keys, unavailable strengths, each weakest-component case, limitation
+  rows and preserved TLS rows.
+- **Three Kerberos limitation cases** assert TLS-reason precedence and the
+  unavailable-ticket estimate without changing the existing Kerberos branch.
+- **Twelve validity cases** assert complete tables for fallback/local/ordered TLS
+  rows, unavailable/invalid fields, future/fresh/exact-five-second starts,
+  nanosecond expiry boundaries, 48-hour precision, provenance and separate SSPI
+  lifetimes, using a fixed non-UTC snapshot representation.
+
+The initial new TLS fallback expectation used `not_established`; characterization
+against the untouched implementation established the existing SDK reason
+`context_not_established`. Only the new expectation was corrected before
+production changes; the initial failure log is retained with the evidence.
+All previous test bodies are byte-identical apart from the required `reflect`
+import. The green characterization source hash is unchanged during extraction.
+
+The same **97 focused race-test/subtest events** pass before and after with
+shuffle seed `21426` and `count=1`, including existing schema fuzz **seeds**, not
+a fuzz campaign. Both original builders had **100% statement coverage** before
+extraction; both builders and both new helpers have **100% statement coverage**
+afterward. Selected regressions also cover styled/plain/JSON consistency,
+certificate evidence and trust-exception wording, calendar boundaries,
+alignment, snapshot independence/reuse, observer progress and output failure
+propagation.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 437 | 433 | 432 |
+| Approved construction findings resolved | 2 | 2 | 2 |
+| **Final full findings** | **435** | **431** | **430** |
+| Remaining gocognit findings | 33 | 33 | 33 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Additional verification:
+
+- Full-report identity comparison resolves exactly the two approved findings per
+  platform, mapping unchanged source/test lines and embedded shadow coordinates.
+  Analyzer inventories are identical with the same **37 analyzers**.
+- Mechanical source checks reproduce both helpers from the original statements
+  with one indentation level removed; the validity-row append becomes a return
+  of the identical row literal. Reversing only those extractions recovers the
+  complete baseline production file. The other **121 tracked Go files**,
+  including all three preceding slices, remain byte-identical.
+- `go build ./internal/mail`, `go vet ./internal/mail`, editor diagnostics,
+  the configured formatters' tracked-source diff and `git diff --check` pass.
+- Thresholds, exclusions, opt-in struct enforcement, dependencies, directives,
+  entrypoints and baseline `10f974b02c984122789c558e1ee594b49d1297cd` are unchanged.
+  Eight NilAway findings and two formatter named-result warnings remain visible;
+  revive and forcetypeassert remain at zero. The security-report, JSON-report
+  and diagnostics source files are finding-free.
+- Unrelated tracked/user hashes are preserved apart from this intentional review
+  update. Source snapshots, characterization hashes, source-preservation proofs,
+  coverage, focused logs and complete lint reports remain in the session.
+
+The full `make test` suite was not repeated for this bounded slice. Statement
+coverage does not claim exhaustive branch coverage. No new performance
+measurement, native-platform execution, live AD/DNS, delivery or production
+certification is claimed.
+
+**Re-evaluation:** both approved findings are resolved without collateral
+diagnostic changes, policy changes or suppressions. All four working-tree slices
+remain uncommitted, HEAD remains `23337cd`, and the index remains empty. No push,
+tag or release.
+
+**Next boundary:** reconcile the remaining **435/431/430 full-tree findings**
+through separately approved inventories; no further slice is yet approved.
+Do not retire or advance the fixed adoption baseline merely because incremental
+gates pass.
+
+## Approved authentication trust-wording slice (2026-11-17)
+
+**Baseline and authorization:** the validated, **uncommitted formatter,
+classification, JSON and security-construction working tree on `23337cd`** was
+archived before this slice. The user approved the one-finding authentication
+trust-wording inventory. Classification: **S: inline control-flow simplification
+plus characterization; B: none; M: none**. The instruction to continue without
+committing remains in effect; all five completed working-tree slices remain
+uncommitted. Phase 11 remains open.
+
+### Inventory and preservation boundary
+
+The sole finding in [auth_report.go](../internal/mail/auth_report.go), nesting
+complexity **4** in the `PolicyPassed` block, is resolved by selecting the
+ordinary/exception issuer wording before appending the expiry suffix once.
+The branch remains inline; no helper or abstraction is added.
+
+Semantic references identify debug-table generation, TLS rendering, existing
+authentication tests and the authentication-table benchmark as callers. These
+paths and certificate/JSON evidence tests were inspected.
+
+The original block could append the expiry suffix, replace that string with the
+issuer-exception wording, then append the suffix again. The simplified block
+selects the same final base string first and applies the same suffix once.
+Only pure fields from the existing copied policy value are read; the complete
+set of wording inputs remains `PolicyPassed`, `IssuerExceptionUsed` and
+`ExpiryExceptionUsed`.
+
+All trust text, row order, headers, alignment, authentication observations and
+rendered evidence are preserved. Other observation/configuration flags retain
+their original independence from this wording, including inconsistent input
+combinations; this slice does not reinterpret or validate trust observations.
+No actual trust, authentication, ownership, schema, error or delivery/retry
+behavior changes. All four preceding working-tree slices are byte-identical.
+There are no new project files, helpers, dependencies or suppressions.
+
+### Green characterization and exact results
+
+One matrix test was added to the existing
+[authentication-report tests](../internal/mail/auth_report_test.go):
+
+- All **eight** policy-passed/issuer-exception/expiry-exception combinations have
+  literal expected wording.
+- Each runs across all **16 independent combinations** of `Trusted`,
+  allow-configured, deny-configured and issuer-exception-configured flags.
+- All cases run for **GSSAPI, mTLS and mTLS EXTERNAL**, totaling **384 concrete
+  matrix cases**.
+- Every case asserts the complete raw table/configuration, raw JSON trust row,
+  captured JSON authentication observations and input immutability.
+- SHA-256 fingerprints capture the complete plain, HTML, colored-terminal and
+  JSON outputs: all **1,536 fingerprints** match the original baseline.
+
+All prior test bodies remain byte-identical apart from four required imports.
+The green characterization source hash is unchanged during simplification.
+
+The same **448 focused race-test/subtest events** pass before and after with
+shuffle seed `21427` and `count=1`. This includes the existing schema fuzz
+**seeds**, not a fuzz campaign. The authentication-table builder has **100%
+statement coverage** before and after. Selected regressions also cover boolean
+evidence, real loopback certificate testmail snapshots, trust-exception wording
+and escaping, summary authentication fields, snapshot independence/reuse,
+observer progress and output failure propagation.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 435 | 431 | 430 |
+| Approved wording findings resolved | 1 | 1 | 1 |
+| **Final full findings** | **434** | **430** | **429** |
+| Remaining nestif findings | 24 | 24 | 24 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Additional verification:
+
+- Full-report identity comparison resolves exactly the approved finding per
+  platform, mapping unchanged source/test lines and embedded shadow coordinates.
+  Analyzer inventories are identical with the same **37 analyzers**.
+- A mechanical source proof reconstructs the complete resulting production file
+  by removing the two original expiry blocks and reinserting the identical
+  non-nested block after issuer selection. It verifies the same three wording
+  inputs, whose entire boolean domain is covered by the matrix. All remaining
+  source and the other **121 tracked Go files** match the working-tree baseline.
+- `go build ./internal/mail`, `go vet ./internal/mail`, editor diagnostics,
+  the configured formatters' tracked-source diff and `git diff --check` pass.
+- Thresholds, exclusions, opt-in struct enforcement, dependencies, directives,
+  entrypoints and baseline `10f974b02c984122789c558e1ee594b49d1297cd` are unchanged.
+  Eight NilAway findings and two formatter named-result warnings remain visible;
+  revive and forcetypeassert remain at zero. Authentication-report,
+  security-report, JSON-report and diagnostics source are finding-free.
+- Unrelated tracked/user hashes are preserved apart from this intentional review
+  update. Source snapshots, characterization hashes, source-preservation proofs,
+  renderer fingerprints, coverage, focused logs and complete lint reports remain
+  in the session.
+
+The full `make test` suite was not repeated for this bounded slice. Statement
+coverage does not claim exhaustive branch coverage elsewhere. No new performance
+measurement, native-platform execution, live AD/DNS, delivery or production
+certification is claimed.
+
+**Re-evaluation:** the approved finding is resolved without collateral diagnostic
+changes, policy changes or suppressions. All five working-tree slices remain
+uncommitted, HEAD remains `23337cd`, and the index remains empty. No push, tag or
+release.
+
+**Next boundary:** reconcile the remaining **434/430/429 full-tree findings**
+through separately approved inventories; no further slice is yet approved.
+Do not retire or advance the fixed adoption baseline merely because incremental
+gates pass.
+
+## Approved formatter result-name disposition slice (2026-11-17)
+
+**Baseline and authorization:** the validated, **uncommitted five-slice working
+tree on `23337cd`** was archived before this slice. The user explicitly approved
+the wrapper correction **and** the documented method exception, rather than
+leaving the method warning visible. Classification: **S: remove an unused result
+name and explain one intentional named-result exception; B: none; M: none**.
+All six completed working-tree slices remain uncommitted. Phase 11 remains open.
+
+### Inventory and preservation boundary
+
+The two remaining configured-linter findings in
+[report_table.go](../internal/mail/report_table.go) have distinct dispositions:
+
+| Finding | Disposition |
+|---|---|
+| Standalone `formatReportCell` wrapper: unused named string result | **Correction:** remove the result name, retaining the explicit returned expression and byte-identical body. |
+| `(*reportFormatter).formatReportCell`: named string result updated by deferred HTML wrapping | **Approved exception:** retain the named result, method body and defer; add one explained, method-scoped `nonamedreturns` annotation. |
+
+This is **one correction plus one exception, not two code fixes**. The exception
+follows existing deferred-result precedents in
+[ad.go](../internal/mail/ad.go) and [host_unix.go](../cmd/ztmail/host_unix.go).
+It avoids restructuring working formatter control flow merely to satisfy a
+generic style rule.
+
+Semantic references distinguish the standalone wrapper's fixture/test callers
+from the method's terminal/markup renderers and domain-reuse callers. No call
+sites or callable result types change. All formatting statements, HTML wrapping,
+escaping, style precedence, domain caching, table classification and ownership
+remain unchanged. There are no new project files, helpers, dependencies or tests.
+
+### Green characterization and exact results
+
+Existing formatter characterization already covers overlapping style precedence,
+special cells, technical HTML wrapping, credential paths, domain reuse and
+unknown-format behavior. It was rerun on the untouched baseline before the
+signature/comment-only edit; no additional test was needed.
+
+The same **348 focused race-test/subtest events** pass before and after with
+shuffle seed `21428` and `count=1`. Both formatter entry points retain **100%
+statement coverage**. Existing selected regressions also exercise calendar
+dimming, summary values, JSON/plain consistency, snapshot independence/reuse and
+observer progress. Every tracked test file is byte-identical to the baseline.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 434 | 430 | 429 |
+| Corrected wrapper finding | 1 | 1 | 1 |
+| Approved method exception | 1 | 1 | 1 |
+| **Final full findings** | **432** | **428** | **427** |
+| Remaining nonamedreturns findings | 14 | 14 | 14 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Additional verification:
+
+- Full-report identity comparison accounts for exactly the two approved
+  dispositions per platform, separately recording correction versus exception.
+  Analyzer inventories are identical with the same **37 analyzers**.
+- An exact source proof reproduces the resulting file from only the standalone
+  signature replacement and insertion of the approved explained annotation. The
+  wrapper name was unused; every function body and the other **122 tracked Go
+  files**, including all tests, remain byte-identical. Exactly one new suppression
+  directive exists; all prior directives are unchanged.
+- `go build ./internal/mail`, `go vet ./internal/mail`, the configured formatters'
+  tracked-source diff and `git diff --check` pass.
+- The editor reports **four separate optimization diagnostics** for string
+  concatenation in `WriteString` calls. All four locations map to byte-identical
+  baseline statements, outside this signature/comment-only scope. They are
+  recorded and left unchanged; this slice does **not** claim a clean editor.
+  The configured full linter reports have no remaining findings in
+  [report_table.go](../internal/mail/report_table.go).
+- Linter selection/configuration, thresholds, exclusions, opt-in struct
+  enforcement, dependencies, entrypoints and baseline
+  `10f974b02c984122789c558e1ee594b49d1297cd` are unchanged. The only new per-occurrence
+  exception is the explicitly approved annotation above. Eight NilAway findings
+  remain visible; revive and forcetypeassert remain at zero.
+- Unrelated tracked/user hashes are preserved apart from this intentional review
+  update. Source snapshots, per-occurrence dispositions, coverage, focused logs,
+  editor-advisory coordinates and complete lint reports remain in the session.
+
+The full `make test` suite was not repeated for this bounded slice. Statement
+coverage does not claim exhaustive branch coverage. No new performance
+measurement, optimization, native-platform execution, live AD/DNS, delivery or
+production certification is claimed.
+
+**Re-evaluation:** both approved occurrences are accounted for without collateral
+diagnostic changes or global policy changes. The intentionally retained named
+result is documented as an exception, not presented as a defect corrected in
+code. All six working-tree slices remain uncommitted, HEAD remains `23337cd`, and
+the index remains empty. No push, tag or release.
+
+**Next boundary:** reconcile the remaining **432/428/427 full-tree findings**
+through separately approved inventories. The four editor-only optimization
+advisories are also outside this completed slice; no further target is approved.
+Do not retire or advance the fixed adoption baseline merely because incremental
+gates pass.
 
 ## Reusable task prompt
 

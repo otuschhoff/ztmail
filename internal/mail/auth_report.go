@@ -17,14 +17,11 @@ func (r *TestReport) authenticationTable() reportTable {
 	trust := "Not established / policy not passed"
 	if policy.PolicyPassed {
 		trust = "Policy passed; trusted issuer"
-		if policy.ExpiryExceptionUsed {
-			trust += "; leaf expiry waived"
-		}
 		if policy.IssuerExceptionUsed {
 			trust = "Policy passed under explicit issuer exception; untrusted anchor (not issuer-verified)"
-			if policy.ExpiryExceptionUsed {
-				trust += "; leaf expiry waived"
-			}
+		}
+		if policy.ExpiryExceptionUsed {
+			trust += "; leaf expiry waived"
 		}
 	}
 	rows := []table.Row{

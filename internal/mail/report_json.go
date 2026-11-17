@@ -44,25 +44,7 @@ func (r *TestReport) jsonSnapshotTables(tables reportTables) ([]byte, error) {
 		Tables: nil,
 	}
 	appendTable := func(id, title string, source reportTable) {
-		result := jsonReportTable{
-			ID: id, Title: title, Rows: make([][]string, len(source.rows)),
-			Columns: nil,
-		}
-		if source.header == nil {
-			result.Columns = []string{"Key", "Value"}
-		} else {
-			result.Columns = make([]string, len(source.header))
-			for i, column := range source.header {
-				result.Columns[i] = fmt.Sprint(column)
-			}
-		}
-		for i, row := range source.rows {
-			result.Rows[i] = make([]string, len(row))
-			for j, cell := range row {
-				result.Rows[i][j] = fmt.Sprint(cell)
-			}
-		}
-		snapshot.Tables = append(snapshot.Tables, result)
+		snapshot.Tables = append(snapshot.Tables, jsonReportTableFrom(id, title, source))
 	}
 	appendTable("summary", "Summary", tables.summary)
 	if issues := tables.issues; len(issues.rows) > 0 {
@@ -94,4 +76,26 @@ func (r *TestReport) jsonSnapshotTables(tables reportTables) ([]byte, error) {
 		return nil, fmt.Errorf("encode testmail JSON report: %w", err)
 	}
 	return append(data, '\n'), nil
+}
+
+func jsonReportTableFrom(id, title string, source reportTable) jsonReportTable {
+	result := jsonReportTable{
+		ID: id, Title: title, Rows: make([][]string, len(source.rows)),
+		Columns: nil,
+	}
+	if source.header == nil {
+		result.Columns = []string{"Key", "Value"}
+	} else {
+		result.Columns = make([]string, len(source.header))
+		for i, column := range source.header {
+			result.Columns[i] = fmt.Sprint(column)
+		}
+	}
+	for i, row := range source.rows {
+		result.Rows[i] = make([]string, len(row))
+		for j, cell := range row {
+			result.Rows[i][j] = fmt.Sprint(cell)
+		}
+	}
+	return result
 }

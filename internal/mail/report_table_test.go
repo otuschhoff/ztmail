@@ -1,6 +1,7 @@
 package mail
 
 import (
+	htmlpkg "html"
 	"reflect"
 	"strings"
 	"testing"
@@ -130,6 +131,195 @@ func TestReportTableBorderStyles(t *testing.T) {
 	}
 }
 
+func TestReportCellStylePrecedence(t *testing.T) {
+	const failed = "#b91c1c"
+	const warning = "#a16207"
+	const success = "#15803d"
+	const info = "#0891b2"
+	const muted = "#6b7280"
+	for _, tt := range []struct {
+		name, key, value, shade string
+		ansi                    text.Color
+		bold, monospace         bool
+	}{
+		{
+			name: "failure before warning and success", key: "Authentication", value: "OK FAILED WARNING: verified",
+			shade: failed, ansi: text.FgRed,
+		},
+		{
+			name: "failure escaping", key: "Transport security", value: "FAILED: <rejected&>",
+			shade: failed, ansi: text.FgRed,
+		},
+		{
+			name: "unconfirmed before OK", key: "Authentication", value: "OK (not confirmed)",
+			shade: warning, ansi: text.FgYellow,
+		},
+		{
+			name: "warning before verified", key: "Transport security", value: "WARNING: verified",
+			shade: warning, ansi: text.FgYellow,
+		},
+		{
+			name: "independent confirmation", key: "Authentication", value: "verified; not independently confirmed",
+			shade: warning, ansi: text.FgYellow,
+		},
+		{
+			name: "presentation before OK", key: "Authentication", value: "OK (not presented)",
+			shade: warning, ansi: text.FgYellow,
+		},
+		{name: "verified without bold", key: "Transport security", value: "verified", shade: success, ansi: text.FgGreen},
+		{name: "bold OK", key: "Authentication", value: "OK", shade: success, ansi: text.FgGreen, bold: true},
+		{name: "OK prefix retained", key: "Transport security", value: "OKAY", shade: success, ansi: text.FgGreen, bold: true},
+		{name: "unknown authentication", key: "Authentication", value: "pending", shade: info, ansi: text.FgCyan},
+		{
+			name: "failure match remains case-sensitive", key: "Authentication", value: "failed: rejected",
+			shade: info, ansi: text.FgCyan,
+		},
+		{
+			name: "verification match remains case-sensitive", key: "Authentication", value: "VERIFIED",
+			shade: info, ansi: text.FgCyan,
+		},
+		{
+			name: "authentication before failure prefix", key: "Authentication", value: "[FAIL] rejected",
+			shade: info, ansi: text.FgCyan,
+		},
+		{
+			name: "authentication before warning prefix", key: "Authentication", value: "[WARN] check",
+			shade: info, ansi: text.FgCyan,
+		},
+		{
+			name: "password warning", key: reportCredentialSource, value: "password",
+			shade: warning, ansi: text.FgYellow, monospace: true,
+		},
+		{
+			name: "password match is case-insensitive", key: reportCredentialSource, value: "PaSsWoRd",
+			shade: warning, ansi: text.FgYellow, monospace: true,
+		},
+		{name: "new age", key: "Age", value: "new", shade: muted, ansi: text.FgHiBlack},
+		{name: "age remains case-sensitive", key: "Age", value: "NEW"},
+		{name: "failure prefix", key: reportProperty, value: "[FAIL] rejected", shade: failed, ansi: text.FgRed},
+		{name: "warning prefix", key: reportProperty, value: "[WARN] check", shade: warning, ansi: text.FgYellow},
+		{name: "skip prefix", key: reportProperty, value: "[SKIP] check", shade: warning, ansi: text.FgYellow},
+		{name: "info prefix", key: reportProperty, value: "[INFO] note", shade: info, ansi: text.FgCyan},
+		{name: "ordinary value", key: reportProperty, value: "ordinary"},
+		{name: "unrecognized status", key: reportProperty, value: "[OK] accepted"},
+		{
+			name: "deferred technical wrapping", key: "Subject", value: "[FAIL] rejected",
+			shade: failed, ansi: text.FgRed, monospace: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			htmlValue, ansiValue := htmlpkg.EscapeString(tt.value), tt.value
+			if tt.shade != "" {
+				htmlValue = `<span style="color:` + tt.shade + `">` + htmlValue + "</span>"
+				ansiValue = tt.ansi.EscapeSeq() + tt.value + text.Reset.EscapeSeq()
+			}
+			if tt.bold {
+				htmlValue = `<strong style="color:` + tt.shade + `">OK</strong>` +
+					htmlpkg.EscapeString(strings.TrimPrefix(tt.value, "OK"))
+				ansiValue = text.Bold.EscapeSeq() + tt.ansi.EscapeSeq() + "OK" + text.Reset.EscapeSeq() +
+					strings.TrimPrefix(tt.value, "OK")
+			}
+			if tt.monospace {
+				htmlValue = htmlMonospace(htmlValue)
+			}
+			for _, mode := range []struct {
+				name, want string
+				format     reportFormat
+				color      bool
+			}{
+				{name: "plain", format: reportPlain, want: tt.value},
+				{name: "plain-color", format: reportPlain, color: true, want: tt.value},
+				{name: "terminal", format: reportTerminal, want: tt.value},
+				{name: "terminal-color", format: reportTerminal, color: true, want: ansiValue},
+				{name: "html", format: reportHTML, want: htmlValue},
+				{name: "html-color", format: reportHTML, color: true, want: htmlValue},
+				{name: "unknown", format: reportFormat(99), want: ansiValue},
+				{name: "unknown-color", format: reportFormat(99), color: true, want: ansiValue},
+			} {
+				t.Run(mode.name, func(t *testing.T) {
+					if got := formatReportCell(tt.value, tt.key, mode.format, mode.color, ""); got != mode.want {
+						t.Fatalf("formatted cell = %q, want %q", got, mode.want)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestReportSpecialCellBoundaries(t *testing.T) {
+	for _, tt := range []struct {
+		name, key, value, html, ansi string
+	}{
+		{
+			name: "short date", key: currentDayDateKey, value: "2034-01",
+			html: htmlMonospace("2034-01"), ansi: "2034-01",
+		},
+		{
+			name: "exact date length", key: currentDayDateKey, value: "2034-01-05",
+			html: htmlMonospace(`<span style="color:#6b7280">2034-01-05</span>`), ansi: "\x1b[90m2034-01-05\x1b[0m",
+		},
+		{
+			name: "escaped date suffix", key: currentYearDateKey, value: "2034-01-05<&>",
+			html: htmlMonospace(`<span style="color:#6b7280">2034-</span>01-05&lt;&amp;&gt;`),
+			ansi: "\x1b[90m2034-\x1b[0m01-05<&>",
+		},
+		{
+			name: "cache path escaping", key: reportCredentialSource, value: "CCACHE (/tmp/a<&>)",
+			html: htmlMonospace(`CCACHE <span style="color:#6b7280">(/tmp/a&lt;&amp;&gt;)</span>`),
+			ansi: "CCACHE \x1b[90m(/tmp/a<&>)\x1b[0m",
+		},
+		{
+			name: "unterminated cache path", key: reportCredentialSource, value: "ccache (/tmp/open",
+			html: htmlMonospace("ccache (/tmp/open"), ansi: "ccache (/tmp/open",
+		},
+		{
+			name: "other source path", key: reportCredentialSource, value: "other (/tmp/path)",
+			html: htmlMonospace("other (/tmp/path)"), ansi: "other (/tmp/path)",
+		},
+		{
+			name: "password path is not a password value", key: reportCredentialSource, value: "password (/tmp/path)",
+			html: htmlMonospace("password (/tmp/path)"), ansi: "password (/tmp/path)",
+		},
+		{
+			name: "empty cache path", key: reportCredentialSource, value: "ccache ()",
+			html: htmlMonospace(`ccache <span style="color:#6b7280">()</span>`), ansi: "ccache \x1b[90m()\x1b[0m",
+		},
+		{
+			name: "path under another key", key: "Check", value: "ccache (/tmp/path)",
+			html: "ccache (/tmp/path)", ansi: "ccache (/tmp/path)",
+		},
+		{
+			name: "placeholder before authentication color", key: "Authentication", value: "-",
+			html: `<span style="color:#6b7280">-</span>`, ansi: "\x1b[90m-\x1b[0m",
+		},
+		{
+			name: "placeholder is not technical", key: reportCredentialSource, value: "-",
+			html: `<span style="color:#6b7280">-</span>`, ansi: "\x1b[90m-\x1b[0m",
+		},
+		{name: "empty date", key: currentDayDateKey},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, mode := range []struct {
+				name, want string
+				format     reportFormat
+				color      bool
+			}{
+				{name: "plain", format: reportPlain, color: true, want: tt.value},
+				{name: "terminal", format: reportTerminal, want: tt.value},
+				{name: "terminal-color", format: reportTerminal, color: true, want: tt.ansi},
+				{name: "html", format: reportHTML, want: tt.html},
+				{name: "unknown", format: reportFormat(99), want: tt.ansi},
+			} {
+				t.Run(mode.name, func(t *testing.T) {
+					if got := formatReportCell(tt.value, tt.key, mode.format, mode.color, ""); got != mode.want {
+						t.Fatalf("formatted special cell = %q, want %q", got, mode.want)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestReportCellStyles(t *testing.T) {
 	for _, tc := range []struct {
 		key, value, want string
@@ -204,6 +394,162 @@ func TestTechnicalHTMLCellsAndEmbeddedNames(t *testing.T) {
 	report := reportTable{header: table.Row{"Property", "Cryptography"}, rows: []table.Row{{"Cipher suite", "TLS_AES_128_GCM_SHA256"}}}
 	if !strings.Contains(report.render(reportHTML, false, ""), htmlMonospace("TLS_AES_128_GCM_SHA256")) {
 		t.Fatal("technical property metadata was not propagated by table rendering")
+	}
+}
+
+func TestNumericColumnClassificationBoundaries(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		header table.Row
+		rows   []table.Row
+		want   []bool
+	}{
+		{name: "empty table returns a nonnil slice", want: []bool{}},
+		{name: "empty header returns a nonnil slice", header: table.Row{}, want: []bool{}},
+		{name: "header without observations", header: table.Row{"Count", "Value"}, want: []bool{false, false}},
+		{
+			name: "rows wider than header", header: table.Row{"Count"},
+			rows: []table.Row{{"1", "label", "2ms"}}, want: []bool{true, false, true},
+		},
+		{
+			name: "header wider than rows", header: table.Row{"Count", "Missing"},
+			rows: []table.Row{{"1"}}, want: []bool{true, false},
+		},
+		{name: "strict majority", rows: []table.Row{{"1"}, {"label"}, {"2"}}, want: []bool{true}},
+		{name: "tie stays textual", rows: []table.Row{{"1"}, {"label"}}, want: []bool{false}},
+		{name: "missing cells count as labels", rows: []table.Row{{"1"}, {}}, want: []bool{false}},
+		{name: "neutral cells do not vote", rows: []table.Row{{"1"}, {""}, {" - "}, {"  "}}, want: []bool{true}},
+		{name: "only neutral cells", rows: []table.Row{{""}, {"-"}, {" "}}, want: []bool{false}},
+		{
+			name: "missing differs from neutral", header: table.Row{"Neutral", "Missing"},
+			rows: []table.Row{{"1", "1"}, {""}}, want: []bool{true, false},
+		},
+		{
+			name: "finite number syntax", rows: []table.Row{{"42", "-3.5", "+1e3", "0x1p+2", " 12 "}},
+			want: []bool{true, true, true, true, true},
+		},
+		{name: "non-string values", rows: []table.Row{{17, true, nil}}, want: []bool{true, false, false}},
+		{
+			name: "strength syntax", rows: []table.Row{{"~128bit", "256bit", "~128", "~", "128BIT"}},
+			want: []bool{true, true, true, false, false},
+		},
+		{
+			name: "nonfinite and overflow", rows: []table.Row{{"NaN", "Inf", "+Inf", "-Inf", "1e309"}},
+			want: []bool{false, false, false, false, false},
+		},
+		{
+			name: "Go durations", rows: []table.Row{{"1h2m", "-500us", "+30.0s", "0"}},
+			want: []bool{true, true, true, true},
+		},
+		{
+			name: "human durations", rows: []table.Row{{"1 day", "+69 days", "+<1 minute", "Starts in 2 hours"}},
+			want: []bool{true, true, true, true},
+		},
+		{
+			name: "relative normalization order",
+			rows: []table.Row{{"Expired 1 minute ago", "Expired 10.0ms ago", "Starts in Expired 1 day ago", "1 day ago"}},
+			want: []bool{true, true, true, true},
+		},
+		{
+			name: "malformed units stay textual", rows: []table.Row{{"1 fortnight", "~1s", "1msbit", "1  day", "1 day junk"}},
+			want: []bool{false, false, false, false, false},
+		},
+		{
+			name: "unavailable stays textual", rows: []table.Row{{"Unavailable", "Not reached", "metadata"}},
+			want: []bool{false, false, false},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			report := reportTable{header: tt.header, rows: tt.rows}
+			if got := report.numericColumns(); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("numeric columns = %#v, want %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReportCellKeyBoundaries(t *testing.T) {
+	for _, tt := range []struct {
+		name, date, want string
+		header, row      table.Row
+		column           int
+	}{
+		{name: "nil header property", want: reportProperty},
+		{name: "empty header is not nil", header: table.Row{}},
+		{name: "nil header value uses row label", row: table.Row{"Subject"}, column: 1, want: "Subject"},
+		{name: "empty header has no label fallback", header: table.Row{}, column: 1},
+		{
+			name: "property header uses row label", header: table.Row{reportProperty, "Value"},
+			row: table.Row{"Authentication", "OK"}, column: 1, want: "Authentication",
+		},
+		{
+			name: "property fallback precedes column bounds", header: table.Row{reportProperty},
+			row: table.Row{"Subject"}, column: 1, want: "Subject",
+		},
+		{
+			name: "ordinary header uses column label", header: table.Row{"Name", "Value"},
+			row: table.Row{"Subject", "value"}, column: 1, want: "Value",
+		},
+		{name: "non-string header", header: table.Row{42}, want: "42"},
+		{name: "column beyond header", header: table.Row{"Name"}, column: 2},
+		{name: "nil header beyond property pair", column: 2},
+		{
+			name: "same day wins over month and year", header: table.Row{reportValidityStart},
+			row: table.Row{"2034-06-15 13:00"}, date: "2034-06-15", want: currentDayDateKey,
+		},
+		{
+			name: "end date also uses calendar keys", header: table.Row{reportValidityEnd},
+			row: table.Row{"2034-06-15"}, date: "2034-06-15", want: currentDayDateKey,
+		},
+		{
+			name: "same month wins over year", header: table.Row{reportValidityStart},
+			row: table.Row{"2034-06-16"}, date: "2034-06-15", want: currentMonthDateKey,
+		},
+		{
+			name: "same year", header: table.Row{reportValidityEnd},
+			row: table.Row{"2034-01-01"}, date: "2034-06-15", want: currentYearDateKey,
+		},
+		{
+			name: "other year retains validity header", header: table.Row{reportValidityStart},
+			row: table.Row{"2033-06-15"}, date: "2034-06-15", want: reportValidityStart,
+		},
+		{
+			name: "unavailable retains validity header", header: table.Row{reportValidityStart},
+			row: table.Row{"Unavailable"}, date: "2034-06-15", want: reportValidityStart,
+		},
+		{
+			name: "empty value retains validity header", header: table.Row{reportValidityEnd},
+			row: table.Row{""}, date: "2034-06-15", want: reportValidityEnd,
+		},
+		{
+			name: "partial month prefix remains a prefix match", header: table.Row{reportValidityStart},
+			row: table.Row{"2034-06-"}, date: "2034-06-15", want: currentMonthDateKey,
+		},
+		{
+			name: "partial year prefix remains a prefix match", header: table.Row{reportValidityStart},
+			row: table.Row{"2034-"}, date: "2034-06-15", want: currentYearDateKey,
+		},
+		{
+			name: "short reference does not read row", header: table.Row{reportValidityStart},
+			date: "2034-06-1", want: reportValidityStart,
+		},
+		{
+			name: "long reference does not read row", header: table.Row{reportValidityEnd},
+			date: "2034-06-150", want: reportValidityEnd,
+		},
+		{name: "missing reference does not read row", header: table.Row{reportValidityStart}, want: reportValidityStart},
+		{name: "ordinary key does not read row", header: table.Row{"Name"}, date: "2034-06-15", want: "Name"},
+		{
+			name: "property fallback precedes validity header", header: table.Row{reportProperty, reportValidityEnd},
+			row: table.Row{reportUser, "2034-06-15"}, column: 1, date: "2034-06-15", want: reportUser,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			report := reportTable{header: tt.header, currentDateUTC: tt.date}
+			if got := report.cellKey(tt.row, tt.column); got != tt.want {
+				t.Fatalf("cell key = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

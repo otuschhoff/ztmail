@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,315 @@ func securityTableRow(t *testing.T, source reportTable, label string) table.Row 
 	}
 	t.Fatalf("missing row %q in %v", label, source.rows)
 	return nil
+}
+
+func TestCertificateCryptoTableBoundaries(t *testing.T) {
+	key128 := &CertificateInfo{PublicKey: "local key", ClassicalKeyStrength: 128}
+	key256 := &CertificateInfo{PublicKey: "large local key", ClassicalKeyStrength: 256}
+	tests := []struct {
+		name        string
+		certificate *CertificateInfo
+		presented   bool
+		tlsStrength int
+		tlsRows     []table.Row
+		key         string
+		rating      string
+		overall     string
+	}{
+		{
+			name: "no configured certificate",
+			key:  "Not presented / unavailable", rating: "Unavailable", overall: "Unavailable",
+		},
+		{
+			name: "presentation without local metadata", presented: true, tlsStrength: 128,
+			key: "Not presented / unavailable", rating: "Unavailable", overall: "Unavailable",
+		},
+		{
+			name: "configured but not presented", certificate: key128, tlsStrength: 256,
+			key: "local key (local configured metadata)", rating: "~128bit", overall: "Unavailable",
+		},
+		{
+			name: "presented without tls strength", certificate: key128, presented: true,
+			key: "local key (local configured metadata)", rating: "~128bit", overall: "Unavailable",
+		},
+		{
+			name:        "presented without local strength",
+			certificate: &CertificateInfo{PublicKey: "unknown local key"}, presented: true, tlsStrength: 128,
+			key: "unknown local key (local configured metadata)", rating: "Unavailable", overall: "Unavailable",
+		},
+		{
+			name: "tls is weaker", certificate: key256, presented: true, tlsStrength: 112,
+			key: "large local key (local configured metadata)", rating: "~256bit", overall: "~112bit",
+		},
+		{
+			name: "client key is weaker", certificate: key128, presented: true, tlsStrength: 256,
+			key: "local key (local configured metadata)", rating: "~128bit", overall: "~128bit",
+		},
+		{
+			name: "equal strengths", certificate: key128, presented: true, tlsStrength: 128,
+			key: "local key (local configured metadata)", rating: "~128bit", overall: "~128bit",
+		},
+		{
+			name: "existing tls rows retain order", certificate: key128, presented: true, tlsStrength: 192,
+			tlsRows: []table.Row{
+				{"TLS cipher", "first detail", "~256bit"},
+				{"TLS certificate key", "second detail", "~192bit"},
+			},
+			key: "local key (local configured metadata)", rating: "~128bit", overall: "~128bit",
+		},
+	}
+	for _, method := range []AuthMode{AuthMTLS, AuthMTLSExternal} {
+		t.Run(string(method), func(t *testing.T) {
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					report := NewTestReport(io.Discard, false)
+					report.authentication = AuthenticationResult{
+						Method: method, ClientCertificate: tt.certificate, ClientCertificatePresented: tt.presented,
+					}
+					report.tlsStrength, report.tlsCrypto = tt.tlsStrength, tt.tlsRows
+					report.ticketMetadata = testTicketMetadata(fixtureEpoch)
+					rows := []table.Row{{"TLS cryptography", "TLS not established / unavailable", "Unavailable"}}
+					if len(tt.tlsRows) > 0 {
+						rows = append([]table.Row(nil), tt.tlsRows...)
+					}
+					rows = append(rows,
+						table.Row{"Client certificate key", tt.key, tt.rating},
+						table.Row{"Kerberos ticket encryption", "Not applicable (certificate authentication)", "-"},
+						table.Row{"Kerberos ticket session key", "Not applicable (certificate authentication)", "-"},
+						table.Row{"Overall strength", "Weakest observable TLS / local client key; not relay authorization", tt.overall},
+					)
+					if tt.overall == "Unavailable" {
+						rows = append(rows, table.Row{
+							"Overall estimate limitation",
+							"Client presentation or strictly verified TLS strength unavailable; no trust/authorization estimate",
+							"-",
+						})
+					}
+					want := reportTable{
+						header: table.Row{"Property", "Cryptography", "NIST strength"}, rows: rows,
+						configs: []table.ColumnConfig{
+							reportColumn(reportDetailColumn, reportDetailWidth),
+							rightAlignedReportColumn(reportRatingColumn),
+						},
+					}
+					if got := report.cryptoTable(); !reflect.DeepEqual(got, want) {
+						t.Fatalf("certificate crypto table:\ngot  %#v\nwant %#v", got, want)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestKerberosCryptoLimitationBoundaries(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		tlsStrength int
+		tlsReason   string
+		want        string
+	}{
+		{name: "missing tls and ticket", want: "TLS strength unavailable"},
+		{name: "tls reason takes precedence", tlsReason: "specific TLS limitation", want: "specific TLS limitation"},
+		{
+			name: "ticket unavailable with known tls", tlsStrength: 128,
+			want: "Kerberos ticket encryption or session-key strength unavailable / not rated",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			report := NewTestReport(io.Discard, false)
+			report.tlsStrength, report.tlsStrengthReason = tt.tlsStrength, tt.tlsReason
+			source := report.cryptoTable()
+			if got := securityTableRow(t, source, "Overall estimate limitation"); !reflect.DeepEqual(got, table.Row{
+				"Overall estimate limitation", tt.want, "-",
+			}) {
+				t.Fatalf("limitation precedence: got %v, want %q", got, tt.want)
+			}
+			if got := securityTableRow(t, source, "Overall strength")[2]; got != "Unavailable" {
+				t.Fatalf("missing ticket data received an overall rating: %v", got)
+			}
+		})
+	}
+}
+
+func TestValidityTableConstructionBoundaries(t *testing.T) {
+	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
+	tlsUnavailable := table.Row{
+		"TLS certificate", "Unavailable (context_not_established)", "Unavailable (context_not_established)",
+		"Unavailable (context_not_established)", "Unavailable (context_not_established)", "-",
+	}
+	ticketUnavailable := table.Row{
+		"Kerberos SMTP service ticket", "Unavailable (not_provided)", "Unavailable (not_provided)",
+		"Unavailable (not_provided)", "Unavailable (not_provided)", "-",
+	}
+	ticketInapplicable := table.Row{
+		"Kerberos SMTP service ticket", "Not applicable", "Not applicable", "-", "-", "certificate authentication",
+	}
+	tests := []struct {
+		name         string
+		method       AuthMode
+		certificate  *CertificateInfo
+		certificates []certificateValidity
+		metadata     kerberos.TicketMetadata
+		rows         []table.Row
+	}{
+		{
+			name: "no certificates or ticket", rows: []table.Row{tlsUnavailable, ticketUnavailable},
+		},
+		{
+			name: "certificate mode without local leaf", method: AuthMTLS,
+			metadata: testTicketMetadata(now), rows: []table.Row{tlsUnavailable, ticketInapplicable},
+		},
+		{
+			name: "external mode local leaf without presentation", method: AuthMTLSExternal,
+			certificate: &CertificateInfo{NotBefore: now.Add(-10 * time.Minute), NotAfter: now.Add(time.Hour)},
+			metadata:    testTicketMetadata(now),
+			rows: []table.Row{
+				tlsUnavailable,
+				{
+					"Client certificate (local configured leaf)", "2026-11-03 11:50", "2026-11-03 13:00",
+					"10 minutes", "+1 hour", "client_certificate_local",
+				},
+				ticketInapplicable,
+			},
+		},
+		{
+			name: "zero local leaf timestamps", method: AuthMTLS, certificate: &CertificateInfo{},
+			rows: []table.Row{
+				tlsUnavailable,
+				{
+					"Client certificate (local configured leaf)", "Unavailable (not_provided)", "Unavailable (not_provided)",
+					"Unavailable (not_provided)", "Unavailable (not_provided)", "-",
+				},
+				ticketInapplicable,
+			},
+		},
+		{
+			name: "tls certificate order and relative states",
+			certificates: []certificateValidity{
+				{label: "expired", start: now.Add(-2 * time.Hour), end: now.Add(-time.Hour)},
+				{label: "future", start: now.Add(time.Hour), end: now.Add(2 * time.Hour)},
+			},
+			rows: []table.Row{
+				{"expired", "2026-11-03 10:00", "2026-11-03 11:00", "2 hours", "Expired 1 hour ago", "tls_certificate"},
+				{"future", "2026-11-03 13:00", "2026-11-03 14:00", "Starts in 1 hour", "+2 hours", "tls_certificate"},
+				ticketUnavailable,
+			},
+		},
+		{
+			name: "unavailable fields ignore retained values",
+			metadata: kerberos.TicketMetadata{
+				ValidFrom: kerberos.MetadataField[time.Time]{
+					Value: now, Reason: kerberos.MetadataOSUnavailable, Provenance: kerberos.MetadataAuthTime,
+				},
+				EndTime: kerberos.MetadataField[time.Time]{Value: now.Add(time.Hour), Reason: kerberos.MetadataNotRetained},
+			},
+			rows: []table.Row{
+				tlsUnavailable,
+				{
+					"Kerberos SMTP service ticket", "Unavailable (os_managed_ticket_unavailable)", "Unavailable (not_retained)",
+					"Unavailable (os_managed_ticket_unavailable)", "Unavailable (not_retained)", "-",
+				},
+			},
+		},
+		{
+			name: "available zero timestamps are invalid",
+			metadata: kerberos.TicketMetadata{
+				ValidFrom: kerberos.MetadataField[time.Time]{Available: true},
+				EndTime:   kerberos.MetadataField[time.Time]{Available: true},
+			},
+			rows: []table.Row{
+				tlsUnavailable,
+				{
+					"Kerberos SMTP service ticket", "Unavailable (invalid timestamp)", "Unavailable (invalid timestamp)",
+					"Unavailable (invalid timestamp)", "Unavailable (invalid timestamp)", "-",
+				},
+			},
+		},
+		{
+			name: "future nanosecond start and exact expiry",
+			metadata: kerberos.TicketMetadata{
+				Service:   testMetadataField("smtp/explicit", kerberos.MetadataTicket),
+				ValidFrom: testMetadataField(now.Add(time.Nanosecond), kerberos.MetadataAuthTime),
+				EndTime:   testMetadataField(now, kerberos.MetadataTicket),
+			},
+			rows: []table.Row{
+				tlsUnavailable,
+				{
+					"Kerberos SMTP service ticket (smtp/explicit)", "2026-11-03 12:00", "2026-11-03 12:00",
+					"Starts in 0.0ms", "Expired 0.0ms ago", string(kerberos.MetadataAuthTime),
+				},
+			},
+		},
+		{
+			name: "fresh start and future nanosecond expiry",
+			metadata: kerberos.TicketMetadata{
+				ValidFrom: testMetadataField(now, kerberos.MetadataTicket),
+				EndTime:   testMetadataField(now.Add(time.Nanosecond), kerberos.MetadataTicket),
+			},
+			rows: []table.Row{
+				tlsUnavailable,
+				{"Kerberos SMTP service ticket", "now", "2026-11-03 12:00", "new", "+0.0ms", string(kerberos.MetadataTicket)},
+			},
+		},
+		{
+			name: "exact five second start and past nanosecond expiry",
+			metadata: kerberos.TicketMetadata{
+				ValidFrom: testMetadataField(now.Add(-5*time.Second), kerberos.MetadataNormalizedStart),
+				EndTime:   testMetadataField(now.Add(-time.Nanosecond), kerberos.MetadataTicket),
+			},
+			rows: []table.Row{
+				tlsUnavailable,
+				{
+					"Kerberos SMTP service ticket", "2026-11-03 11:59", "2026-11-03 11:59",
+					"5.0s", "Expired 0.0ms ago", string(kerberos.MetadataNormalizedStart),
+				},
+			},
+		},
+		{
+			name: "date precision at and beyond forty eight hours",
+			metadata: kerberos.TicketMetadata{
+				ValidFrom: testMetadataField(now.Add(-48*time.Hour), kerberos.MetadataTicket),
+				EndTime:   testMetadataField(now.Add(48*time.Hour+time.Nanosecond), kerberos.MetadataTicket),
+			},
+			rows: []table.Row{
+				tlsUnavailable,
+				{"Kerberos SMTP service ticket", "2026-11-01 12:00", "2026-11-05", "2 days", "+2 days", string(kerberos.MetadataTicket)},
+			},
+		},
+		{
+			name: "sspi validity remains separate",
+			metadata: kerberos.TicketMetadata{Context: kerberos.ContextMetadata{
+				ValidFrom: testMetadataField(now.Add(-time.Hour), kerberos.MetadataSSPIContext),
+				Expires:   testMetadataField(now.Add(3*time.Hour), kerberos.MetadataSSPIContext),
+			}},
+			rows: []table.Row{
+				tlsUnavailable, ticketUnavailable,
+				{
+					"SSPI security context (not ticket validity)", "2026-11-03 11:00", "2026-11-03 15:00",
+					"1 hour", "+3 hours", string(kerberos.MetadataSSPIContext),
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			report := NewTestReport(io.Discard, false)
+			report.snapshotAt = now.In(time.FixedZone("east", 2*60*60))
+			report.authentication = AuthenticationResult{Method: tt.method, ClientCertificate: tt.certificate}
+			report.tlsValidity, report.ticketMetadata = tt.certificates, tt.metadata
+			want := reportTable{
+				header:         table.Row{"Object", "Start (UTC)", "End (UTC)", "Age", "Remaining", "Start source"},
+				currentDateUTC: "2026-11-03", rows: tt.rows,
+				configs: []table.ColumnConfig{
+					rightAlignedReportColumn(reportAgeColumn),
+					rightAlignedReportColumn(reportExpiryColumn),
+				},
+			}
+			if got := report.validityTable(); !reflect.DeepEqual(got, want) {
+				t.Fatalf("validity table:\ngot  %#v\nwant %#v", got, want)
+			}
+		})
+	}
 }
 
 func TestSecurityTablesSplitAndWeakestComponent(t *testing.T) {
