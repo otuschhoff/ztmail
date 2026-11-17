@@ -81,7 +81,7 @@ func TestCertificateExternalCancellationAndFreshEvidence(t *testing.T) {
 		}
 		wire2 <- serveCertificateSMTP(conn, fixture, true, true, false)
 	}()
-	config.Port = listener2.Addr().(*net.TCPAddr).Port
+	config.Port = smtpTCPPort(t, listener2)
 	if err := Deliver(context.Background(), config, nil, nil, resolver, io.Discard); err == nil {
 		t.Fatal("second operation without CertificateRequest succeeded")
 	}

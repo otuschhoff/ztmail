@@ -42,7 +42,10 @@ func TestAuthenticationConfigPreservesCustomSigners(t *testing.T) {
 	for _, name := range []string{"value", "pointer"} {
 		t.Run(name, func(t *testing.T) {
 			input := tlsBenchConfig(t, 2, 0)
-			privateKey := input.ClientCertificate.PrivateKey.(ed25519.PrivateKey)
+			privateKey, privateKeyOK := input.ClientCertificate.PrivateKey.(ed25519.PrivateKey)
+			if !privateKeyOK {
+				t.Fatalf("fixture private key has type %T, want ed25519.PrivateKey", input.ClientCertificate.PrivateKey)
+			}
 			var key crypto.Signer = &privateKey
 			var signer crypto.Signer = tlsValidationSigner{key}
 			if name == "pointer" {
@@ -59,9 +62,20 @@ func TestAuthenticationConfigPreservesCustomSigners(t *testing.T) {
 				t.Fatal("custom signer was replaced instead of borrowed")
 			}
 			message := []byte("borrowed immutable signer")
-			signature, err := out.ClientCertificate.PrivateKey.(crypto.Signer).Sign(bytes.NewReader(nil), message, crypto.Hash(0))
-			if err != nil || !ed25519.Verify(key.Public().(ed25519.PublicKey), message, signature) {
+			preparedSigner, signerOK := out.ClientCertificate.PrivateKey.(crypto.Signer)
+			if !signerOK {
+				t.Fatalf("prepared private key has type %T, want crypto.Signer", out.ClientCertificate.PrivateKey)
+			}
+			signature, err := preparedSigner.Sign(bytes.NewReader(nil), message, crypto.Hash(0))
+			if err != nil {
 				t.Fatalf("prepared custom signer cannot sign: %v", err)
+			}
+			publicKey, publicKeyOK := key.Public().(ed25519.PublicKey)
+			if !publicKeyOK {
+				t.Fatalf("signer public key has type %T, want ed25519.PublicKey", key.Public())
+			}
+			if !ed25519.Verify(publicKey, message, signature) {
+				t.Fatal("prepared custom signer signature did not verify")
 			}
 			for _, der := range input.ClientCertificate.Certificate {
 				der[0] ^= 1

@@ -309,7 +309,7 @@ func TestSMTPDeadlineTimerLag(t *testing.T) {
 	}()
 	defer func() { close(release); listener.Close(); <-peerDone }()
 	ctx := smtpDeadlineWithoutTimer{Context: context.Background(), deadline: time.Now().Add(100 * time.Millisecond)}
-	o := options{relay: "relay.example.test", port: listener.Addr().(*net.TCPAddr).Port, timeout: time.Second, tlsMode: "off"}
+	o := options{relay: "relay.example.test", port: smtpTCPPort(t, listener), timeout: time.Second, tlsMode: "off"}
 	err = deliver(ctx, o, nil, nil, certificateResolver{netip.MustParseAddr("127.0.0.1")}, io.Discard)
 	var socketErr *net.OpError
 	if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &socketErr) || !socketErr.Timeout() {

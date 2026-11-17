@@ -197,7 +197,12 @@ func (f *ldapRaceFixture) serve(raw net.Conn, index int) {
 	if err != nil || request.Children[1].Tag != 23 {
 		return
 	}
-	if _, err := raw.Write(ldapReply(request.Children[0].Value.(int64), 24, 0, "").Bytes()); err != nil {
+	startTLSID, startTLSIDOK := request.Children[0].Value.(int64)
+	if !startTLSIDOK {
+		f.t.Errorf("LDAP StartTLS message ID has type %T, want int64", request.Children[0].Value)
+		return
+	}
+	if _, err := raw.Write(ldapReply(startTLSID, 24, 0, "").Bytes()); err != nil {
 		return
 	}
 	stream := tls.Server(raw, f.tls)
@@ -217,7 +222,12 @@ func (f *ldapRaceFixture) serve(raw net.Conn, index int) {
 		if i == 2 {
 			code = 0
 		}
-		if _, err := stream.Write(ldapReply(request.Children[0].Value.(int64), 1, code, token).Bytes()); err != nil {
+		bindID, bindIDOK := request.Children[0].Value.(int64)
+		if !bindIDOK {
+			f.t.Errorf("LDAP bind message ID has type %T, want int64", request.Children[0].Value)
+			return
+		}
+		if _, err := stream.Write(ldapReply(bindID, 1, code, token).Bytes()); err != nil {
 			return
 		}
 	}
@@ -235,7 +245,11 @@ func (f *ldapRaceFixture) serve(raw net.Conn, index int) {
 			f.t.Error("expected LDAP search")
 			return
 		}
-		id := request.Children[0].Value.(int64)
+		id, idOK := request.Children[0].Value.(int64)
+		if !idOK {
+			f.t.Errorf("LDAP search message ID has type %T, want int64", request.Children[0].Value)
+			return
+		}
 		root := query.Children[0].Data.Len() == 0
 		scoped := 0
 		if len(request.Children) == 3 {

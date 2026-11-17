@@ -76,7 +76,10 @@ func TestSecurityTablesSplitAndWeakestComponent(t *testing.T) {
 			if config.Align == 0 || config.Number == 0 {
 				continue
 			}
-			label := source.header[config.Number-1].(string)
+			label, labelOK := source.header[config.Number-1].(string)
+			if !labelOK {
+				t.Fatalf("security column label has type %T, want string", source.header[config.Number-1])
+			}
 			want := `text-align:right;padding:8px;border:1px solid #d1d5db;background:#f3f4f6">` + label
 			if !strings.Contains(html, want) {
 				t.Errorf("security column %q is not right-aligned:\n%s", label, html)
@@ -193,7 +196,12 @@ func TestSSPIContextIsNotTicketMetadata(t *testing.T) {
 	report.KerberosTicket(metadata)
 	crypto := report.cryptoTable()
 	context := securityTableRow(t, crypto, "SSPI context protection")
-	if !strings.Contains(context[1].(string), "AES256") || !strings.Contains(context[2].(string), "not assessed") {
+	protection, protectionOK := context[1].(string)
+	strength, strengthOK := context[2].(string)
+	if !protectionOK || !strengthOK {
+		t.Fatalf("SSPI crypto attributes have types %T and %T, want strings", context[1], context[2])
+	}
+	if !strings.Contains(protection, "AES256") || !strings.Contains(strength, "not assessed") {
 		t.Errorf("SSPI crypto attributes not kept separate: %v", context)
 	}
 	if securityTableRow(t, crypto, "Overall strength")[2] != "Unavailable" {

@@ -167,7 +167,10 @@ func TestTLSDebugStrengthColumn(t *testing.T) {
 		if len(row) != 3 {
 			t.Fatalf("TLS row has %d columns: %v", len(row), row)
 		}
-		key := row[0].(string)
+		key, keyOK := row[0].(string)
+		if !keyOK {
+			t.Fatalf("TLS row label has type %T, want string", row[0])
+		}
 		if strength, ok := want[key]; ok {
 			if row[2] != strength {
 				t.Errorf("%s strength = %v, want %s", key, row[2], strength)

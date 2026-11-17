@@ -101,7 +101,7 @@ func TestSMTPTestAuthenticatesWithoutSendingEmail(t *testing.T) {
 				}
 				results <- serveSMTP(conn, false, mode == "quit-failure")
 			}()
-			port := listener.Addr().(*net.TCPAddr).Port
+			port := smtpTCPPort(t, listener)
 			var output bytes.Buffer
 			o := options{
 				testMode: true, report: NewTestReport(&output, true), relay: "relay.corp.example", port: port,
@@ -215,7 +215,7 @@ func TestSMTPTestTLS(t *testing.T) {
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSMTPTestTLSHelper$")
 			cmd.Env = append(os.Environ(), "ZTMAIL_TEST_TLS_MODE="+mode, "ZTMAIL_TEST_TLS_CA="+certPath,
-				fmt.Sprintf("ZTMAIL_TEST_TLS_PORT=%d", listener.Addr().(*net.TCPAddr).Port))
+				fmt.Sprintf("ZTMAIL_TEST_TLS_PORT=%d", smtpTCPPort(t, listener)))
 			output, err := cmd.CombinedOutput()
 			listener.Close()
 			result := <-results

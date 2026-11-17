@@ -30,21 +30,19 @@ initialization/readability findings from approved production and test debt.
 Phase 10 is also complete under its approved measured-simplification scope;
 its [execution record](#phase-10-execution-record) accounts for all 37 diagnostic
 identities and the three approved fixture-only allocation dispositions.
-Phase 11 remains open. Its approved analysis-repair/formatting and
-fixed-baseline reconciliation slices are complete; the complete backlog is
-not yet a clean full-tree gate.
+Phase 11 remains open. Its approved analysis-repair/formatting,
+fixed-baseline reconciliation and test-fixture assertion slices are complete;
+the complete backlog is not yet a clean full-tree gate.
 
 **Latest lint status (2026-11-17):** the
-[approved reconciliation](#approved-fixed-baseline-finding-reconciliation-2026-11-17)
-addresses all **72 distinct** gated occurrences through **52 corrections**
-and **20 narrowly justified exceptions**. Full reports now contain
-**531/527/526 findings**, with **0/0/0 fixed-baseline findings**, on
+[approved assertion slice](#approved-test-fixture-assertion-slice-2026-11-17)
+removes the remaining **17 forcetypeassert findings** in nine test files,
+without production changes or new suppressions. Full reports now contain
+**514/510/509 findings**, with **0/0/0 fixed-baseline findings**, on
 Linux/Windows/Darwin. All three incremental gates and `make test` pass.
-Two additional existing shadow warnings are corrected; direct calls replacing
-function-variable aliases also reveal five additional paths to an existing
-guarded nil-slice diagnostic. Those warnings remain visible, not suppressed.
-The user's analyzer selection, opt-in struct enforcement, exclusions and
-fixed adoption baseline are unchanged.
+The preceding reconciliation's accepted contracts and eight visible NilAway
+diagnostics remain unchanged. The user's analyzer selection, opt-in struct
+enforcement, exclusions and fixed adoption baseline are unchanged.
 The [initial updated-policy reassessment](#updated-lint-policy-reassessment-2026-11-17)
 and earlier phase counts/gates remain historical evidence under their recorded
 configurations, not current clean-gate claims.
@@ -3158,6 +3156,99 @@ enable a clean full-tree gate, suppress the remaining debt or change product
 behavior without that review. No benchmark/fuzz campaign, live corporate
 DNS/AD pilot, platform-runtime certification or release was performed here.
 The user subsequently authorized committing this slice. No push or tag was made.
+
+## Approved test-fixture assertion slice (2026-11-17)
+
+**Starting source:** `eeaca9d`. The user approved the specific **17-assertion,
+nine-test-file** inventory, identical on Linux/Windows/Darwin. This is a
+test-only structural slice within Phase 11, not approval to reconcile all
+remaining full-tree findings or retire the adoption baseline.
+
+### Inventory and implementation
+
+| Assertion group | Occurrences | Disposition |
+|---|---:|---|
+| TCP listener ports | 6 | Four existing-helper calls and two checked local extractions |
+| LDAP BER message IDs | 3 | Checked `int64` extraction; worker reports and returns on mismatch |
+| Report-cell strings | 4 | Checked extraction before existing content/strength assertions |
+| Keys and signers | 4 | Checked extraction while retaining ownership and signing checks |
+| **Total** | **17** | **All corrected; no exceptions or new suppressions** |
+
+- Four internal SMTP sites reuse the existing
+  [smtpTCPPort helper](../internal/mail/smtp_test.go): the deadline/timer-lag
+  fixture, no-email authentication fixture, subprocess TLS fixture and fresh
+  client-certificate evidence fixture. Two
+  [library-test sites](../ztmail_test.go) check address type and typed-nil TCP
+  pointers before starting peer goroutines. Existing listener cleanup, peer
+  results, concurrent lease/context isolation and no-email assertions remain.
+- The [LDAP race fixture](../internal/mail/ldap_race_test.go) checks the
+  StartTLS, SASL-bind and search message IDs. On a type mismatch it calls
+  `Errorf` and returns, allowing deferred connection close and worker completion;
+  it does not call `Fatal` from a background worker or continue with a zero ID.
+  Successful response IDs, race/scoping checks and peer lifetime are unchanged.
+- [Security-table tests](../internal/mail/security_report_test.go) and
+  [TLS report tests](../internal/mail/tls_report_test.go) still require actual
+  string cells, not permissive formatting conversions. They retain HTML column
+  alignment, SSPI-versus-ticket separation and weakest-component expectations.
+- [Custom-signer tests](../internal/mail/tls_credentials_validation_test.go)
+  check the Ed25519 private key, prepared `crypto.Signer` and Ed25519 public key
+  before use. They still sign using the prepared output, verify the signature,
+  assert borrowed signer identity and mutate input metadata to verify isolation.
+  Signing errors fail before public-key extraction. The
+  [prepared-trust test](../internal/mail/tls_policy_test.go) checks its original
+  signer and retains changed-signer and time-decision validation. Typed-nil
+  rejection tests remain intact.
+
+No generic assertion framework, helper API change, new dependency or test
+exclusion is introduced. All **39 production files** remain byte-identical.
+There is no application behavior change or measured optimization claim;
+unexpected fixture types now produce explicit test failures instead of forced
+assertion panics.
+
+### Exact results and preservation evidence
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 531 | 527 | 526 |
+| Removed forcetypeassert occurrences | 17 | 17 | 17 |
+| **Final full findings** | **514** | **510** | **509** |
+| **Remaining forcetypeassert findings** | **0** | **0** | **0** |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Coordinate-normalized full-report comparison verifies exactly those 17 removals
+and **no other added or removed diagnostic identities** on each platform.
+All eight NilAway diagnostics remain visible. Enabled inventories retain the
+same **37 linters**; configuration, thresholds, native/test coverage, default
+and test exclusions, toolchain/dependencies and the fixed baseline
+`10f974b02c984122789c558e1ee594b49d1297cd` are unchanged.
+
+- Semantic references map the existing TCP helper, LDAP fixture worker and
+  library SMTP server helper. The latter reveals an additional quoted-mailbox
+  caller, included in the focused safety net.
+- Before edits, **76 focused test/subtest events** pass. The same **76 events**
+  pass afterward, covering all mapped affected callers and fixture assertions.
+- The actual **`make test` passes**, including formatting, the Linux lint gate,
+  release-note script tests, shuffled full race tests and ordinary vet.
+  Windows and Darwin uncapped full/gate analyses also complete successfully.
+- Both configured formatters produce an empty diff across all **123 tracked
+  Go files**. `git diff --check` passes.
+- Hash checks verify that exactly the nine approved test files changed among
+  tracked Go files; all production files, other tests, policy/manifests,
+  Make/lint entrypoints and unrelated user ignore/editor files are unchanged.
+  Source snapshots, per-occurrence dispositions and validation/report evidence
+  are retained in the session.
+
+**Re-evaluation:** all 17 approved occurrences are corrected, with unchanged
+success-path test expectations and no coupled lint findings left to address.
+The slice is complete. There is no new coverage/performance claim, fuzz campaign,
+native-platform runtime certification or live DNS/AD pilot; production code is
+unchanged. The user subsequently authorized committing this slice.
+
+**Next boundary:** Phase 11 still needs approved, bounded reconciliation of
+the **514/510/509 full-tree findings**. Preserve historical accepted contracts
+and keep nil-flow, complexity, error-handling and API-documentation debt visible.
+Do not silently expand this slice, weaken policy or retire the baseline.
 
 ## Reusable task prompt
 

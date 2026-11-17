@@ -284,6 +284,10 @@ func server(t *testing.T, mode string) (int, <-chan wireResult) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { listener.Close() })
+	tcpAddr, tcpAddrOK := listener.Addr().(*net.TCPAddr)
+	if !tcpAddrOK || tcpAddr == nil {
+		t.Fatalf("SMTP fixture requires a non-nil TCP address, got %T", listener.Addr())
+	}
 	results := make(chan wireResult, 1)
 	go func() {
 		conn, err := listener.Accept()
@@ -293,7 +297,7 @@ func server(t *testing.T, mode string) (int, <-chan wireResult) {
 		}
 		results <- smtpPeer(conn, mode)
 	}()
-	return listener.Addr().(*net.TCPAddr).Port, results
+	return tcpAddr.Port, results
 }
 
 func TestSendAndOwnership(t *testing.T) {
@@ -642,6 +646,10 @@ func TestConcurrentCallsUseIndependentLeasesAndContexts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
+	tcpAddr, tcpAddrOK := listener.Addr().(*net.TCPAddr)
+	if !tcpAddrOK || tcpAddr == nil {
+		t.Fatalf("SMTP fixture requires a non-nil TCP address, got %T", listener.Addr())
+	}
 	const count = 8
 	serverErrors := make(chan error, count)
 	go func() {
@@ -655,7 +663,7 @@ func TestConcurrentCallsUseIndependentLeasesAndContexts(t *testing.T) {
 		}
 	}()
 	client := testClient(t, newSession())
-	client.options.Port = listener.Addr().(*net.TCPAddr).Port
+	client.options.Port = tcpAddr.Port
 	var sessionsMu sync.Mutex
 	var sessions []*fakeSession
 	client.acquire = func(context.Context) (session, error) {

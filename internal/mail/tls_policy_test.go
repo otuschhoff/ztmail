@@ -199,7 +199,10 @@ func TestPreparedTLSVerificationRemainsOperationLocal(t *testing.T) {
 func TestPreparedTrustDoesNotCacheSignerOrTimeDecisions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fixture := newCertificateSMTPFixture(t)
-		original := fixture.client.PrivateKey.(crypto.Signer)
+		original, signerOK := fixture.client.PrivateKey.(crypto.Signer)
+		if !signerOK {
+			t.Fatalf("fixture private key has type %T, want crypto.Signer", fixture.client.PrivateKey)
+		}
 		signer := &tlsValidationSigner{Signer: original}
 		fixture.client.PrivateKey = signer
 		base, err := PrepareAuthentication(Config{
