@@ -58,9 +58,9 @@ func TestCertificateRequiredOutputFailure(t *testing.T) {
 				defer listener.Close()
 				results := make(chan smtpResult, 1)
 				go func() {
-					conn, err := listener.Accept()
-					if err != nil {
-						results <- smtpResult{err: err}
+					conn, acceptErr := listener.Accept()
+					if acceptErr != nil {
+						results <- smtpResult{err: acceptErr}
 						return
 					}
 					results <- serveCertificateSMTP(conn, fixture, true, true, false)

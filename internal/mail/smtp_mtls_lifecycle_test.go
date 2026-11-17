@@ -24,9 +24,9 @@ func TestCertificateExternalCancellationAndFreshEvidence(t *testing.T) {
 	defer listener.Close()
 	wire := make(chan smtpResult, 1)
 	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			wire <- smtpResult{err: err}
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			wire <- smtpResult{err: acceptErr}
 			return
 		}
 		wire <- serveCertificateSMTP(conn, fixture, true, true, false)
@@ -47,17 +47,17 @@ func TestCertificateExternalCancellationAndFreshEvidence(t *testing.T) {
 	}()
 	select {
 	case <-started:
-	case err := <-finished:
-		t.Fatalf("operation did not reach EXTERNAL: %v", err)
+	case completionErr := <-finished:
+		t.Fatalf("operation did not reach EXTERNAL: %v", completionErr)
 	case <-time.After(2 * time.Second):
 		t.Fatal("EXTERNAL phase not reached")
 	}
 	cancel()
 	select {
-	case err := <-finished:
-		if err == nil || errors.Is(err, ErrDeliveryUncertain) || auth.SMTPAuthConfirmed ||
+	case completionErr := <-finished:
+		if completionErr == nil || errors.Is(completionErr, ErrDeliveryUncertain) || auth.SMTPAuthConfirmed ||
 			!auth.TLSEstablished || !auth.ClientCertificatePresented {
-			t.Fatalf("cancelled EXTERNAL lost certain failure/evidence: %+v %v", auth, err)
+			t.Fatalf("cancelled EXTERNAL lost certain failure/evidence: %+v %v", auth, completionErr)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("cancellation did not interrupt blocked EXTERNAL")

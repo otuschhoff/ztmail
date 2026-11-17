@@ -156,19 +156,19 @@ func TestPreparedTLSVerificationRemainsOperationLocal(t *testing.T) {
 	var workers sync.WaitGroup
 	for range 4 {
 		workers.Go(func() {
-			call, err := PrepareAuthentication(base)
-			if err != nil {
-				results <- result{err: err}
+			call, prepareErr := PrepareAuthentication(base)
+			if prepareErr != nil {
+				results <- result{err: prepareErr}
 				return
 			}
-			config, evidence, err := authenticationTLS(options{
+			config, evidence, prepareErr := authenticationTLS(options{
 				auth: call.Auth, relay: "relay.example.test",
 				clientCertificate: call.ClientCertificate, serverTrust: call.ServerTrust, preparedTrust: call.preparedTrust,
 			}, io.Discard)
-			if err == nil {
-				err = config.VerifyConnection(state)
+			if prepareErr == nil {
+				prepareErr = config.VerifyConnection(state)
 			}
-			results <- result{config, evidence, err}
+			results <- result{config, evidence, prepareErr}
 		})
 	}
 	workers.Wait()
@@ -213,8 +213,8 @@ func TestPreparedTrustDoesNotCacheSignerOrTimeDecisions(t *testing.T) {
 			t.Fatal(err)
 		}
 		signer.Signer = fixture.caKey
-		if _, err := PrepareAuthentication(base); err == nil || !strings.Contains(err.Error(), "does not match") {
-			t.Fatalf("CA reuse bypassed changed signer public-key validation: %v", err)
+		if _, prepareErr := PrepareAuthentication(base); prepareErr == nil || !strings.Contains(prepareErr.Error(), "does not match") {
+			t.Fatalf("CA reuse bypassed changed signer public-key validation: %v", prepareErr)
 		}
 		signer.Signer = original
 		config, _, err := authenticationTLS(options{

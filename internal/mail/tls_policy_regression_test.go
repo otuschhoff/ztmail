@@ -56,10 +56,10 @@ func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 		t.Fatalf("rejected alternate must not hide valid allowed path: %+v %v", result, err)
 	}
 	policy.Deny = append(policy.Deny, CASelector{Kind: CASPKISHA256, Digest: sha256.Sum256(intermediateA.RawSubjectPublicKeyInfo)})
-	if _, err := verifyServerCertificate(peer, roots, policy, "relay.example.test", now); err == nil {
+	if _, verifyErr := verifyServerCertificate(peer, roots, policy, "relay.example.test", now); verifyErr == nil {
 		t.Fatal("shared intermediate SPKI deny did not reject both paths")
 	}
-	if _, err := acceptableServerChain(nil, policy, now); err == nil {
+	if _, chainErr := acceptableServerChain(nil, policy, now); chainErr == nil {
 		t.Fatal("missing chain evidence accepted")
 	}
 	template.SerialNumber, template.Subject = big.NewInt(6), b.Subject

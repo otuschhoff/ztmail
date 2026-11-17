@@ -214,8 +214,8 @@ func TestADSecurityContextDelegatesToSDK(t *testing.T) {
 		t.Fatalf("Start=%q %v target=%s options=%v", token, err, fake.target, fake.options)
 	}
 	fake.more = false
-	if _, done, err := c.Step([]byte("AP-REP")); err != nil || !done {
-		t.Fatalf("Step=%v %v", done, err)
+	if _, done, stepErr := c.Step([]byte("AP-REP")); stepErr != nil || !done {
+		t.Fatalf("Step=%v %v", done, stepErr)
 	}
 	selection, err := c.Negotiate([]byte("offer"))
 	if err != nil || string(selection) != "selection" || string(fake.offer) != "offer" || fake.authzid != "" {

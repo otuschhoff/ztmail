@@ -83,7 +83,7 @@ func TestNewDefaultsAndValidation(t *testing.T) {
 	} {
 		o := base
 		invalid(&o)
-		if _, err := New(o); err == nil {
+		if _, constructorErr := New(o); constructorErr == nil {
 			t.Fatal("invalid configuration accepted")
 		}
 	}

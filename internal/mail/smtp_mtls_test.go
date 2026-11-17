@@ -168,9 +168,9 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 					defer listener.Close()
 					results := make(chan smtpResult, 1)
 					go func() {
-						conn, err := listener.Accept()
-						if err != nil {
-							results <- smtpResult{err: err}
+						conn, acceptErr := listener.Accept()
+						if acceptErr != nil {
+							results <- smtpResult{err: acceptErr}
 							return
 						}
 						results <- serveCertificateSMTP(conn, fixture, mode == "implicit", true, false)
@@ -222,9 +222,9 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 			defer listener.Close()
 			results := make(chan smtpResult, 1)
 			go func() {
-				conn, err := listener.Accept()
-				if err != nil {
-					results <- smtpResult{err: err}
+				conn, acceptErr := listener.Accept()
+				if acceptErr != nil {
+					results <- smtpResult{err: acceptErr}
 					return
 				}
 				results <- serveCertificateSMTP(conn, fixture, implicit, failure != "missing-external", failure == "auth-reject")
@@ -238,9 +238,9 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 				config.Relay = "wrong.example.test"
 			}
 			if failure == "denied-ca" {
-				selector, err := ParseCASelector(CACertificateSHA256, certificateInfo(fixture.ca).SHA256)
-				if err != nil {
-					t.Fatal(err)
+				selector, selectorErr := ParseCASelector(CACertificateSHA256, certificateInfo(fixture.ca).SHA256)
+				if selectorErr != nil {
+					t.Fatal(selectorErr)
 				}
 				config.ServerTrust.Deny = []CASelector{selector}
 			}

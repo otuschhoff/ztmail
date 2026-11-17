@@ -33,21 +33,25 @@ identities and the three approved fixture-only allocation dispositions.
 Phase 11 remains open. Its approved analysis-repair/formatting,
 fixed-baseline reconciliation, test-fixture assertion, API-documentation,
 naming-only, diagnostics-summary, report-cell formatter, table-classification,
-JSON table-conversion, security-report construction, authentication trust-wording
-and formatter result-name disposition slices are complete;
+JSON table-conversion, security-report construction, authentication trust-wording,
+formatter result-name disposition, TLS certificate-chain, TLS-recording,
+promoted curve-selector and fifty-finding test-shadow slices are complete;
 the complete backlog is not yet a clean full-tree gate.
 
 **Latest lint status (2026-11-17):** the
-[approved formatter result-name disposition slice](#approved-formatter-result-name-disposition-slice-2026-11-17)
-accounts for **two named-result findings: one correction and one approved,
-explained exception** for deferred HTML wrapping.
-Full reports now contain **432/428/427 findings**, with
+[approved fifty-finding test-shadow slice](#approved-fifty-finding-test-shadow-slice-2026-11-17)
+corrects **50 additional distinct govet shadow findings** through type-resolved
+local-variable renames in 21 test files. The preceding TLS-report production
+file remains unchanged and finding-free.
+Full reports now contain **379/375/374 findings**, with
 **0/0/0 fixed-baseline findings**, on
 Linux/Windows/Darwin. All three incremental gates pass.
-`make test` was last executed successfully for the preceding assertion slice;
-the latest slice passes the same 348 focused race-test/subtest events before
-and after, with 100% statement coverage of both formatter entry points,
-affected-package build/vet and exact signature/comment-only source checks.
+Full configured `make test TEST_SHUFFLE=21432` passes before and after the
+latest slice, including formatting, the Linux lint gate, release-note tests,
+the full race suite and vet. Complete three-platform diagnostic comparisons
+prove exactly the approved 50 removals per platform, with no added or collateral
+removed findings. Semantic binding and exact reverse-edit proofs preserve
+behavior and every production byte.
 The preceding accepted contracts, zero revive/forcetypeassert findings and
 eight visible NilAway diagnostics remain unchanged. The analyzer selection,
 opt-in struct enforcement, exclusions and fixed adoption baseline are unchanged.
@@ -62,6 +66,18 @@ as historical evidence. This checkpoint accounts for **12 corrected findings and
 one approved named-result exception**, reducing full findings from
 **445/441/440 to 432/428/427** without changing the fixed adoption baseline.
 Phase 11 remains open; this checkpoint does not authorize a push, tag or release.
+
+**TLS and test-shadow commit checkpoint (2026-11-17):** the user authorized
+committing the three completed TLS slices and the fifty-finding test-shadow
+slice together after validation. Their execution records retain the
+pre-checkpoint uncommitted state as historical evidence. This checkpoint
+accounts for **53 corrected findings**: two TLS complexity reductions, one
+promoted-selector correction and 50 test-local shadow corrections. Full findings
+fall from **432/428/427 to 379/375/374**, with all three fixed-baseline gates
+remaining clean and no policy changes. Full configured `make test` passed before
+and after the naming batch; validated source/protected hashes were rechecked
+before staging. Unrelated user changes are excluded. Phase 11 remains open;
+this checkpoint does not authorize a push, tag or release.
 
 The executive assessment and finding evidence describe the review baseline,
 not an assertion that already resolved defects remain in current code.
@@ -4212,6 +4228,404 @@ through separately approved inventories. The four editor-only optimization
 advisories are also outside this completed slice; no further target is approved.
 Do not retire or advance the fixed adoption baseline merely because incremental
 gates pass.
+
+## Approved TLS certificate-chain slice (2026-11-17)
+
+**Baseline and authorization:** the committed six-slice checkpoint
+`ffc2e877ff162fa63bce859b634fcdd1fcdd62ef` was hash-verified before planning.
+The tagged [auth_report.go](../internal/mail/auth_report.go) has no remaining
+configured-linter findings; it was not changed. The user explicitly approved the
+adjacent, single-finding certificate-chain slice, without committing or pushing.
+Classification: **S: extract one private traversal helper; B: none; M: none**.
+Phase 11 remains open.
+
+### Inventory and preservation boundary
+
+The sole approved occurrence was `verifiedCertificateStrength` cognitive
+complexity **18**, above the configured limit of 15, in
+[tls_report.go](../internal/mail/tls_report.go). Its only production callers
+remain `overallTLSStrength` and `(*TestReport).TLS`; their bodies are unchanged.
+
+`verifiedChainStrength` receives the current minimum and the next verified chain.
+Its empty-chain guard and certificate loop are the original statements, dedented
+once. The enclosing function retains peer/chain availability checks, leaf-key
+validation, chain order, the accumulator and first-failure propagation.
+Both functions now pass the configured complexity threshold.
+
+Preserved contracts include:
+
+- Every verified chain contributes to the minimum; a later stronger chain cannot
+  replace an earlier weaker result, and a later failure invalidates the estimate.
+- Each certificate key is required. Non-anchor signatures contribute their
+  strength; the final trust anchor's self-signature is not inspected.
+- Missing-chain, leaf-key, chain-key and chain-signature reasons retain exact
+  wording and first-failure precedence. Existing input handling is unchanged.
+- Public-key evaluation order and repeated observations are unchanged: no
+  deduplication, speculative evaluation, trust-policy change or new fallback.
+- TLS/report recording, authentication, certificate verification, delivery,
+  ownership, schema and public APIs are unchanged.
+
+The separate `(*TestReport).TLS` complexity-20 occurrence and embedded-`Curve`
+selector warning remain visible and outside scope. No new suppression,
+dependency, project file or public symbol was introduced.
+
+### Green characterization and measured result
+
+Before changing production,
+[tls_report_test.go](../internal/mail/tls_report_test.go) gained **33 exact
+boundary cases** and **two observable evaluation-order cases**. They characterize
+nil/empty chain collections, unsupported and typed-nil keys, non-anchor
+signatures, disjoint recorded/verified leaves, intermediate/anchor minima,
+multiple-chain accumulation, error precedence and ignored anchor signatures.
+An instrumented curve records the same repeated key evaluations and stops at
+the first failure.
+
+The same **132 focused race-test/subtest events** pass before and after with
+shuffle seed `21429` and `count=1`. They also cover existing TLS rendering,
+weakest-component estimates, certificate validity, security tables, JSON schema
+seeds and snapshot reuse/ownership/progress regressions.
+`verifiedCertificateStrength` has **100% statement coverage** before and after;
+the extracted helper also has **100% statement coverage**.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 432 | 428 | 427 |
+| Corrected complexity finding | 1 | 1 | 1 |
+| **Final full findings** | **431** | **427** | **426** |
+| Remaining gocognit findings | 32 | 32 | 32 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Full-report comparisons map unchanged moved lines to baseline coordinates and
+account for exactly the approved removal, not merely a net total change.
+Analyzer inventories are unchanged, with the same **37 analyzers**. The fixed adoption baseline
+`10f974b02c984122789c558e1ee594b49d1297cd`, policy, thresholds, exclusions and
+opt-in struct enforcement are unchanged. Eight NilAway findings remain visible;
+revive and forcetypeassert remain at zero.
+
+`go build ./internal/mail`, `go vet ./internal/mail`, the configured formatters'
+tracked-source diff and `git diff --check` pass. The editor reports no diagnostics
+in the two changed Go files; this is not a full-workspace clean-editor claim.
+Exact source reconstruction proves the traversal move, preservation of every
+original test body, unchanged frozen characterization after extraction and
+unchanged directives. The other **121 tracked Go files** and unrelated user
+hashes are preserved. Source snapshots, complete lint inventories/reports,
+test/coverage logs and source-preservation evidence remain in the session.
+
+The full `make test` suite was not repeated for this bounded slice. Statement
+coverage does not prove exhaustive branch coverage; JSON schema seeds are not a
+fuzz campaign. No performance measurement, optimization, native-platform
+execution, live AD/DNS, mail delivery or production certification is claimed.
+
+**Re-evaluation:** the one approved finding is corrected without collateral
+diagnostic or behavior changes. This slice remains uncommitted on `ffc2e87`,
+with an empty index; unrelated `.gitignore` and `.vscode` changes remain intact.
+No commit, push, tag or release.
+
+**Next boundary:** reconcile the remaining **431/427/426 full-tree findings**
+through separately approved inventories; neither remaining TLS occurrence is
+approved by this completed slice. Do not advance the fixed adoption baseline
+merely because incremental gates pass.
+
+## Approved TLS-recording slice (2026-11-17)
+
+**Baseline and authorization:** the validated, **uncommitted TLS certificate-chain
+slice on `ffc2e87`** was hash-verified and archived before this slice. The user
+explicitly approved continuing without committing. Classification: **S: extract
+one private certificate collection/validity helper; B: none; M: none**.
+Both TLS slices remain uncommitted. Phase 11 remains open.
+
+### Inventory and preservation boundary
+
+The sole approved occurrence was `(*TestReport).TLS` cognitive complexity **20**,
+above the configured limit of 15, in [tls_report.go](../internal/mail/tls_report.go).
+The public method and its SMTP caller keep their existing signatures and calls.
+
+`tlsCertificateValidity` contains the original collection closure, peer/chain
+loops, label construction and validity assignments **byte-for-byte**. The only
+additions are the private signature, returned slice and one call where the
+original block ran. Both functions now pass the configured complexity threshold.
+
+Preserved contracts include:
+
+- Process all peers before verified chains, retaining first-observed order and
+  contiguous one-based labels. Repeated pointers are removed; distinct pointers
+  are removed by DER equality only when the incoming certificate has nonempty
+  DER. Distinct empty-DER certificates remain distinct.
+- The first occurrence supplies the common name and validity metadata.
+  Common names are not trimmed; absent names omit the suffix. Start/end values
+  retain their precision and location, including zero timestamps.
+- Validity observations are still collected when strength estimation is
+  unavailable. Empty input produces a nonnil empty slice.
+- Recording owns copied label/time values. Subsequent observations replace
+  rather than append prior metadata; an empty observation clears prior TLS data.
+- The nil-receiver guard, clock capture, strength calculations and exact
+  lock/store/unlock sequence remain unchanged. Collection still occurs before
+  taking the report mutex.
+- No change to TLS verification, authentication, report output/schema,
+  delivery/no-replay semantics, input handling, dependencies or policy.
+
+The prior strength-entry/helper implementations remain byte-identical.
+The embedded-`Curve` selector warning remains visible and outside scope.
+No new directive or suppression was introduced.
+
+### Green characterization and measured result
+
+Before changing production,
+[tls_report_test.go](../internal/mail/tls_report_test.go) gained **17 collection
+boundary cases**, one metadata-ownership/state-replacement test and one
+nil-receiver test. Fixtures cover pointer/DER duplicates, independent empty-DER
+objects, first-occurrence metadata, peer/chain ordering, names, exact timestamps,
+unrated keys, IPv4/IPv6 subject alternative names and empty observations.
+
+The first Linux lint gate caught an unused parameter in the newly added
+nil-receiver test. Only that parameter was renamed from `t` to `_`; no suppression
+or production change was needed. The corrected frozen tests were then replayed
+against the archived pre-extraction production file through a Go overlay and
+against the extracted implementation. Initial failure and replay evidence are
+retained, rather than treating the first lint attempt as a pass.
+
+The same **152 focused race-test/subtest events** pass before and after with
+shuffle seed `21430` and `count=1`. They include the preceding chain
+characterization, TLS rendering and weakest-component checks, security/validity
+tables, JSON schema seeds and snapshot reuse/ownership/progress regressions.
+`TLS` has **100% statement coverage** before and after; the extracted helper also
+has **100% statement coverage**.
+
+The replay's baseline coverage is rendered against the archived original source,
+not the current file: a profile copy remaps only that source filename, preserving
+every counter and coordinate. This corrects the coverage tool's independent
+on-disk source lookup; the raw profile and initial rendering are retained.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 431 | 427 | 426 |
+| Corrected complexity finding | 1 | 1 | 1 |
+| **Final full findings** | **430** | **426** | **425** |
+| Remaining gocognit findings | 31 | 31 | 31 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Full-report comparisons normalize unchanged moved source coordinates and account
+for exactly the approved removal, not merely a net count. All three analyzer
+inventories retain the same **37 analyzers**. The fixed adoption baseline
+`10f974b02c984122789c558e1ee594b49d1297cd`, policy, thresholds, exclusions and
+opt-in struct enforcement are unchanged. Eight NilAway findings remain visible;
+revive and forcetypeassert remain at zero.
+
+`go build ./internal/mail`, `go vet ./internal/mail`, the configured formatters'
+tracked-source diff and `git diff --check` pass. The editor reports no diagnostics
+in the two changed Go files; no full-workspace clean-editor claim is made.
+Exact source reconstruction proves the block move and preserves every original
+test body, the corrected final characterization and the other **121 tracked Go
+files**. Protected/user hashes and existing directives are unchanged. Complete
+source snapshots, original-production overlay, initial/final lint reports,
+test/coverage logs and source-preservation proofs remain in the session.
+
+The full `make test` suite was not repeated for this bounded slice. Statement
+coverage does not prove exhaustive branch coverage; JSON schema seeds are not a
+fuzz campaign. No performance measurement, optimization, native-platform
+execution, live AD/DNS, delivery or production certification is claimed.
+
+**Re-evaluation:** the one approved finding is corrected without collateral
+diagnostic or behavior changes. Both TLS slices remain uncommitted on `ffc2e87`,
+with an empty index; unrelated `.gitignore` and `.vscode` changes remain intact.
+No commit, push, tag or release.
+
+**Next boundary:** reconcile the remaining **430/426/425 full-tree findings**
+through separately approved inventories. The selector warning is the only
+remaining configured-linter finding in the tagged file and is not approved by
+this completed slice. Do not advance the fixed adoption baseline merely because
+incremental gates pass.
+
+## Approved promoted curve-selector slice (2026-11-17)
+
+**Baseline and authorization:** the validated, **uncommitted TLS certificate-chain
+and TLS-recording slices on `ffc2e87`** were hash-verified and archived first.
+The user explicitly approved continuing without committing.
+Classification: **S: simplify one embedded-field selector; B: none; M: none**.
+All three TLS slices remain uncommitted. Phase 11 remains open.
+
+The sole approved occurrence was staticcheck **QF1008** in
+[tls_report.go](../internal/mail/tls_report.go): replace `key.Curve.Params()` with
+the equivalent promoted-method call `key.Params()`. The ECDSA nil-key/nil-curve
+guards, embedded-interface dispatch, observation count, strength mapping and
+formatted results are unchanged. No helper, API, dependency, directive or
+suppression was added. Every other production byte, including both prior TLS
+extractions and their clock/lock boundaries, is unchanged.
+
+### Green characterization and measured result
+
+Before editing the selector,
+[tls_report_test.go](../internal/mail/tls_report_test.go) gained two named ECDSA
+guard cases: a typed-nil key and a missing curve. Both assert the exact unavailable
+label and zero strength. These cover the previously unexecuted return statement,
+raising `publicKeyStrength` statement coverage from **94.1% to 100% before the
+production edit**. Existing curve-strength cases and instrumented `Params`
+evaluation-order tests exercise the call itself.
+
+The same **155 focused race-test/subtest events** pass before and after with
+shuffle seed `21431` and `count=1`. `publicKeyStrength` retains **100% statement
+coverage** after the edit. Baseline coverage was rendered against the untouched
+source before the edit, not reconstructed against changed source.
+Selected regressions retain the preceding TLS-chain/recording boundaries,
+strength estimates, rendering, security/validity tables, JSON schema seeds and
+snapshot reuse/ownership/progress behavior. Original tests are unchanged, and
+the additive characterization is byte-identical across the production edit.
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 430 | 426 | 425 |
+| Corrected QF1008 finding | 1 | 1 | 1 |
+| **Final full findings** | **429** | **425** | **424** |
+| Remaining staticcheck findings | 12 | 12 | 12 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Full-report identity counters prove exactly the approved removal, not merely a
+net count. The tagged production file has **zero configured-linter findings**
+on all three platforms; the full-tree backlog is not clean. Analyzer inventories
+retain the same **37 analyzers**, with no changes to thresholds, exclusions,
+opt-in struct enforcement or fixed adoption baseline
+`10f974b02c984122789c558e1ee594b49d1297cd`. Eight NilAway findings remain visible;
+revive and forcetypeassert remain at zero.
+
+`go build ./internal/mail`, `go vet ./internal/mail`, the configured formatters'
+tracked-source diff and `git diff --check` pass. The editor reports no diagnostics
+in the two changed Go files; no full-workspace clean-editor claim is made.
+Exact source reconstruction limits the production change to the single selector
+replacement and preserves every original test body, both prior slices, the other
+**121 tracked Go files**, existing directives and protected/user hashes. Source
+snapshots, complete reports/inventories, test/coverage logs and proofs remain in
+the session.
+
+The full `make test` suite was not repeated for this bounded slice. Statement
+coverage is not exhaustive branch coverage; JSON schema seeds are not a fuzz
+campaign. No performance measurement, optimization, native-platform execution,
+live AD/DNS, delivery or production certification is claimed.
+
+**Re-evaluation:** all approved findings in the tagged file are accounted for,
+without collateral diagnostic changes or policy relaxation. All three TLS slices
+remain uncommitted on `ffc2e87`, with an empty index; unrelated `.gitignore` and
+`.vscode` changes remain intact. No commit, push, tag or release.
+
+**Next boundary:** reconcile the remaining **429/425/424 full-tree findings**
+through separately approved inventories. Do not invent further changes in this
+finding-free file or advance the fixed adoption baseline because incremental
+gates pass.
+
+## Approved fifty-finding test-shadow slice (2026-11-17)
+
+**Baseline and authorization:** the validated, **uncommitted three TLS slices
+on `ffc2e87`**, source/protected hashes and complete three-platform reports were
+archived first. In response to "continue till 50 findings closed", the user
+explicitly approved **50 additional distinct common test-only shadow findings
+across 21 files, without committing**. These are source occurrences counted
+once, not 150 platform copies or previously completed fixes.
+Classification: **S: local-variable naming only; B: none; M: none**.
+The batch stops at the approved 50. Phase 11 remains open.
+
+### Approved inventory and mechanical changes
+
+The batch renames **47 shadowed `err` locals**, plus `a`, `contentType` and
+`params`, to scope-specific names such as `acceptErr`, `completionErr`,
+`partErr`, `offerAuth`, `partContentType` and `partParams`. Declaration and
+reference edits are resolved by Go type-object identity, not text matching.
+There are **162 identifier-token edits** in the following complete file groups:
+
+| Test file | Corrected shadow findings |
+|---|---:|
+| [message_validation_test.go](../cmd/ztmail/message_validation_test.go) | 1 |
+| [ad_test.go](../internal/mail/ad_test.go) | 1 |
+| [auth_report_test.go](../internal/mail/auth_report_test.go) | 1 |
+| [diagnostics_test.go](../internal/mail/diagnostics_test.go) | 3 |
+| [ldap_race_test.go](../internal/mail/ldap_race_test.go) | 2 |
+| [smtp_cancellation_test.go](../internal/mail/smtp_cancellation_test.go) | 5 |
+| [smtp_diagnostics_test.go](../internal/mail/smtp_diagnostics_test.go) | 3 |
+| [smtp_dial_test.go](../internal/mail/smtp_dial_test.go) | 1 |
+| [smtp_mtls_lifecycle_test.go](../internal/mail/smtp_mtls_lifecycle_test.go) | 3 |
+| [smtp_mtls_test.go](../internal/mail/smtp_mtls_test.go) | 3 |
+| [smtp_output_certificate_outcome_test.go](../internal/mail/smtp_output_certificate_outcome_test.go) | 1 |
+| [smtp_output_outcome_test.go](../internal/mail/smtp_output_outcome_test.go) | 3 |
+| [smtp_output_test.go](../internal/mail/smtp_output_test.go) | 3 |
+| [smtp_output_tls_test.go](../internal/mail/smtp_output_tls_test.go) | 1 |
+| [smtp_test.go](../internal/mail/smtp_test.go) | 3 |
+| [testmail_test.go](../internal/mail/testmail_test.go) | 5 |
+| [tls_exception_transport_test.go](../internal/mail/tls_exception_transport_test.go) | 1 |
+| [tls_policy_regression_test.go](../internal/mail/tls_policy_regression_test.go) | 2 |
+| [tls_policy_test.go](../internal/mail/tls_policy_test.go) | 2 |
+| [mtls_test.go](../mtls_test.go) | 5 |
+| [ztmail_test.go](../ztmail_test.go) | 1 |
+| **Total** | **50** |
+
+No production code, test assertions, fixture values, error strings, comments,
+directives, package/API names, dependencies, suppressions or policy settings
+change. Benchmark and other unapproved shadow findings remain visible.
+
+### Green baseline and semantic/source preservation
+
+The full configured `make test TEST_SHUFFLE=21432` passed **before any rename**.
+A session-local, standard-library-only Go rewrite tool then loaded compiler
+exports and type-checked the three affected complete test-package variants with
+the configured `native_smoke` tag. Read-only preflight resolved all 50 exact
+file/offset/line/column/name declarations and their references, rejected
+conflicting names, and type-checked the in-memory rewritten source before any
+repository write.
+
+The tool compares all **16,697 non-nil declaration/use binding entries** in the
+selected files before/after, normalizing only approved names and their shifted
+byte offsets. Definition and use roles are checked separately, including
+embedded-field identifiers that legitimately serve both roles. Thus the
+multipart loop's reused error assignments, nested authentication variables and
+goroutine/channel errors retain their original bindings.
+
+After application, reversing exactly the 162 recorded identifier edits
+reconstructs every original selected file byte-for-byte. The other **125
+protected source/user files** remained byte-identical before this documentation
+update, including all production files, the preceding TLS characterization and
+the unrelated user changes. No coverage percentage or new behavior claim is
+inferred from a lexical rename.
+
+### Measured result and validation
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 429 | 425 | 424 |
+| Corrected distinct shadow findings | 50 | 50 | 50 |
+| **Final full findings** | **379** | **375** | **374** |
+| Remaining govet findings | 44 | 42 | 42 |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Complete report identity counters, not merely net totals, prove exactly the
+approved 50 removals on each platform. Enabled and disabled analyzer inventories
+are unchanged, retaining **37 enabled analyzers**. Eight NilAway findings remain
+visible; revive and forcetypeassert remain at zero. Thresholds, exclusions,
+opt-in struct enforcement and fixed adoption baseline
+`10f974b02c984122789c558e1ee594b49d1297cd` are unchanged. The preceding TLS-report
+production file remains finding-free on all three platforms.
+
+The same full configured `make test TEST_SHUFFLE=21432` passes after the
+renames: formatter checks, Linux lint gate, release-note extraction tests,
+`go test -race -shuffle=21432 ./...` and `go vet ./...`. Windows and Darwin
+analyses/gates pass serially; `go build ./...` and `git diff --check` also pass.
+The editor reports no diagnostics in the 21 edited Go files; no full-workspace
+clean-editor claim is made. Full logs, source snapshots, exact inventory,
+compiler-export inventory, rewrite source/plans and binding/source/report proofs
+remain in session evidence.
+
+**Re-evaluation and limits:** all 50 approved findings are corrected without
+policy relaxation, collateral diagnostic changes or production edits. The
+remaining **379/375/374 findings** require separately approved work; the full
+backlog is not clean. No performance measurement, native Windows/macOS execution,
+live AD/DNS, delivery or production certification is claimed. This batch and
+the preceding TLS slices remain uncommitted on `ffc2e87`, with an empty index;
+unrelated `.gitignore` and `.vscode` changes are preserved. No commit, push,
+tag or release.
 
 ## Reusable task prompt
 

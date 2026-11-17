@@ -200,11 +200,11 @@ func TestSMTPIOCancellation(t *testing.T) {
 					peerBoundary = "QUIT"
 				}
 				go func() {
-					conn, err := listener.Accept()
-					if err == nil {
-						err = cancellationSMTPPeer(conn, peerFixture, mode, peerBoundary, reached, release)
+					conn, acceptErr := listener.Accept()
+					if acceptErr == nil {
+						acceptErr = cancellationSMTPPeer(conn, peerFixture, mode, peerBoundary, reached, release)
 					}
-					peerDone <- err
+					peerDone <- acceptErr
 				}()
 				ctx, cancel := context.WithCancel(context.Background())
 				want := context.Canceled
@@ -245,8 +245,8 @@ func TestSMTPIOCancellation(t *testing.T) {
 				}()
 				select {
 				case <-reached:
-				case err := <-finished:
-					t.Fatalf("boundary not reached: %v", err)
+				case completionErr := <-finished:
+					t.Fatalf("boundary not reached: %v", completionErr)
 				case <-time.After(2 * time.Second):
 					cancel()
 					<-finished
@@ -301,11 +301,11 @@ func TestSMTPDeadlineTimerLag(t *testing.T) {
 	}
 	reached, release, peerDone := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() {
-		conn, err := listener.Accept()
-		if err == nil {
-			err = cancellationSMTPPeer(conn, certificateSMTPFixture{}, "off", "greeting", reached, release)
+		conn, acceptErr := listener.Accept()
+		if acceptErr == nil {
+			acceptErr = cancellationSMTPPeer(conn, certificateSMTPFixture{}, "off", "greeting", reached, release)
 		}
-		peerDone <- err
+		peerDone <- acceptErr
 	}()
 	defer func() { close(release); listener.Close(); <-peerDone }()
 	ctx := smtpDeadlineWithoutTimer{Context: context.Background(), deadline: time.Now().Add(100 * time.Millisecond)}
@@ -381,11 +381,11 @@ func TestSMTPProtocolAndCreationErrorsSurviveLateCancel(t *testing.T) {
 			}
 			reached, release, peerDone := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 			go func() {
-				conn, err := listener.Accept()
-				if err == nil {
-					err = cancellationSMTPPeer(conn, certificateSMTPFixture{}, "off", boundary, reached, release)
+				conn, acceptErr := listener.Accept()
+				if acceptErr == nil {
+					acceptErr = cancellationSMTPPeer(conn, certificateSMTPFixture{}, "off", boundary, reached, release)
 				}
-				peerDone <- err
+				peerDone <- acceptErr
 			}()
 			defer func() { close(release); listener.Close(); <-peerDone }()
 			ctx, cancel := context.WithCancel(context.Background())
@@ -421,8 +421,8 @@ func TestSMTPProtocolAndCreationErrorsSurviveLateCancel(t *testing.T) {
 				select {
 				case <-reached:
 					cancel()
-				case err := <-finished:
-					t.Fatalf("AUTH rejection did not reach internal QUIT: %v", err)
+				case completionErr := <-finished:
+					t.Fatalf("AUTH rejection did not reach internal QUIT: %v", completionErr)
 				case <-time.After(2 * time.Second):
 					cancel()
 					<-finished

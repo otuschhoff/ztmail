@@ -17,9 +17,9 @@ func TestSMTPAcceptedCleanupOutputRetainsBothCauses(t *testing.T) {
 	defer listener.Close()
 	results := make(chan smtpResult, 1)
 	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			results <- smtpResult{err: err}
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			results <- smtpResult{err: acceptErr}
 			return
 		}
 		results <- serveSMTP(conn, false, false)
@@ -51,9 +51,9 @@ func TestSMTPOutputFailurePreservesRealUncertainty(t *testing.T) {
 	defer close(release)
 	peer := make(chan error, 1)
 	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			peer <- err
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			peer <- acceptErr
 			return
 		}
 		peer <- cancellationSMTPPeer(conn, certificateSMTPFixture{}, "off", "DATA-response", reached, release)
@@ -78,8 +78,8 @@ func TestSMTPOutputFailurePreservesRealUncertainty(t *testing.T) {
 	select {
 	case <-reached:
 		cancel()
-	case err := <-finished:
-		t.Fatalf("failed before DATA acceptance boundary: %v", err)
+	case completionErr := <-finished:
+		t.Fatalf("failed before DATA acceptance boundary: %v", completionErr)
 	case <-time.After(2 * time.Second):
 		t.Fatal("DATA acceptance boundary not reached")
 	}

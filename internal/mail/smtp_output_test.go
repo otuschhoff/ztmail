@@ -41,9 +41,9 @@ func TestSMTPRequiredOutputFailure(t *testing.T) {
 			defer listener.Close()
 			results := make(chan smtpResult, 1)
 			go func() {
-				conn, err := listener.Accept()
-				if err != nil {
-					results <- smtpResult{err: err}
+				conn, acceptErr := listener.Accept()
+				if acceptErr != nil {
+					results <- smtpResult{err: acceptErr}
 					return
 				}
 				results <- serveSMTP(conn, false, false)
@@ -95,9 +95,9 @@ func TestSMTPWarningOutputFailure(t *testing.T) {
 			defer listener.Close()
 			results := make(chan smtpResult, 1)
 			go func() {
-				conn, err := listener.Accept()
-				if err != nil {
-					results <- smtpResult{err: err}
+				conn, acceptErr := listener.Accept()
+				if acceptErr != nil {
+					results <- smtpResult{err: acceptErr}
 					return
 				}
 				results <- serveSMTP(conn, false, true)
@@ -138,9 +138,9 @@ func TestSMTPOutputFailureDuringTestmailRendering(t *testing.T) {
 	})
 	results := make(chan smtpResult, 1)
 	workers.Go(func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			results <- smtpResult{err: err}
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			results <- smtpResult{err: acceptErr}
 			return
 		}
 		results <- serveSMTP(conn, false, false)

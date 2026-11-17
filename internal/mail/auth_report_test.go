@@ -173,9 +173,9 @@ func TestCertificateTestmailEvidenceSnapshot(t *testing.T) {
 			defer listener.Close()
 			wire := make(chan smtpResult, 1)
 			go func() {
-				conn, err := listener.Accept()
-				if err != nil {
-					wire <- smtpResult{err: err}
+				conn, acceptErr := listener.Accept()
+				if acceptErr != nil {
+					wire <- smtpResult{err: acceptErr}
 					return
 				}
 				wire <- serveCertificateSMTP(conn, fixture, true, true, false)

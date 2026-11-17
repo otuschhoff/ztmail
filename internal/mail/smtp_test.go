@@ -147,8 +147,8 @@ func TestRelayTCPFailureIsUnavailable(t *testing.T) {
 		listener.Close()
 		t.Fatal(err)
 	}
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr := listener.Close(); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil {
@@ -218,8 +218,8 @@ func TestGSSAPIAuthRejectsInvalidNegotiation(t *testing.T) {
 		}
 	}
 	for _, offer := range [][]byte{nil, {1}, {2, 0, 0, 0}, {1, 0, 0, 0, 0}} {
-		a := &gssAuth{security: &fakeSecurity{offer: offer}, stage: 1}
-		if _, err := a.Next(nil, true); err == nil {
+		offerAuth := &gssAuth{security: &fakeSecurity{offer: offer}, stage: 1}
+		if _, err := offerAuth.Next(nil, true); err == nil {
 			t.Fatalf("offer %x accepted", offer)
 		}
 	}
@@ -364,9 +364,9 @@ func TestSMTPSubmission(t *testing.T) {
 			defer listener.Close()
 			results := make(chan smtpResult, 1)
 			go func() {
-				conn, err := listener.Accept()
-				if err != nil {
-					results <- smtpResult{err: err}
+				conn, acceptErr := listener.Accept()
+				if acceptErr != nil {
+					results <- smtpResult{err: acceptErr}
 					return
 				}
 				results <- serveSMTP(conn, mode == "recipient-rejected", mode == "quit-failure")

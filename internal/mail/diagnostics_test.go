@@ -394,20 +394,20 @@ func TestDNSReportWithSDKQuery(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer listener.Close()
-			if err := listener.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
-				t.Fatal(err)
+			if deadlineErr := listener.SetDeadline(time.Now().Add(3 * time.Second)); deadlineErr != nil {
+				t.Fatal(deadlineErr)
 			}
 			done := make(chan error, 1)
 			go func() {
 				buffer := make([]byte, 4096)
-				n, peer, err := listener.ReadFrom(buffer)
-				if err != nil {
-					done <- err
+				n, peer, readErr := listener.ReadFrom(buffer)
+				if readErr != nil {
+					done <- readErr
 					return
 				}
 				var query dnsmessage.Message
-				if err := query.Unpack(buffer[:n]); err != nil {
-					done <- err
+				if unpackErr := query.Unpack(buffer[:n]); unpackErr != nil {
+					done <- unpackErr
 					return
 				}
 				if len(query.Questions) != 1 {
@@ -428,11 +428,11 @@ func TestDNSReportWithSDKQuery(t *testing.T) {
 						Body: &dnsmessage.AResource{A: [4]byte{192, 0, 2, 20}},
 					}},
 				}
-				wire, err := response.Pack()
-				if err == nil {
-					_, err = listener.WriteTo(wire, peer)
+				wire, readErr := response.Pack()
+				if readErr == nil {
+					_, readErr = listener.WriteTo(wire, peer)
 				}
-				done <- err
+				done <- readErr
 			}()
 			var output bytes.Buffer
 			report := NewTestReport(&output, verbose)

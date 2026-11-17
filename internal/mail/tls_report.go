@@ -33,7 +33,7 @@ func publicKeyStrength(key any) (string, int) {
 		if key == nil || key.Curve == nil {
 			return "ECDSA key unavailable", 0
 		}
-		params := key.Curve.Params()
+		params := key.Params()
 		strength := map[int]int{224: 112, 256: 128, 384: 192, 521: 256}[params.BitSize]
 		return fmt.Sprintf("ECDSA %s (%d-bit)", params.Name, params.BitSize), strength
 	case ed25519.PublicKey:
@@ -133,23 +133,32 @@ func verifiedCertificateStrength(state tls.ConnectionState) (int, string) {
 	}
 	strength := leaf
 	for _, chain := range state.VerifiedChains {
-		if len(chain) == 0 {
-			return 0, "Verified certificate chain unavailable"
+		var reason string
+		strength, reason = verifiedChainStrength(chain, strength)
+		if reason != "" {
+			return 0, reason
 		}
-		for i, cert := range chain {
-			_, key := publicKeyStrength(cert.PublicKey)
-			if key == 0 {
-				return 0, "Certificate chain key strength unavailable or unsupported"
+	}
+	return strength, ""
+}
+
+func verifiedChainStrength(chain []*x509.Certificate, strength int) (int, string) {
+	if len(chain) == 0 {
+		return 0, "Verified certificate chain unavailable"
+	}
+	for i, cert := range chain {
+		_, key := publicKeyStrength(cert.PublicKey)
+		if key == 0 {
+			return 0, "Certificate chain key strength unavailable or unsupported"
+		}
+		strength = min(strength, key)
+		// A trust anchor's self-signature is not part of path validation.
+		if i < len(chain)-1 {
+			signature := signatureStrength(cert.SignatureAlgorithm)
+			if signature == 0 {
+				return 0, "Certificate chain signature strength unavailable or unsupported"
 			}
-			strength = min(strength, key)
-			// A trust anchor's self-signature is not part of path validation.
-			if i < len(chain)-1 {
-				signature := signatureStrength(cert.SignatureAlgorithm)
-				if signature == 0 {
-					return 0, "Certificate chain signature strength unavailable or unsupported"
-				}
-				strength = min(strength, signature)
-			}
+			strength = min(strength, signature)
 		}
 	}
 	return strength, ""
@@ -213,6 +222,17 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 	if reason != "" {
 		cryptoRows = append(cryptoRows, table.Row{"TLS estimate limitation", reason, "-"})
 	}
+	validity := tlsCertificateValidity(state)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tlsDetails = rows
+	r.tlsCrypto = cryptoRows
+	r.tlsValidity = validity
+	r.tlsStrength, r.tlsStrengthReason = overall, reason
+	r.values["Transport security"] = tlsTransportSummary(state, now)
+}
+
+func tlsCertificateValidity(state tls.ConnectionState) []certificateValidity {
 	var certificates []*x509.Certificate
 	addCertificate := func(cert *x509.Certificate) {
 		for _, previous := range certificates {
@@ -238,13 +258,7 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 		}
 		validity[i] = certificateValidity{label, cert.NotBefore, cert.NotAfter}
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.tlsDetails = rows
-	r.tlsCrypto = cryptoRows
-	r.tlsValidity = validity
-	r.tlsStrength, r.tlsStrengthReason = overall, reason
-	r.values["Transport security"] = tlsTransportSummary(state, now)
+	return validity
 }
 
 func (r *TestReport) tlsDetailsTable() reportTable {

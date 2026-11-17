@@ -210,7 +210,7 @@ func TestRelayRequiredOutputClosesConnectionAndStopsAttempts(t *testing.T) {
 				if !errors.Is(err, closeCause) {
 					t.Fatalf("rejected connection cleanup error was lost: %v", err)
 				}
-				if _, err := server.Read(make([]byte, 1)); err == nil {
+				if _, readErr := server.Read(make([]byte, 1)); readErr == nil {
 					t.Fatal("rejected TCP connection remained open")
 				}
 			} else if !errors.Is(err, dialCause) {

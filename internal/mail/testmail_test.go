@@ -29,9 +29,9 @@ func TestGeneratedTestmailDelivery(t *testing.T) {
 			defer listener.Close()
 			results := make(chan smtpResult, 1)
 			go func() {
-				conn, err := listener.Accept()
-				if err != nil {
-					results <- smtpResult{err: err}
+				conn, acceptErr := listener.Accept()
+				if acceptErr != nil {
+					results <- smtpResult{err: acceptErr}
 					return
 				}
 				results <- serveSMTP(conn, mode == "recipient-failure", mode == "quit-failure")
@@ -195,23 +195,23 @@ func testmailContents(t *testing.T, message *netmail.Message) (map[string]string
 	reader := multipart.NewReader(bodyPart, params["boundary"])
 	bodies := make(map[string]string)
 	for _, want := range []string{"text/plain", "text/html"} {
-		part, err := reader.NextRawPart()
-		if err != nil {
-			t.Fatal(err)
+		part, partErr := reader.NextRawPart()
+		if partErr != nil {
+			t.Fatal(partErr)
 		}
-		contentType, params, err := mime.ParseMediaType(part.Header.Get("Content-Type"))
-		if err != nil || contentType != want || params["charset"] != "UTF-8" ||
+		partContentType, partParams, partErr := mime.ParseMediaType(part.Header.Get("Content-Type"))
+		if partErr != nil || partContentType != want || partParams["charset"] != "UTF-8" ||
 			part.Header.Get("Content-Transfer-Encoding") != "quoted-printable" {
-			t.Fatalf("bad %s part headers: %v, %v", want, part.Header, err)
+			t.Fatalf("bad %s part headers: %v, %v", want, part.Header, partErr)
 		}
-		body, err := io.ReadAll(quotedprintable.NewReader(part))
-		if err != nil {
-			t.Fatal(err)
+		body, partErr := io.ReadAll(quotedprintable.NewReader(part))
+		if partErr != nil {
+			t.Fatal(partErr)
 		}
 		bodies[want] = string(body)
 	}
-	if _, err := reader.NextRawPart(); err != io.EOF {
-		t.Fatalf("expected multipart end, got %v", err)
+	if _, eofErr := reader.NextRawPart(); eofErr != io.EOF {
+		t.Fatalf("expected multipart end, got %v", eofErr)
 	}
 	attachment, err := mixed.NextRawPart()
 	if err != nil {

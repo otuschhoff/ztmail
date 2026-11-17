@@ -44,8 +44,8 @@ func TestQuotedDefaultSenderRoundTripAndNativeWire(t *testing.T) {
 				if err != nil || from != address {
 					t.Fatalf("sender=%q err=%v", from, err)
 				}
-				if err := submitLocalSendmail(t.Context(), executable, from, recipients, message, io.Discard); err != nil {
-					t.Fatal(err)
+				if submissionErr := submitLocalSendmail(t.Context(), executable, from, recipients, message, io.Discard); submissionErr != nil {
+					t.Fatal(submissionErr)
 				}
 				captured, err := os.ReadFile(argsPath)
 				got := strings.Split(strings.TrimSuffix(string(captured), "\n"), "\n")

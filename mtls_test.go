@@ -70,9 +70,9 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 			wire := make(chan wireResult, calls)
 			go func() {
 				for range calls {
-					conn, err := listener.Accept()
-					if err != nil {
-						wire <- wireResult{err: err}
+					conn, acceptErr := listener.Accept()
+					if acceptErr != nil {
+						wire <- wireResult{err: acceptErr}
 						return
 					}
 					go func() {
@@ -120,22 +120,22 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 				for i := range calls {
 					go func() {
 						var result Result
-						var err error
+						var callErr error
 						if i%2 == 0 {
-							result, err = client.Test(context.Background(), io.Discard)
+							result, callErr = client.Test(context.Background(), io.Discard)
 						} else {
-							result, err = client.Send(context.Background(), message)
+							result, callErr = client.Send(context.Background(), message)
 						}
-						if err == nil && (!result.Authentication.ClientCertificatePresented || !result.Authentication.SMTPAuthConfirmed ||
+						if callErr == nil && (!result.Authentication.ClientCertificatePresented || !result.Authentication.SMTPAuthConfirmed ||
 							result.Accepted != (i%2 != 0) || result.Identity.Principal != "") {
-							err = fmt.Errorf("independent concurrent authentication/acceptance evidence lost: %+v", result)
+							callErr = fmt.Errorf("independent concurrent authentication/acceptance evidence lost: %+v", result)
 						}
-						results <- err
+						results <- callErr
 					}()
 				}
 				for range calls {
-					if err := <-results; err != nil {
-						t.Error(err)
+					if resultErr := <-results; resultErr != nil {
+						t.Error(resultErr)
 					}
 					if peer := <-wire; peer.err != nil {
 						t.Error(peer.err)
@@ -144,7 +144,7 @@ func TestLibraryMTLSEndToEnd(t *testing.T) {
 				if status := ad.Credentials().SourceStatus(); status.Pinned || len(status.Attempts) != 0 {
 					t.Fatalf("concurrent certificate calls changed borrowed credentials: %+v", status)
 				}
-				if dns, err := ad.DNS(); err != nil || dns.Snapshot().Closed {
+				if dns, dnsErr := ad.DNS(); dnsErr != nil || dns.Snapshot().Closed {
 					t.Fatal("concurrent Send/Test closed the borrowed DNS owner")
 				}
 				return
@@ -257,8 +257,8 @@ func cliCertificateSubmission(t *testing.T, client *Client, certificate *tls.Cer
 				return
 			}
 			var request dnsmessage.Message
-			if err := request.Unpack(packet[:n]); err != nil {
-				t.Error(err)
+			if unpackErr := request.Unpack(packet[:n]); unpackErr != nil {
+				t.Error(unpackErr)
 				return
 			}
 			reply := dnsmessage.Message{

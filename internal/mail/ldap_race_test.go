@@ -376,18 +376,18 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 	f.owner, err = adclient.New(adclient.Options{
 		Locator: f.locator, Authentication: f, Realm: "EXAMPLE.TEST",
 		Trust: trust, Protection: "tls", DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			target, err := netip.ParseAddrPort(address)
-			if err != nil {
-				return nil, fmt.Errorf("invalid fixture address %q: %w", address, err)
+			target, addressErr := netip.ParseAddrPort(address)
+			if addressErr != nil {
+				return nil, fmt.Errorf("invalid fixture address %q: %w", address, addressErr)
 			}
-			if err := ctx.Err(); err != nil {
-				return nil, err
+			if contextErr := ctx.Err(); contextErr != nil {
+				return nil, contextErr
 			}
 			if network != "tcp" || target.Port() != 1389 {
 				return nil, fmt.Errorf("unexpected fixture dial %s %q", network, address)
 			}
-			index, err := strconv.Atoi(strings.TrimPrefix(target.Addr().String(), "192.0.2."))
-			if err != nil || index < 1 || index > 8 {
+			index, addressErr := strconv.Atoi(strings.TrimPrefix(target.Addr().String(), "192.0.2."))
+			if addressErr != nil || index < 1 || index > 8 {
 				return nil, fmt.Errorf("unexpected fixture target %q", address)
 			}
 			f.dials.Add(1)
