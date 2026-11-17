@@ -14,12 +14,17 @@ import (
 	"time"
 )
 
+// EnableTestMail selects testmail reporting; call it before reporting starts.
+// It does not submit a message or enable SMTP submission by itself.
 func (r *TestReport) EnableTestMail() {
 	if r != nil {
 		r.testMail = true
 	}
 }
 
+// TestMessage builds a diagnostic MIME message from a pre-DATA report snapshot,
+// including text, HTML and JSON evidence. It does not submit the message.
+// Do not call from an active report-writer callback.
 func (r *TestReport) TestMessage(from string, recipients []string) ([]byte, error) {
 	if r == nil {
 		return nil, errors.New("testmail report is required")

@@ -22,6 +22,9 @@ import (
 	"github.com/otuschhoff/adbind/ad/observe"
 )
 
+// TestReport collects authentication, transport and discovery observations for
+// terminal and testmail snapshots. Configure debug/testmail modes before use.
+// A successful authentication report does not prove message or mailbox delivery.
 type TestReport struct {
 	// Preserve per-report render serialization without blocking state observers.
 	renderMu          sync.Mutex
@@ -57,6 +60,8 @@ type reportRow struct {
 	status, step, detail string
 }
 
+// NewTestReport starts a report whose output must be a non-nil writer.
+// Verbose mode emits live step lines in addition to the final report.
 func NewTestReport(output io.Writer, verbose bool) *TestReport {
 	color := false
 	if file, ok := output.(*os.File); ok {
@@ -72,6 +77,8 @@ func NewTestReport(output io.Writer, verbose bool) *TestReport {
 	return report
 }
 
+// Line retains significant results and, in verbose mode, queues live output.
+// Writer failures are retained for OutputError rather than returned here.
 func (r *TestReport) Line(status, step, detail string) {
 	if r == nil {
 		return
@@ -110,6 +117,8 @@ func (r *TestReport) OutputError() error {
 	}
 }
 
+// IssueCheckpoint returns a row boundary for removing a recovered attempt with
+// RecoverIssues without erasing observations from other attempts.
 func (r *TestReport) IssueCheckpoint() int {
 	if r == nil {
 		return 0
@@ -154,6 +163,8 @@ func importantResult(status, step string) bool {
 	return false
 }
 
+// Step records success or failure, updating TLS/authentication summary values
+// for recognized steps; failures use the error text instead of detail.
 func (r *TestReport) Step(step string, err error, detail string) {
 	if r != nil {
 		switch step {
@@ -178,6 +189,8 @@ func (r *TestReport) Step(step string, err error, detail string) {
 	}
 }
 
+// Operation handles SDK operation observations, omitting routine DNS operations
+// from nonverbose output in favor of DNS summaries.
 func (r *TestReport) Operation(_ context.Context, event observe.Event) {
 	if !r.verbose && (strings.HasPrefix(event.Operation, "dns.") || strings.HasPrefix(event.Operation, "addns.")) {
 		return
@@ -185,6 +198,8 @@ func (r *TestReport) Operation(_ context.Context, event observe.Event) {
 	r.Line(strings.ToUpper(string(event.Outcome)), "AD SDK "+event.Operation, formatDuration(event.Duration))
 }
 
+// Exchange counts observed SDK exchanges and reports endpoint evidence.
+// An exchange result is not proof of successful authentication.
 func (r *TestReport) Exchange(_ context.Context, event observe.ExchangeEvent) {
 	r.mu.Lock()
 	r.exchanges++
@@ -197,6 +212,8 @@ func (r *TestReport) Exchange(_ context.Context, event observe.ExchangeEvent) {
 		event.Protocol, event.Request, event.Server, event.Address, event.Transport, formatDuration(event.Duration)))
 }
 
+// DNSSummary records a logical DNS lookup outcome, its winner and responders.
+// Verbose output additionally includes correlation IDs and response details.
 func (r *TestReport) DNSSummary(event dns.SummaryEvent) {
 	status := reportStatusFailed
 	switch event.Outcome {
@@ -242,6 +259,8 @@ func dnsResponseDetails(responses []dns.SummaryResponse) string {
 	return details.String()
 }
 
+// DNSDiagnostic records supplementary failure-probe evidence without replacing
+// the original DNS lookup failure.
 func (r *TestReport) DNSDiagnostic(result addns.DiagnosticResult) {
 	detail := fmt.Sprintf("original_failure=%s", result.Failure)
 	if result.Skip != addns.DiagnosticNotSkipped {
@@ -262,6 +281,8 @@ func (r *TestReport) DNSDiagnostic(result addns.DiagnosticResult) {
 	r.Line("INFO", "DNS failure diagnostics", detail+" (supplementary evidence only; original lookup failure retained)")
 }
 
+// Finish emits the final report and joins retained output failures into *err.
+// Pass a non-nil error pointer; do not call from an active report-writer callback.
 func (r *TestReport) Finish(err *error) {
 	r.Line(
 		"INFO",

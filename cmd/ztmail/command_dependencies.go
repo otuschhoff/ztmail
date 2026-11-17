@@ -1,3 +1,5 @@
+// Command ztmail submits messages using Kerberos or TLS client-certificate
+// authentication, with policy-controlled host sendmail fallback.
 package main
 
 import (

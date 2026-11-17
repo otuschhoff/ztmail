@@ -32,6 +32,8 @@ const validityReportNote = "UTC start/end; dates more than 48 hours from the sna
 	"start_time_or_auth_time means the original optional StartTime was not retained. " +
 	"SSPI context lifetime is separate from OS-managed/unavailable ticket validity."
 
+// KerberosTicket records ticket metadata while retaining its provenance and
+// unavailable-field reasons; SSPI context data does not substitute for ticket data.
 func (r *TestReport) KerberosTicket(metadata kerberos.TicketMetadata) {
 	if r == nil {
 		return

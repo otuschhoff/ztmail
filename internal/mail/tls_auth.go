@@ -20,6 +20,8 @@ const (
 	smtpAuthSuccessCode   = 235
 )
 
+// CertificateInfo records certificate metadata and estimated classical key
+// strength; those attributes alone do not prove peer trust or authentication.
 type CertificateInfo struct {
 	Subject              string    `json:"subject"`
 	Issuer               string    `json:"issuer"`
@@ -32,6 +34,8 @@ type CertificateInfo struct {
 	ClassicalKeyStrength int       `json:"classical_key_strength_bits"`
 }
 
+// ServerVerificationInfo distinguishes issuer trust from acceptance under
+// configured TLS policy, including which explicit exceptions were actually used.
 type ServerVerificationInfo struct {
 	RootMode                  RootMode      `json:"root_mode"`
 	AnchorSHA256              string        `json:"anchor_sha256"`
@@ -46,6 +50,8 @@ type ServerVerificationInfo struct {
 	IssuerExceptionUsed       bool          `json:"issuer_exception_used"`
 }
 
+// AuthenticationResult separates TLS, client-certificate and SMTP AUTH evidence.
+// Local certificate metadata and authentication success do not prove delivery.
 type AuthenticationResult struct {
 	Method                     AuthMode               `json:"method"`
 	TLSEstablished             bool                   `json:"tls_established"`
@@ -264,6 +270,8 @@ func (r *TestReport) authenticationResult(result AuthenticationResult) {
 	}
 }
 
+// AuthenticationMethod selects the reported method, defaulting to GSSAPI.
+// Certificate methods mark Kerberos identity and credential fields inapplicable.
 func (r *TestReport) AuthenticationMethod(method AuthMode) {
 	if r == nil {
 		return

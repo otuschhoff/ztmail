@@ -31,18 +31,20 @@ Phase 10 is also complete under its approved measured-simplification scope;
 its [execution record](#phase-10-execution-record) accounts for all 37 diagnostic
 identities and the three approved fixture-only allocation dispositions.
 Phase 11 remains open. Its approved analysis-repair/formatting,
-fixed-baseline reconciliation and test-fixture assertion slices are complete;
-the complete backlog is not yet a clean full-tree gate.
+fixed-baseline reconciliation, test-fixture assertion and API-documentation
+slices are complete; the complete backlog is not yet a clean full-tree gate.
 
 **Latest lint status (2026-11-17):** the
-[approved assertion slice](#approved-test-fixture-assertion-slice-2026-11-17)
-removes the remaining **17 forcetypeassert findings** in nine test files,
-without production changes or new suppressions. Full reports now contain
-**514/510/509 findings**, with **0/0/0 fixed-baseline findings**, on
-Linux/Windows/Darwin. All three incremental gates and `make test` pass.
-The preceding reconciliation's accepted contracts and eight visible NilAway
-diagnostics remain unchanged. The user's analyzer selection, opt-in struct
-enforcement, exclusions and fixed adoption baseline are unchanged.
+[approved documentation slice](#approved-api-documentation-slice-2026-11-17)
+resolves **62 documentation findings** across 16 existing Go files, without
+executable-code, API or directive changes. Full reports now contain
+**452/448/447 findings**, with **0/0/0 fixed-baseline findings**, on
+Linux/Windows/Darwin. All three incremental gates pass.
+`make test` was last executed successfully for the preceding assertion slice;
+the documentation-only follow-on has matching comment-independent ASTs and
+directives. The preceding accepted contracts, zero forcetypeassert findings
+and eight visible NilAway diagnostics remain unchanged. The analyzer selection,
+opt-in struct enforcement, exclusions and fixed adoption baseline are unchanged.
 The [initial updated-policy reassessment](#updated-lint-policy-reassessment-2026-11-17)
 and earlier phase counts/gates remain historical evidence under their recorded
 configurations, not current clean-gate claims.
@@ -3249,6 +3251,99 @@ unchanged. The user subsequently authorized committing this slice.
 the **514/510/509 full-tree findings**. Preserve historical accepted contracts
 and keep nil-flow, complexity, error-handling and API-documentation debt visible.
 Do not silently expand this slice, weaken policy or retire the baseline.
+
+## Approved API documentation slice (2026-11-17)
+
+**Starting source:** `06a6236`, the separately authorized assertion-slice
+commit. The user then approved a documentation-only inventory of **62
+findings in 16 existing Go files**: two missing package comments and 60
+exported-declaration or constant-block comment findings. No executable change,
+API rename/removal, new file, suppression or policy adjustment was authorized.
+
+### Documentation scope
+
+- Document the CLI and internal transport packages, AD client/lease borrowing,
+  DNS-only resolution and the distinction between absent host mail and failed
+  canonical lookup.
+- Explain [Config](../internal/mail/config.go), mutable certificate/trust
+  ownership and borrowed signing-key constraints. Distinguish preparation-time
+  validation from per-operation certificate validity checks.
+- Document report configuration before callbacks, retained output errors,
+  writer-callback reentry restrictions, issue checkpoints, timing, discovery
+  copies and DNS diagnostics. Authentication, exchange and certificate metadata
+  are not described as proof of message or mailbox delivery.
+- Explain envelope quoting/null senders, host-sendmail aliases and prohibited
+  targets, canonical recipient fallback and sender-rewrite input ownership.
+- Document transport/backend security-context ownership, TLS/authentication
+  modes, root sources, CA digest selectors and platform feature errors. Add
+  individual comments to every member of the flagged constant blocks rather
+  than merely hiding missing comments through declaration grouping.
+- Describe credential loading accurately: key regular-file/permission checks
+  are distinct from PEM-bundle framing and subsequent signing-CA suitability
+  checks. Diagnostic testmail construction is explicitly separate from sending.
+
+The comments were checked against their implementations. Existing exported
+names, aliases, signatures, field/tag shapes, constants, error strings,
+ownership behavior, output schema and retry classifications are unchanged.
+No examples, executable documentation or new documentation infrastructure were
+introduced. This is not a measured optimization.
+
+### Exact lint and preservation results
+
+| Result, Linux/Windows/Darwin amd64 | Linux | Windows | Darwin |
+|---|---:|---:|---:|
+| Full findings before | 514 | 510 | 509 |
+| Approved documentation findings resolved | 62 | 62 | 62 |
+| **Final full findings** | **452** | **448** | **447** |
+| **Remaining flagged package/exported comments** | **0** | **0** | **0** |
+| Other added/removed diagnostic identities | 0 / 0 | 0 / 0 | 0 / 0 |
+| **Fixed-baseline findings** | **0** | **0** | **0** |
+| **Incremental gate** | **PASS** | **PASS** | **PASS** |
+
+Coordinate-normalized full-report comparison verifies exactly 62 removals on
+each platform and no other diagnostic changes. The five remaining revive
+findings concern three unused parameters, one builtin-name shadow and one
+error-variable name, not missing comments under the selected policy. Zero
+flagged comment findings do not certify every possible documentation surface.
+All eight NilAway diagnostics and historical accepted limitations remain visible.
+
+Validation:
+
+- All **123 tracked Go files** pass comment-independent AST comparison against
+  the committed baseline. Position normalization retains absent-versus-present
+  token distinctions, including type-alias identity; it does not normalize
+  expressions, declaration structure or literal values. Compiler/lint directives
+  are compared separately and are identical.
+- The checker passes **seven positive/negative controls**: added ordinary
+  comments are accepted; changed alias identity, literal value, nil-versus-empty
+  initialization, signature, lint directive and build constraint are rejected.
+- Local `go doc -all` renders both the public and internal APIs successfully.
+  Both configured formatters produce an empty diff across all 123 tracked Go
+  files; `git diff --check` passes.
+- All three uncapped full/gate analyses complete with the same **37 enabled
+  linters**. Configuration, exclusions, native/test coverage, dependencies,
+  build/lint entrypoints and baseline
+  `10f974b02c984122789c558e1ee594b49d1297cd` remain unchanged.
+- Hash checks restrict Go-source changes to the exact 16 approved files; all
+  tests and unrelated user ignore/editor files are unchanged. Original/final
+  source, the per-occurrence ledger, checker/controls, rendered documentation
+  and complete analysis evidence are retained in the session.
+
+The preceding assertion commit passed the actual `make test`, including its
+full shuffled race suite and vet. Those application tests were not repeated
+for this comments-only slice: AST/directive equivalence proves executable
+source preservation, while the lint matrix still compiles its configured
+platform/tag/test surfaces. There is no new runtime, coverage, benchmark,
+fuzzing, live DNS/AD or native-platform certification claim.
+
+**Re-evaluation:** all 62 approved documentation findings are resolved without
+collateral diagnostic changes or suppressions. The user subsequently authorized
+committing this slice. No push, tag or release.
+
+**Next boundary:** continue Phase 11 through approved bounded inventories of
+the **452/448/447 full-tree findings**, including error handling, shadowing,
+complexity and visible nil-flow debt. The clean incremental gates do not
+authorize baseline retirement, hidden debt or behavioral changes.
 
 ## Reusable task prompt
 

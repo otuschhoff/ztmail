@@ -162,6 +162,8 @@ func equivalentStrength(bits int) string {
 	return fmt.Sprintf("~%dbit", bits)
 }
 
+// TLS records negotiated transport and peer-certificate observations, separating
+// validity and estimated classical strength from SMTP authentication or delivery.
 func (r *TestReport) TLS(state tls.ConnectionState) {
 	if r == nil {
 		return

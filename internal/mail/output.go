@@ -21,6 +21,8 @@ type OutputWriter struct {
 	err    error
 }
 
+// TrackOutput reuses an existing tracker or wraps writer to retain write failures.
+// A nil writer is treated as io.Discard.
 func TrackOutput(writer io.Writer) *OutputWriter {
 	if tracked, ok := writer.(*OutputWriter); ok {
 		return tracked
@@ -48,6 +50,7 @@ func (w *OutputWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// OutputError returns the first retained write failure without clearing it.
 func (w *OutputWriter) OutputError() error {
 	w.mu.Lock()
 	err := w.err

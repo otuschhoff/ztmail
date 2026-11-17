@@ -15,6 +15,9 @@ const (
 	tlsOff      = "off"
 )
 
+// Config selects relay, authentication, TLS trust and diagnostic behavior for
+// one submission or no-email probe. PrepareAuthentication copies certificate
+// metadata and trust input; its signing key remains borrowed.
 type Config struct {
 	Relay, Hello, SPN, From, TLSMode string
 	Port                             int

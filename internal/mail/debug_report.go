@@ -19,6 +19,7 @@ import (
 
 const noDCResponseLatencies = "No completed DC response latencies observed."
 
+// Value records or replaces a named value for the final report snapshot.
 func (r *TestReport) Value(key, value string) {
 	if r == nil {
 		return
@@ -28,12 +29,15 @@ func (r *TestReport) Value(key, value string) {
 	r.values[key] = value
 }
 
+// EnableDebug enables detailed timing and discovery reports; call it before
+// reporting starts or SDK callbacks can run.
 func (r *TestReport) EnableDebug() {
 	if r != nil {
 		r.debug = true
 	}
 }
 
+// Trace records completed SDK trace events and their local completion times.
 func (r *TestReport) Trace(_ context.Context, event observe.TraceEvent) {
 	if event.Phase != observe.TraceCompleted {
 		return
@@ -44,6 +48,8 @@ func (r *TestReport) Trace(_ context.Context, event observe.TraceEvent) {
 	r.traceEnds = append(r.traceEnds, time.Now())
 }
 
+// Inventory retains copied discovery endpoints and addresses so the SDK may
+// reuse its callback slices after this call returns.
 func (r *TestReport) Inventory(event discovery.InventoryEvent) {
 	// SDK callback slices belong to the invocation, not to the report.
 	event = cloneInventoryEvent(event)
@@ -75,6 +81,8 @@ func appendDCAddresses(endpoint *discovery.Endpoint, addresses []netip.Addr) {
 	}
 }
 
+// Measure returns a callback to record elapsed time when a step ends.
+// Credential prompt durations are retained even when debug timing is disabled.
 func (r *TestReport) Measure(step string) func() {
 	started := time.Now()
 	return func() {
@@ -107,6 +115,7 @@ func (r *TestReport) Measure(step string) func() {
 	}
 }
 
+// MarkPasswordPrompted records interactive credential acquisition for the report.
 func (r *TestReport) MarkPasswordPrompted() {
 	if r == nil {
 		return

@@ -20,12 +20,16 @@ import (
 // be confirmed. Retrying automatically can produce duplicate messages.
 var ErrDeliveryUncertain = mail.ErrDeliveryUncertain
 
+// TLSMode selects STARTTLS, TLS from connection establishment or unencrypted SMTP.
 type TLSMode string
 
 const (
+	// TLSRequired requires STARTTLS and refuses an unencrypted submission.
 	TLSRequired TLSMode = "required"
+	// TLSImplicit starts TLS immediately; callers must select an appropriate port.
 	TLSImplicit TLSMode = "implicit"
-	TLSOff      TLSMode = "off"
+	// TLSOff explicitly disables transport confidentiality.
+	TLSOff TLSMode = "off"
 )
 
 type (
@@ -48,18 +52,29 @@ type (
 )
 
 const (
-	AuthGSSAPI          = mail.AuthGSSAPI
-	AuthMTLS            = mail.AuthMTLS
-	AuthMTLSExternal    = mail.AuthMTLSExternal
-	RootsSystem         = mail.RootsSystem
-	RootsAppend         = mail.RootsAppend
-	RootsReplace        = mail.RootsReplace
+	// AuthGSSAPI uses Kerberos mutual authentication and GSSAPI SASL negotiation.
+	AuthGSSAPI = mail.AuthGSSAPI
+	// AuthMTLS uses a TLS client certificate without an SMTP AUTH exchange.
+	AuthMTLS = mail.AuthMTLS
+	// AuthMTLSExternal additionally requires SMTP AUTH EXTERNAL confirmation.
+	AuthMTLSExternal = mail.AuthMTLSExternal
+	// RootsSystem uses the platform's system roots without custom CA certificates.
+	RootsSystem = mail.RootsSystem
+	// RootsAppend augments system roots with configured CA certificates.
+	RootsAppend = mail.RootsAppend
+	// RootsReplace uses only configured CA certificates.
+	RootsReplace = mail.RootsReplace
+	// CACertificateSHA256 matches the complete DER-encoded CA certificate.
 	CACertificateSHA256 = mail.CACertificateSHA256
-	CASPKISHA256        = mail.CASPKISHA256
+	// CASPKISHA256 matches the CA certificate's SubjectPublicKeyInfo.
+	CASPKISHA256 = mail.CASPKISHA256
 )
 
+// ErrTLSFeatureUnavailable marks trust-policy features unsupported on this platform.
 var ErrTLSFeatureUnavailable = mail.ErrTLSFeatureUnavailable
 
+// ParseCASelector parses a 32-byte hexadecimal SHA-256 digest, allowing colons.
+// It rejects unknown kinds, invalid encoding and incorrect digest lengths.
 func ParseCASelector(kind CASelectorKind, value string) (CASelector, error) {
 	return mail.ParseCASelector(kind, value)
 }

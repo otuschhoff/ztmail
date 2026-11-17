@@ -31,6 +31,8 @@ func warn(o options, log io.Writer, err error) {
 	}
 }
 
+// SecurityContext owns one GSSAPI mutual-authentication and SASL negotiation.
+// Its caller must close it after authentication or any intervening failure.
 type SecurityContext interface {
 	Start() ([]byte, error)
 	Step([]byte) ([]byte, bool, error)
@@ -38,10 +40,14 @@ type SecurityContext interface {
 	Close() error
 }
 
+// Resolver supplies relay addresses under the caller's DNS policy.
+// Delivery borrows the resolver and does not close its owner.
 type Resolver interface {
 	Resolve(context.Context, string) ([]netip.Addr, error)
 }
 
+// Backend extends relay resolution with per-submission GSSAPI contexts.
+// Certificate authentication only requires Resolver.
 type Backend interface {
 	Resolver
 	NewSecurityContext(context.Context, string, *tls.ConnectionState) (SecurityContext, error)

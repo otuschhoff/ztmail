@@ -16,6 +16,9 @@ import (
 	"time"
 )
 
+// PrepareAuthentication validates authentication/trust settings and copies
+// mutable certificate metadata and trust input. The signing key stays borrowed
+// and must remain immutable and concurrency-safe; validity is checked per operation.
 func PrepareAuthentication(c Config) (Config, error) {
 	if c.Auth == "" {
 		c.Auth = AuthGSSAPI
@@ -113,6 +116,8 @@ func validateClientCertificate(cert *tls.Certificate, now time.Time) error {
 	return nil
 }
 
+// LoadClientCertificate reads a PEM certificate chain and matching signing key.
+// The key must be a regular file, with no group/world access on non-Windows systems.
 func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
 	certPEM, err := os.ReadFile(certPath)
 	if err != nil {
@@ -142,6 +147,9 @@ func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
 	return cloneClientCertificate(&cert)
 }
 
+// LoadServerCAs returns owned DER bytes from a nonempty certificate-only PEM
+// bundle, rejecting malformed entries and extraneous non-certificate content.
+// Signing-CA suitability is checked later when preparing trust.
 func LoadServerCAs(path string) ([][]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

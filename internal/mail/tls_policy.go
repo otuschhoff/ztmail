@@ -13,34 +13,48 @@ import (
 	"time"
 )
 
+// AuthMode selects Kerberos, TLS-only client-certificate or SASL EXTERNAL authentication.
 type AuthMode string
 
 const (
-	AuthGSSAPI       AuthMode = "gssapi"
-	AuthMTLS         AuthMode = "mtls"
+	// AuthGSSAPI uses Kerberos mutual authentication and GSSAPI SASL negotiation.
+	AuthGSSAPI AuthMode = "gssapi"
+	// AuthMTLS uses a TLS client certificate without an SMTP AUTH exchange.
+	AuthMTLS AuthMode = "mtls"
+	// AuthMTLSExternal additionally requires SMTP AUTH EXTERNAL confirmation.
 	AuthMTLSExternal AuthMode = "mtls-external"
 )
 
+// RootMode selects which root certificates participate in server verification.
 type RootMode string
 
 const (
-	RootsSystem  RootMode = "system"
-	RootsAppend  RootMode = "append"
+	// RootsSystem uses the platform's system roots without custom CA certificates.
+	RootsSystem RootMode = "system"
+	// RootsAppend augments system roots with configured CA certificates.
+	RootsAppend RootMode = "append"
+	// RootsReplace uses only configured CA certificates.
 	RootsReplace RootMode = "replace"
 )
 
+// CASelectorKind selects complete-certificate or public-key SHA-256 matching.
 type CASelectorKind string
 
 const (
+	// CACertificateSHA256 matches the complete DER-encoded CA certificate.
 	CACertificateSHA256 CASelectorKind = "certificate-sha256"
-	CASPKISHA256        CASelectorKind = "spki-sha256"
+	// CASPKISHA256 matches the CA certificate's SubjectPublicKeyInfo.
+	CASPKISHA256 CASelectorKind = "spki-sha256"
 )
 
+// CASelector identifies a CA by a certificate or public-key SHA-256 digest.
 type CASelector struct {
 	Kind   CASelectorKind
 	Digest [sha256.Size]byte
 }
 
+// ServerTrust configures root sources, CA allow/deny restrictions and explicit
+// verification exceptions. Deny rules and normal hostname checks remain enforced.
 type ServerTrust struct {
 	Mode                            RootMode
 	Certificates                    [][]byte
@@ -49,8 +63,12 @@ type ServerTrust struct {
 	InsecureAllowUnverifiableIssuer bool
 }
 
+// ErrTLSFeatureUnavailable marks a trust-policy feature unsupported by the
+// current platform, such as expiry grace with native system/append roots.
 var ErrTLSFeatureUnavailable = errors.New("TLS feature unavailable on this platform")
 
+// ParseCASelector parses a 32-byte hexadecimal SHA-256 digest, allowing colons.
+// Unknown selector kinds and invalid digest lengths or encoding are rejected.
 func ParseCASelector(kind CASelectorKind, value string) (CASelector, error) {
 	if kind != CACertificateSHA256 && kind != CASPKISHA256 {
 		return CASelector{}, errors.New("invalid CA selector kind")

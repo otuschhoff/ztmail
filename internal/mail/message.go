@@ -12,6 +12,8 @@ import (
 
 const contentTypeHeader = "Content-Type"
 
+// EnvelopeAddress parses one mailbox, qualifying simple local names with domain
+// and restoring SMTP quoting. With allowNull, "<>" becomes an empty reverse path.
 func EnvelopeAddress(s, domain string, allowNull bool) (string, error) {
 	if strings.ContainsAny(s, "\r\n\x00") {
 		return "", errors.New("address contains a forbidden control character")
@@ -113,10 +115,14 @@ func PrepareMessageBytes(data []byte, args []string, domain string, fromHeaders 
 	return prepareMessageBytes(data, args, domain, fromHeaders, false)
 }
 
+// PrepareLocalMessage prepares message input for host sendmail, allowing simple
+// local aliases while rejecting file, pipe and include recipients.
 func PrepareLocalMessage(in io.Reader, args []string, fromHeaders, ignoreDots bool) ([]byte, []string, error) {
 	return prepareMessage(in, args, "", fromHeaders, ignoreDots, true)
 }
 
+// LocalEnvelopeAddress accepts a simple local alias or mailbox for host sendmail,
+// rejecting control characters and file, pipe or include targets.
 func LocalEnvelopeAddress(s string) (string, error) {
 	if strings.ContainsAny(s, "\r\n\x00/|:") {
 		return "", errors.New(
@@ -316,6 +322,8 @@ func normalizeRecipients(recipients []string, domain string, local bool) ([]stri
 	return envelope, nil
 }
 
+// RecipientFallback preserves nonempty recipients or selects the canonical AD
+// mailbox as the sole recipient. It fails when no canonical fallback is available.
 func RecipientFallback(recipients []string, canonical, domain string) ([]string, error) {
 	if len(recipients) > 0 {
 		return recipients, nil
@@ -332,6 +340,8 @@ func RecipientFallback(recipients []string, canonical, domain string) ([]string,
 	return []string{address}, nil
 }
 
+// ApplySender chooses an explicit or canonical sender and rewrites sender headers.
+// Explicit "<>" returns the original message with an empty reverse path.
 func ApplySender(message []byte, explicit, canonical, domain string) ([]byte, string, error) {
 	if explicit == "<>" {
 		return message, "", nil
@@ -351,6 +361,9 @@ func ApplySender(message []byte, explicit, canonical, domain string) ([]byte, st
 	return rewritten, envelope, err
 }
 
+// RewriteSender replaces From and existing Sender fields with a single bare
+// mailbox, preserving body bytes and leaving input untouched. Malformed headers
+// or a missing header/body separator produce an error.
 func RewriteSender(message []byte, sender string) ([]byte, error) {
 	spec, err := bareMailboxSpec(sender)
 	if err != nil {

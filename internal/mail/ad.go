@@ -1,3 +1,5 @@
+// Package mail implements message preparation, authenticated SMTP submission
+// and diagnostic reporting for ztmail.
 package mail
 
 import (
@@ -19,15 +21,19 @@ import (
 
 const ldapCleanupTimeout = 5 * time.Second
 
+// ADBackend borrows an AD client for DNS and a credential lease for GSSAPI.
+// The owner must keep both alive until submission and security-context cleanup end.
 type ADBackend struct {
 	Client *adclient.Client
 	Lease  *kerberos.Lease
 }
 
+// ADResolver borrows an AD client for DNS without requiring a credential lease.
 type ADResolver struct {
 	Client *adclient.Client
 }
 
+// Resolve uses the borrowed client's DNS policy without acquiring GSSAPI credentials.
 func (s ADResolver) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	return (&ADBackend{
 		Client: s.Client,
@@ -35,6 +41,8 @@ func (s ADResolver) Resolve(ctx context.Context, host string) ([]netip.Addr, err
 	}).Resolve(ctx, host)
 }
 
+// CanonicalMailbox carries a canonical AD address or identifies a computer
+// account without mail, distinguishing that outcome from a failed lookup.
 type CanonicalMailbox struct {
 	Address         string
 	HostWithoutMail bool
@@ -208,6 +216,7 @@ func LookupCanonicalMail(
 	return CanonicalMail(ctx, racer.WithSearchOptions(policy), identity)
 }
 
+// Resolve returns addresses from the borrowed AD client's DNS service.
 func (s *ADBackend) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	dns, err := s.Client.DNS()
 	if err != nil {
