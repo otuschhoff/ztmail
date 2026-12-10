@@ -59,6 +59,6 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           stamp=$(date -u +%Y%m%d-%H%M%S)
           sha=$(git rev-parse HEAD | cut -c1-7)
-          version=$(sed -n 's/^const semver = "\([^"]*\)"$/\1/p' cmd/ztmail/version.go)
+          version=$(sed -nE 's/^[[:space:]]*(const[[:space:]]+)?semver[[:space:]]*=[[:space:]]*"([^"]+)".*$/\2/p' cmd/ztmail/version.go)
           go build -trimpath -ldflags "-X main.buildTime=$stamp -X main.commitSHA=$sha" -o "ztmail-smoke$suffix" ./cmd/ztmail
           test "$("./ztmail-smoke$suffix" --version)" = "$version+$stamp.$sha"

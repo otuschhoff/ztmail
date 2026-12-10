@@ -107,7 +107,7 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 		credentials.CCache, err = kerberos.ResolveFileCCache(o.ccache)
 	}
 	if err != nil {
-		return credentials, err
+		return credentials, err //nolint:wrapcheck // Preserve keytab/ccache path resolution error identity and diagnostics.
 	}
 	if credentials.Principal != "" && !strings.Contains(credentials.Principal, "@") {
 		credentials.Principal += "@" + o.realm

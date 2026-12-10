@@ -61,7 +61,7 @@ func CanonicalMail(
 		return CanonicalMailbox{
 			Address:         address,
 			HostWithoutMail: false,
-		}, mailErr
+		}, mailErr //nolint:wrapcheck // Preserve directory.CanonicalMail error identity and text.
 	}
 	host, err := directory.HasObjectClass(entry, "computer")
 	if err != nil {
@@ -73,7 +73,7 @@ func CanonicalMail(
 			Address:         "",
 		}, nil
 	}
-	return CanonicalMailbox{}, mailErr
+	return CanonicalMailbox{}, mailErr //nolint:wrapcheck // Preserve directory.ErrMissingAttribute identity and text.
 }
 
 // LookupCanonicalMail optionally races mailbox reads without taking ownership of client.

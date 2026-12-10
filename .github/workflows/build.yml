@@ -45,7 +45,7 @@ jobs:
           if [[ ! -f "$version_file" ]]; then
             version_file=source/version.go
           fi
-          version=$(sed -n 's/^const semver = "\([^"]*\)"$/\1/p' "$version_file")
+          version=$(sed -nE 's/^[[:space:]]*(const[[:space:]]+)?semver[[:space:]]*=[[:space:]]*"([^"]+)".*$/\2/p' "$version_file")
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Could not read the semantic version from version.go."
             exit 1

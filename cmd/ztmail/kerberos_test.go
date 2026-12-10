@@ -264,6 +264,7 @@ func TestCredentialOptions(t *testing.T) {
 func TestExternalCacheIsReadOnlyAndIgnoresKrbConfig(t *testing.T) {
 	t.Setenv("KRB5_CONFIG", filepath.Join(t.TempDir(), "missing.conf"))
 	dir := t.TempDir()
+	// #nosec G302 -- 0700 owner-only directory is required by adbind/ad ccache parent safety checks.
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

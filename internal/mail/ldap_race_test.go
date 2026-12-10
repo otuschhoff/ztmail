@@ -37,7 +37,7 @@ type ldapRaceFixture struct {
 	t              *testing.T
 	owner          *adclient.Client
 	locator        *discovery.Locator
-	servers        []*adtest.Server
+	addrs          []string
 	identity       kerberos.Identity
 	validity       context.Context
 	dials          atomic.Int32
@@ -151,8 +151,8 @@ func (c *ldapRaceContext) DeleteSecContext() error {
 
 // bridgeStartTLS accepts one LDAP StartTLS ExtendedRequest on clientSide,
 // replies with a success ExtendedResponse, and then splices the upgraded TLS
-// stream directly to an adtest.Server (which speaks direct LDAPS).
-func (f *ldapRaceFixture) bridgeStartTLS(ctx context.Context, srv *adtest.Server, network, address string) (net.Conn, error) {
+// stream directly to an adtest.Server's loopback TCP listener (which speaks LDAPS).
+func (f *ldapRaceFixture) bridgeStartTLS(ctx context.Context, addr string) (net.Conn, error) {
 	clientSide, shimSide := net.Pipe()
 	f.workers.Go(func() {
 		defer closeMailTest(f.t, shimSide)
@@ -171,7 +171,8 @@ func (f *ldapRaceFixture) bridgeStartTLS(ctx context.Context, srv *adtest.Server
 		if _, err := shimSide.Write(reply); err != nil {
 			return
 		}
-		backend, err := srv.DialContext(context.WithoutCancel(ctx), network, address)
+		var dialer net.Dialer
+		backend, err := dialer.DialContext(context.WithoutCancel(ctx), "tcp", addr)
 		if err != nil {
 			return
 		}
@@ -180,9 +181,11 @@ func (f *ldapRaceFixture) bridgeStartTLS(ctx context.Context, srv *adtest.Server
 		wg.Go(func() {
 			_, _ = io.Copy(backend, shimSide)
 			_ = backend.Close()
+			_ = shimSide.Close()
 		})
 		_, _ = io.Copy(shimSide, backend)
 		_ = shimSide.Close()
+		_ = backend.Close()
 		wg.Wait()
 	})
 	return clientSide, nil
@@ -319,7 +322,7 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 		entered: make(chan int, 16), release: make(chan struct{}), winner: make(chan struct{}), winnerRows: 1,
 	}
 	var caBundle bytes.Buffer
-	f.servers = make([]*adtest.Server, 8)
+	f.addrs = make([]string, 8)
 	for i := range 8 {
 		index := i
 		srv := adtest.New(t, adtest.Options{
@@ -328,7 +331,7 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 				return f.handleSearch(ctx, index, q)
 			},
 		})
-		f.servers[index] = srv
+		f.addrs[index] = srv.Listen()
 		caBundle.Write(srv.CACertPEM())
 	}
 	trust, err := adclient.NewTrustFromPEM(adclient.TrustPolicy{}, caBundle.Bytes())
@@ -360,7 +363,7 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 				return nil, fmt.Errorf("unexpected fixture target %q", address)
 			}
 			f.dials.Add(1)
-			return f.bridgeStartTLS(ctx, f.servers[index-1], network, address)
+			return f.bridgeStartTLS(ctx, f.addrs[index-1])
 		},
 	})
 	if err != nil {

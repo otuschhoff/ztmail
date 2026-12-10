@@ -78,6 +78,8 @@ func enctypeStrength(value kerberos.EnctypeMetadata) (int, string) {
 		return value.NominalKeyBits.Value, equivalentStrength(value.NominalKeyBits.Value)
 	case kerberos.EnctypeStrengthLegacy:
 		return 0, "Legacy / not rated"
+	case kerberos.EnctypeStrengthUnknown:
+		return 0, fmt.Sprintf("Unavailable (unsupported enctype %d)", value.ID.Value)
 	default:
 		return 0, fmt.Sprintf("Unavailable (unsupported enctype %d)", value.ID.Value)
 	}
