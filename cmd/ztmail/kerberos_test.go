@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-ldap/ldap/v3"
 	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
@@ -366,7 +365,7 @@ func TestOptimisticDNSNeedsNoProbeZoneForSubmission(t *testing.T) {
 
 type fakeDirectory struct {
 	t        *testing.T
-	requests []*ldap.SearchRequest
+	requests []adclient.SearchRequest
 	entries  []adclient.Entry
 	err      error
 }
@@ -379,30 +378,30 @@ func attribute(name string, values ...string) adldap.Attribute {
 	return a
 }
 
-func (f *fakeDirectory) Search(ctx context.Context, request *ldap.SearchRequest) ([]adclient.Entry, error) {
+func (f *fakeDirectory) Query(ctx context.Context, request adclient.SearchRequest) ([]adclient.Entry, error) {
 	if request.BaseDN != "" {
-		return f.SearchWithOptions(ctx, request, adclient.SearchOptions{SingleNamingContext: true})
+		return f.QueryWithOptions(ctx, request, adclient.SearchOptions{SingleNamingContext: true})
 	}
 	f.requests = append(f.requests, request)
-	if request.BaseDN != "" || request.Scope != ldap.ScopeBaseObject || len(request.Controls) != 0 {
-		f.t.Fatal("only unscoped RootDSE may use Search")
+	if request.BaseDN != "" || request.Scope != adclient.ScopeBaseObject || len(request.Controls) != 0 {
+		f.t.Fatal("only unscoped RootDSE may use Query")
 	}
 	return []adclient.Entry{{Attributes: []adldap.Attribute{attribute("defaultNamingContext", "DC=corp,DC=example")}}}, nil
 }
 
-func (f *fakeDirectory) SearchWithOptions(_ context.Context, request *ldap.SearchRequest, operationOptions adclient.SearchOptions) ([]adclient.Entry, error) {
+func (f *fakeDirectory) QueryWithOptions(_ context.Context, request adclient.SearchRequest, operationOptions adclient.SearchOptions) ([]adclient.Entry, error) {
 	f.requests = append(f.requests, request)
 	if !operationOptions.SingleNamingContext {
 		f.t.Fatal("canonical-user lookup must stay in the selected naming context")
 	}
-	if request.BaseDN != "DC=corp,DC=example" || request.SizeLimit != 2 || request.Scope != ldap.ScopeWholeSubtree {
+	if request.BaseDN != "DC=corp,DC=example" || request.SizeLimit != 2 || request.Scope != adclient.ScopeWholeSubtree {
 		f.t.Fatalf("unbounded or guessed LDAP search: %+v", request)
 	}
 	return f.entries, f.err
 }
 
 func (f *fakeDirectory) FindUnique(ctx context.Context, selector directory.Selector, attributes []string) (*adclient.Entry, error) {
-	root, err := directory.RootDSE(ctx, f)
+	root, err := directory.RootDSEQuery(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +409,7 @@ func (f *fakeDirectory) FindUnique(ctx context.Context, selector directory.Selec
 	if err != nil {
 		return nil, err
 	}
-	return directory.FindUnique(ctx, f, base, selector, attributes)
+	return directory.FindUniqueQuery(ctx, f, base, selector, attributes)
 }
 
 func TestCanonicalMailUsesAuthenticatedIdentity(t *testing.T) {
@@ -430,7 +429,7 @@ func TestCanonicalMailUsesAuthenticatedIdentity(t *testing.T) {
 		{"bad-mail", []adclient.Entry{{Attributes: []adldap.Attribute{attribute("mail", "bad\n@example.com")}}}, nil, "", true},
 		{"failed-search", nil, errors.New("LDAP failed"), "", true},
 		{"referral-rejected", nil, adclient.ErrReferralRejected, "", true},
-		{"unsupported-control", nil, ldap.NewError(ldap.LDAPResultUnavailableCriticalExtension, errors.New("critical control unsupported")), "", true},
+		{"unsupported-control", nil, adclient.NewResultError(adclient.ResultUnavailableCriticalExtension, errors.New("critical control unsupported")), "", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for i := range tt.entries {
@@ -469,4 +468,4 @@ func TestIdentityFilter(t *testing.T) {
 	}
 }
 
-var _ directory.Searcher = (*fakeDirectory)(nil)
+var _ directory.Querier = (*fakeDirectory)(nil)

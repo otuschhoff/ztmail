@@ -29,8 +29,8 @@ github.com/jedib0t/go-pretty/v6 v6.8.3 h1:yVSk5aemoYHCvcrtqyXklwqcgHQIQzmy/oUzFl
 github.com/jedib0t/go-pretty/v6 v6.8.3/go.mod h1:YwC5CE4fJ1HFUDeivSV1r//AmANFHyqczZk+U6BDALU=
 github.com/mattn/go-runewidth v0.0.16 h1:E5ScNMtiwvlvB5paMFdw9p4kSQzbXFikJ5SQO6TULQc=
 github.com/mattn/go-runewidth v0.0.16/go.mod h1:Jdepj2loyihRzMpdS35Xk/zdY8IAYHsh153qUoGf23w=
-github.com/otuschhoff/adbind/ad v0.19.2 h1:UuiB4StAW94Sl3+f+azSF2X2A8E9TrZwPydbGBRKX4g=
-github.com/otuschhoff/adbind/ad v0.19.2/go.mod h1:a/Ewm5Z6yyyANyAjz9judJ2vzfAOx2Tkn8ZUFb/kTBo=
+github.com/otuschhoff/adbind/ad v0.19.4 h1:3hgi3SJbtM45ZJ4aTE2s0rzPRyPjCeV8fAfqPD8Ksx4=
+github.com/otuschhoff/adbind/ad v0.19.4/go.mod h1:a/Ewm5Z6yyyANyAjz9judJ2vzfAOx2Tkn8ZUFb/kTBo=
 github.com/otuschhoff/gokrb5/v9 v9.0.1 h1:5UPjZhJG4e7zqaBaY2yiOLPtMKzM+tc11un/MxCsDX4=
 github.com/otuschhoff/gokrb5/v9 v9.0.1/go.mod h1:907CU5AhLK8Stpwj55G7fKdLugXmTrUBdbQIVhwqUN0=
 github.com/rivo/uniseg v0.2.0/go.mod h1:J6wj4VEh+S6ZtnVlnTBMWIodfgj8LQOQFoIToxlJtxc=

@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-ldap/ldap/v3"
-
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
@@ -20,15 +18,15 @@ type uniqueFixture struct {
 	rows     []adclient.Entry
 	err      error
 	calls    int
-	requests []*ldap.SearchRequest
+	requests []adclient.SearchRequest
 }
 
 func (f *uniqueFixture) FindUnique(ctx context.Context, selector directory.Selector, attributes []string) (*adclient.Entry, error) {
 	f.calls++
-	return directory.FindUnique(ctx, f, "DC=example,DC=test", selector, attributes)
+	return directory.FindUniqueQuery(ctx, f, "DC=example,DC=test", selector, attributes)
 }
 
-func (f *uniqueFixture) Search(_ context.Context, request *ldap.SearchRequest) ([]adclient.Entry, error) {
+func (f *uniqueFixture) Query(_ context.Context, request adclient.SearchRequest) ([]adclient.Entry, error) {
 	f.requests = append(f.requests, request)
 	return f.rows, f.err
 }

@@ -104,17 +104,7 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 		credentials.Keytab, err = filepath.Abs(o.keytab)
 	}
 	if credentials.Source == kerberos.SourceCCache {
-		override := o.ccache
-		if after, ok := strings.CutPrefix(override, "FILE:"); ok && after != "" && !filepath.IsAbs(after) {
-			if abs, absErr := filepath.Abs(after); absErr == nil {
-				override = "FILE:" + abs
-			}
-		} else if override != "" && !strings.Contains(override, ":") && !filepath.IsAbs(override) {
-			override, err = filepath.Abs(override)
-		}
-		if err == nil {
-			credentials.CCache, err = kerberos.ResolveFileCCache(override)
-		}
+		credentials.CCache, err = kerberos.ResolveFileCCache(o.ccache)
 	}
 	if err != nil {
 		return credentials, err

@@ -1,18 +1,12 @@
 package mail
 
 import (
+	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/netip"
 	"reflect"
@@ -24,14 +18,18 @@ import (
 	"testing"
 	"time"
 
-	ber "github.com/go-asn1-ber/asn1-ber"
-	"github.com/go-ldap/ldap/v3"
-
 	"github.com/otuschhoff/adbind/ad/adclient"
+	"github.com/otuschhoff/adbind/ad/adtest"
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/discovery"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	adldap "github.com/otuschhoff/adbind/ad/ldap"
+	"github.com/otuschhoff/adbind/ad/schema"
+)
+
+const (
+	ldapDomainScopeControlOID = "1.2.840.113556.1.4.1339"
+	ldapPagingControlOID      = "1.2.840.113556.1.4.319"
 )
 
 // These public-SDK fixtures use toy SASL contexts, not real Kerberos credentials.
@@ -39,8 +37,8 @@ type ldapRaceFixture struct {
 	t              *testing.T
 	owner          *adclient.Client
 	locator        *discovery.Locator
+	servers        []*adtest.Server
 	identity       kerberos.Identity
-	tls            *tls.Config
 	validity       context.Context
 	dials          atomic.Int32
 	roots          atomic.Int32
@@ -151,211 +149,167 @@ func (c *ldapRaceContext) DeleteSecContext() error {
 	return nil
 }
 
-func ldapEnvelope(id int64, operation *ber.Packet) *ber.Packet {
-	message := ber.NewSequence("")
-	message.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, id, ""))
-	message.AppendChild(operation)
-	return message
-}
-
-func ldapReply(id int64, tag ber.Tag, code int64, token string) *ber.Packet {
-	result := ber.Encode(ber.ClassApplication, ber.TypeConstructed, tag, nil, "")
-	result.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagEnumerated, code, ""))
-	result.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", ""))
-	result.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", ""))
-	if token != "" {
-		result.AppendChild(ber.NewString(ber.ClassContext, ber.TypePrimitive, 7, token, ""))
-	}
-	return ldapEnvelope(id, result)
-}
-
-func ldapAttributeEntry(id int64, dn, name string, values ...string) []byte {
-	entry := ber.Encode(ber.ClassApplication, ber.TypeConstructed, 4, nil, "")
-	entry.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, dn, ""))
-	attributes := ber.NewSequence("")
-	attribute := ber.NewSequence("")
-	attribute.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, name, ""))
-	set := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSet, nil, "")
-	for _, value := range values {
-		set.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, value, ""))
-	}
-	attribute.AppendChild(set)
-	attributes.AppendChild(attribute)
-	entry.AppendChild(attributes)
-	return ldapEnvelope(id, entry).Bytes()
-}
-
-func (f *ldapRaceFixture) serve(raw net.Conn, index int) {
-	defer closeMailTest(f.t, raw)
-	if err := raw.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
-		if !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, net.ErrClosed) {
-			f.t.Error(err)
+// bridgeStartTLS accepts one LDAP StartTLS ExtendedRequest on clientSide,
+// replies with a success ExtendedResponse, and then splices the upgraded TLS
+// stream directly to an adtest.Server (which speaks direct LDAPS).
+func (f *ldapRaceFixture) bridgeStartTLS(ctx context.Context, srv *adtest.Server, network, address string) (net.Conn, error) {
+	clientSide, shimSide := net.Pipe()
+	f.workers.Go(func() {
+		defer closeMailTest(f.t, shimSide)
+		msgID, ok := readStartTLSRequest(shimSide)
+		if !ok {
+			return
 		}
-		return
-	}
-	request, err := ber.ReadPacket(raw)
-	if err != nil || request.Children[1].Tag != 23 {
-		return
-	}
-	startTLSID, startTLSIDOK := request.Children[0].Value.(int64)
-	if !startTLSIDOK {
-		f.t.Errorf("LDAP StartTLS message ID has type %T, want int64", request.Children[0].Value)
-		return
-	}
-	if _, err := raw.Write(ldapReply(startTLSID, 24, 0, "").Bytes()); err != nil {
-		return
-	}
-	stream := tls.Server(raw, f.tls)
-	if err := stream.Handshake(); err != nil {
-		return
-	}
-	for i, token := range []string{"mutual", "layers", ""} {
-		request, err := ber.ReadPacket(stream)
+		reply := []byte{
+			0x30, 0x0c,
+			0x02, 0x01, msgID,
+			0x78, 0x07,
+			0x0a, 0x01, 0x00,
+			0x04, 0x00,
+			0x04, 0x00,
+		}
+		if _, err := shimSide.Write(reply); err != nil {
+			return
+		}
+		backend, err := srv.DialContext(context.WithoutCancel(ctx), network, address)
 		if err != nil {
 			return
 		}
-		if request.Children[1].Tag != 0 {
-			f.t.Error("expected LDAP SASL bind")
-			return
-		}
-		code := int64(14)
-		if i == 2 {
-			code = 0
-		}
-		bindID, bindIDOK := request.Children[0].Value.(int64)
-		if !bindIDOK {
-			f.t.Errorf("LDAP bind message ID has type %T, want int64", request.Children[0].Value)
-			return
-		}
-		if _, err := stream.Write(ldapReply(bindID, 1, code, token).Bytes()); err != nil {
-			return
-		}
+		defer closeMailTest(f.t, backend)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			_, _ = io.Copy(backend, shimSide)
+			_ = backend.Close()
+		})
+		_, _ = io.Copy(shimSide, backend)
+		_ = shimSide.Close()
+		wg.Wait()
+	})
+	return clientSide, nil
+}
+
+func readStartTLSRequest(r io.Reader) (byte, bool) {
+	var tag [1]byte
+	if _, err := io.ReadFull(r, tag[:]); err != nil || tag[0] != 0x30 {
+		return 0, false
 	}
+	length, ok := readBERLength(r)
+	if !ok || length < 5 || length > 1024 {
+		return 0, false
+	}
+	body := make([]byte, length)
+	if _, err := io.ReadFull(r, body); err != nil {
+		return 0, false
+	}
+	// Expect INTEGER (1-byte msgID) followed by [APPLICATION 23] ExtendedRequest.
+	if body[0] != 0x02 || body[1] != 0x01 || body[3] != 0x77 {
+		return 0, false
+	}
+	return body[2], true
+}
+
+func readBERLength(r io.Reader) (int, bool) {
+	var first [1]byte
+	if _, err := io.ReadFull(r, first[:]); err != nil {
+		return 0, false
+	}
+	if first[0] < 0x80 {
+		return int(first[0]), true
+	}
+	n := int(first[0] & 0x7f)
+	if n == 0 || n > 4 {
+		return 0, false
+	}
+	var buf [4]byte
+	if _, err := io.ReadFull(r, buf[:n]); err != nil {
+		return 0, false
+	}
+	length := 0
+	for i := range n {
+		length = (length << 8) | int(buf[i])
+	}
+	return length, true
+}
+
+func (f *ldapRaceFixture) handleSearch(ctx context.Context, index int, q adtest.SearchQuery) adtest.SearchReply {
 	base := fmt.Sprintf("DC=lane%d,DC=test", index)
 	if f.invalidDN {
 		base = "not a DN"
 	}
-	for {
-		request, err := ber.ReadPacket(stream)
-		if err != nil || request.Children[1].Tag == 2 {
-			return
-		}
-		query := request.Children[1]
-		if query.Tag != 3 {
-			f.t.Error("expected LDAP search")
-			return
-		}
-		id, idOK := request.Children[0].Value.(int64)
-		if !idOK {
-			f.t.Errorf("LDAP search message ID has type %T, want int64", request.Children[0].Value)
-			return
-		}
-		root := query.Children[0].Data.Len() == 0
-		scoped, controlsOK := f.scopedControls(request, root)
-		if !controlsOK {
-			return
-		}
-		body, bodyOK := f.searchBody(query, id, index, scoped, base, root)
-		if !bodyOK {
-			return
-		}
-		done := ldapReply(id, 5, 0, "")
-		if !root {
-			controls := ber.Encode(ber.ClassContext, ber.TypeConstructed, 0, nil, "")
-			controls.AppendChild(ldap.NewControlPaging(0).Encode())
-			done.AppendChild(controls)
-		}
-		body = append(body, done.Bytes()...)
-		if _, err := stream.Write(body); err != nil {
-			return
-		}
-	}
-}
-
-func (f *ldapRaceFixture) scopedControls(request *ber.Packet, root bool) (int, bool) {
+	root := q.BaseDN == ""
 	scoped := 0
-	if len(request.Children) != 3 {
-		return scoped, true
-	}
-	for _, encoded := range request.Children[2].Children {
-		control, err := ldap.DecodeControl(encoded)
-		if err != nil {
-			f.t.Error(err)
-			return 0, false
-		}
-		if control.GetControlType() == "1.2.840.113556.1.4.1339" {
+	for _, control := range q.Controls {
+		if control.OID == ldapDomainScopeControlOID {
 			scoped++
-			value, ok := control.(*ldap.ControlString)
-			if !ok || !value.Criticality || value.ControlValue != "" {
+			if !control.Criticality || len(control.Value) != 0 {
 				f.t.Error("LDAP naming-context protection changed")
 			}
 		}
-		if root && control.GetControlType() == ldap.ControlTypePaging {
+		if root && control.OID == ldapPagingControlOID {
 			f.t.Error("RootDSE requested paging")
 		}
 	}
-	return scoped, true
-}
-
-func (f *ldapRaceFixture) searchBody(query *ber.Packet, id int64, index, scoped int, base string, root bool) ([]byte, bool) {
 	if root {
 		f.roots.Add(1)
-		if scoped != 0 || query.Children[1].Value != int64(ldap.ScopeBaseObject) {
+		if scoped != 0 || q.Scope != adclient.ScopeBaseObject {
 			f.t.Error("RootDSE was scoped")
 		}
-		return ldapAttributeEntry(id, "", "defaultNamingContext", base), true
+		return adtest.SearchReply{
+			Entries: []adldap.Entry{adtest.NewEntry("", map[string][]string{
+				schema.RootDSEDefaultNamingContext: {base},
+			})},
+		}
 	}
 	f.searches.Add(1)
-	filter, err := ldap.DecompileFilter(query.Children[6])
-	if err != nil {
-		f.t.Error(err)
-		return nil, false
-	}
 	name, _, _ := strings.Cut(f.identity.Principal, "@")
 	attribute := "sAMAccountName"
 	if strings.Contains(name, "/") {
 		attribute = "servicePrincipalName"
 	}
-	expected := "(&(objectClass=user)(|(userPrincipalName=" + ldap.EscapeFilter(f.identity.Principal) +
-		")(" + attribute + "=" + ldap.EscapeFilter(name) + ")))"
-	var attributes []string
-	for _, attribute := range query.Children[7].Children {
-		attributes = append(attributes, attribute.Data.String())
-	}
-	if scoped != 1 || query.Children[0].Data.String() != base || filter != expected ||
-		query.Children[3].Value != int64(2) || !reflect.DeepEqual(attributes, []string{"mail", "proxyAddresses", "objectClass"}) {
+	expected := "(&(objectClass=user)(|(userPrincipalName=" + adclient.EscapeFilter(f.identity.Principal) +
+		")(" + attribute + "=" + adclient.EscapeFilter(name) + ")))"
+	if scoped != 1 || q.BaseDN != base || q.Filter != expected ||
+		q.SizeLimit != 2 || !reflect.DeepEqual(q.Attributes, []string{"mail", "proxyAddresses", "objectClass"}) {
 		f.t.Errorf("LDAP lookup escaped its candidate/policy: base=%q filter=%q scoped=%d attributes=%v",
-			query.Children[0].Data.String(), filter, scoped, attributes)
+			q.BaseDN, q.Filter, scoped, q.Attributes)
 	}
 	f.entered <- index
 	if f.hold.Load() {
-		f.waitForSearchRelease(index)
+		f.waitForSearchRelease(ctx, index)
 	}
 	count := 1
 	if index == 0 {
 		count = f.winnerRows
 	}
-	var body []byte
+	entries := make([]adldap.Entry, 0, count)
 	for row := range count {
 		dn := fmt.Sprintf("CN=User%d,%s", row, base)
 		if f.mailboxMissing {
-			body = append(body, ldapAttributeEntry(id, dn, "objectClass", f.objectClasses...)...)
+			entries = append(entries, adtest.NewEntry(dn, map[string][]string{
+				schema.AttrObjectClass: f.objectClasses,
+			}))
 		} else {
-			body = append(body, ldapAttributeEntry(id, dn, "proxyAddresses", "SMTP:alice@example.test")...)
+			entries = append(entries, adtest.NewEntry(dn, map[string][]string{
+				"proxyAddresses": {"SMTP:alice@example.test"},
+			}))
 		}
 	}
-	return body, true
+	return adtest.SearchReply{Entries: entries}
 }
 
-func (f *ldapRaceFixture) waitForSearchRelease(index int) {
+func (f *ldapRaceFixture) waitForSearchRelease(ctx context.Context, index int) {
 	if index == 0 {
 		select {
 		case <-f.winner:
 		case <-f.release:
+		case <-ctx.Done():
 		}
 		return
 	}
-	<-f.release
+	select {
+	case <-f.release:
+	case <-ctx.Done():
+	}
 }
 
 func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
@@ -364,28 +318,23 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 		t: t, identity: kerberos.Identity{Principal: principal, Realm: "EXAMPLE.TEST"},
 		entered: make(chan int, 16), release: make(chan struct{}), winner: make(chan struct{}), winnerRows: 1,
 	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "LDAP fixture"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true,
-		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}
+	var caBundle bytes.Buffer
+	f.servers = make([]*adtest.Server, 8)
 	for i := range 8 {
-		template.DNSNames = append(template.DNSNames, fmt.Sprintf("dc%d.example.test", i+1))
+		index := i
+		srv := adtest.New(t, adtest.Options{
+			DNSNames: []string{fmt.Sprintf("dc%d.example.test", index+1)},
+			SearchHandler: func(ctx context.Context, q adtest.SearchQuery) adtest.SearchReply {
+				return f.handleSearch(ctx, index, q)
+			},
+		})
+		f.servers[index] = srv
+		caBundle.Write(srv.CACertPEM())
 	}
-	cert, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	trust, err := adclient.NewTrustFromPEM(adclient.TrustPolicy{}, caBundle.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
-	trust, err := adclient.NewTrustFromPEM(adclient.TrustPolicy{}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.tls = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{{Certificate: [][]byte{cert}, PrivateKey: key}}}
 	validity, cancel := context.WithCancel(context.Background())
 	f.validity = validity
 	f.locator, err = discovery.New(discovery.Options{Domain: "example.test", Resolver: f})
@@ -411,9 +360,7 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 				return nil, fmt.Errorf("unexpected fixture target %q", address)
 			}
 			f.dials.Add(1)
-			left, right := net.Pipe()
-			f.workers.Go(func() { f.serve(right, index-1) })
-			return left, nil
+			return f.bridgeStartTLS(ctx, f.servers[index-1], network, address)
 		},
 	})
 	if err != nil {

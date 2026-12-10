@@ -5,6 +5,37 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-10
+
+### Added
+
+- Add opt-in structured operational logging on `log/slog` via `--log-level`
+  (`off|debug|info|warn|error`, default `off`), `--log-format` (`text|json`,
+  default `text`), and library `Options.Logger`, forwarding through the AD
+  SDK's `observe.Hooks.Logger` without logging message bodies or credentials.
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/adbind/ad` from `v0.8.3` to `v0.19.4` and
+  retire duplicated local AD, Kerberos, and directory helpers:
+  - Delegate RFC 5321/5322 quoted local-part mailbox handling directly to
+    `directory.CanonicalMail` (preserving stored spelling) and replace
+    `directoryComputer` with `directory.HasObjectClass` and
+    `schema.AttrObjectClass`.
+  - Replace manual single-use LDAP racing cleanup with
+    `(*adclient.Client).WithSingleUseRace`.
+  - Replace direct `gokrb5` flag and enctype usage with
+    `kerberos.InitMutualSecContext` and `(kerberos.EnctypeMetadata).Strength()`.
+  - Replace local `FILE:` ccache path resolution, keytab account-principal
+    filtering, and DNS bootstrap parsing with `kerberos.ResolveFileCCache`,
+    `keytab.AccountPrincipals`, and `addns.ParseBootstrap`.
+  - Migrate directory and LDAP race tests to `directory.Querier`
+    (`FindUniqueQuery` / `RootDSEQuery`) and `ad/adtest`, removing direct
+    `github.com/otuschhoff/gokrb5/v8`, `github.com/go-ldap/ldap/v3`, and
+    `github.com/go-asn1-ber/asn1-ber` dependencies from `go.mod`.
+- Adopt a pinned 23-analyzer lint suite (`sloglint` included) and complete
+  codebase complexity, naming, initialization, and test-fixture cleanups.
+
 ### Fixed
 
 - Close each SMTP transport once across cancellation, protocol shutdown and

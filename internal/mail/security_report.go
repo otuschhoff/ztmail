@@ -79,9 +79,6 @@ func enctypeStrength(value kerberos.EnctypeMetadata) (int, string) {
 	case kerberos.EnctypeStrengthLegacy:
 		return 0, "Legacy / not rated"
 	default:
-		if value.ID.Value == 15 || value.ID.Value == 16 {
-			return 0, "Legacy / not rated"
-		}
 		return 0, fmt.Sprintf("Unavailable (unsupported enctype %d)", value.ID.Value)
 	}
 }
