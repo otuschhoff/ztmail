@@ -9,6 +9,7 @@ import (
 	"os/user"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
+	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
@@ -26,7 +27,7 @@ func (o adDNSOwner) Resolve(ctx context.Context, host string) ([]netip.Addr, err
 type commandDependencies struct {
 	discoverHost func(context.Context, string) (string, string, error)
 	currentUser  func() (*user.User, error)
-	openTerminal func() (passwordTerminal, error)
+	openTerminal func() (prompt.Terminal, error)
 	attemptAD    func(context.Context, operationOptions, adclient.ADOptions) (*adSession, error)
 	newDNSOwner  func(adclient.ADOptions) (dnsOwner, error)
 	deliver      func(context.Context, operationOptions, []string, []byte, submissionBackend, io.Writer) error
@@ -37,7 +38,7 @@ func systemDependencies() commandDependencies {
 	return commandDependencies{
 		discoverHost: discoverHost,
 		currentUser:  user.Current,
-		openTerminal: openPasswordTerminal,
+		openTerminal: prompt.OpenTerminal,
 		attemptAD:    openADAttempt,
 		newDNSOwner: func(settings adclient.ADOptions) (dnsOwner, error) {
 			client, err := adclient.NewAD(settings)

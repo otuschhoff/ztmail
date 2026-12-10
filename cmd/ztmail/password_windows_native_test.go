@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
 )
 
 func TestNativeSmokeWindowsConsolelessProcess(t *testing.T) {
@@ -46,14 +48,14 @@ func TestWindowsConsolelessHelper(t *testing.T) {
 	if cp, err := windows.GetConsoleCP(); cp != 0 || !errors.Is(err, windows.ERROR_INVALID_HANDLE) {
 		t.Fatalf("child still has a console or state is unverifiable: codepage=%d err=%v", cp, err)
 	}
-	terminal, err := openPasswordTerminal()
+	terminal, err := prompt.OpenTerminal()
 	if terminal != nil {
 		if closeErr := terminal.Close(); closeErr != nil {
 			t.Fatalf("close unexpected native console: %v", closeErr)
 		}
 		t.Fatal("consoleless child unexpectedly opened a native console")
 	}
-	if err == nil || err.Error() == "" {
-		t.Fatal("consoleless native open did not return an explicit error")
+	if !errors.Is(err, prompt.ErrNoTerminal) {
+		t.Fatalf("consoleless native open err = %v, want ErrNoTerminal", err)
 	}
 }

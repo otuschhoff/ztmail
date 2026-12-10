@@ -24,6 +24,7 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/kerberos"
+	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
@@ -53,7 +54,7 @@ func newCommandHarness(t *testing.T) *commandHarness {
 		h.events = append(h.events, "user")
 		return &user.User{Username: "alice"}, nil
 	}
-	h.deps.openTerminal = func() (passwordTerminal, error) {
+	h.deps.openTerminal = func() (prompt.Terminal, error) {
 		h.events = append(h.events, "terminal")
 		return harnessTerminal{h: h}, nil
 	}
@@ -123,9 +124,12 @@ func newCommandHarness(t *testing.T) *commandHarness {
 
 type harnessTerminal struct{ h *commandHarness }
 
-func (t harnessTerminal) Read(p []byte) (int, error)    { return t.h.terminal.Read(p) }
-func (t harnessTerminal) Write(p []byte) (int, error)   { return t.h.terminal.Write(p) }
-func (t harnessTerminal) ReadPassword() ([]byte, error) { return t.h.terminal.ReadPassword() }
+func (t harnessTerminal) Read(p []byte) (int, error)  { return t.h.terminal.Read(p) }
+func (t harnessTerminal) Write(p []byte) (int, error) { return t.h.terminal.Write(p) }
+func (t harnessTerminal) ReadPassword(ctx context.Context) ([]byte, error) {
+	return t.h.terminal.ReadPassword(ctx)
+}
+
 func (t harnessTerminal) Close() error {
 	t.h.terminals++
 	t.h.events = append(t.h.events, "close-terminal")
@@ -353,7 +357,7 @@ func TestCommandPasswordAssemblyAndDefaultLookup(t *testing.T) {
 				}
 				want, wantErr, wantTerminals = want[:4], true, 0
 			case "terminal-open-error":
-				h.deps.openTerminal = func() (passwordTerminal, error) {
+				h.deps.openTerminal = func() (prompt.Terminal, error) {
 					h.events = append(h.events, "terminal")
 					return nil, cause
 				}

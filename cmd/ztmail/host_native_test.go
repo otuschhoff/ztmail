@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
@@ -62,7 +63,7 @@ func TestNativeSmokePasswordConsoleAvailability(t *testing.T) {
 	if expected != "" && expected != "absent" && expected != "present" {
 		t.Fatal("ZTMAIL_NATIVE_CONSOLE must be absent or present")
 	}
-	terminal, err := openPasswordTerminal()
+	terminal, err := prompt.OpenTerminal()
 	if err != nil {
 		if terminal != nil || err.Error() == "" || expected == "present" {
 			t.Fatalf("native console open failed: %v", err)

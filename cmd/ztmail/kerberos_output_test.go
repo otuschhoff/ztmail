@@ -11,6 +11,7 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/kerberos"
+	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
@@ -172,26 +173,23 @@ func TestPasswordPromptShortWritesStopAndClearSecrets(t *testing.T) {
 	for _, step := range []struct {
 		name string
 		nth  int
-	}{{"notice", 1}, {"principal", 2}, {"password-prompt", 3}, {"newline", 4}} {
+	}{{"notice", 1}, {"password-prompt", 2}} {
 		t.Run(step.name, func(t *testing.T) {
 			secret := []byte("synthetic-secret")
 			terminal := &shortPasswordTerminal{fakePasswordTerminal: &fakePasswordTerminal{
 				input: strings.NewReader(""), password: secret,
 			}, failAt: step.nth}
-			_, password, err := readPasswordCredentials(t.Context(), terminal, "alice@CORP.EXAMPLE", true, "CORP.EXAMPLE", nil)
+			req := prompt.PasswordRequest{
+				Realm:                 "CORP.EXAMPLE",
+				ExpectedPrincipal:     "alice@CORP.EXAMPLE",
+				SuppressPersistNotice: true,
+				Notice:                passwordPromptNotice,
+			}
+			_, password, err := readPasswordCredentials(t.Context(), terminal, req, nil)
 			if !errors.Is(err, io.ErrShortWrite) || password != nil {
 				t.Fatalf("short prompt write ignored: err=%v password-returned=%t", err, password != nil)
 			}
-			wantReads := 0
-			if step.nth == 4 {
-				wantReads = 1
-				for _, b := range secret {
-					if b != 0 {
-						t.Fatal("password retained after failed trailing output")
-					}
-				}
-			}
-			if terminal.passwordReads != wantReads || terminal.writes != step.nth || terminal.principalReads != 0 {
+			if terminal.passwordReads != 0 || terminal.writes != step.nth || terminal.principalReads != 0 {
 				t.Fatalf("continued input/output after short write: %+v", terminal)
 			}
 		})

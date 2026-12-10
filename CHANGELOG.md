@@ -5,6 +5,18 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-10
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/adbind/ad` from `v0.19.4` to `v0.21.1` and
+  adopt `ad/kerberos/prompt` (`OpenTerminal`, `PasswordWithTerminal`,
+  `PasswordRequest`) for cross-platform controlling-terminal Kerberos password
+  prompting across Linux, macOS, and Windows.
+- Retire local platform terminal adapters (`cmd/ztmail/password_unix.go`,
+  `cmd/ztmail/password_windows.go`) and duplicate interactive prompt/line-read
+  helpers in `cmd/ztmail/password.go`.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

@@ -13,12 +13,14 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/kerberos"
+	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
 )
 
 type fakePasswordTerminal struct {
 	input          *strings.Reader
 	output         bytes.Buffer
 	password       []byte
+	passwords      [][]byte
 	passwordErr    error
 	writeErr       error
 	onPasswordRead func()
@@ -38,10 +40,17 @@ func (f *fakePasswordTerminal) Write(p []byte) (int, error) {
 	return f.output.Write(p)
 }
 
-func (f *fakePasswordTerminal) ReadPassword() ([]byte, error) {
+func (f *fakePasswordTerminal) ReadPassword(_ context.Context) ([]byte, error) {
+	idx := f.passwordReads
 	f.passwordReads++
 	if f.onPasswordRead != nil {
 		f.onPasswordRead()
+	}
+	if len(f.passwords) > 0 {
+		if idx < len(f.passwords) {
+			return f.passwords[idx], f.passwordErr
+		}
+		return nil, f.passwordErr
 	}
 	return f.password, f.passwordErr
 }
@@ -49,31 +58,36 @@ func (f *fakePasswordTerminal) Close() error { return nil }
 
 func TestPasswordPromptPrincipalSelection(t *testing.T) {
 	for _, tt := range []struct {
-		name, input, guess, want string
-		pinned                   bool
+		name, input, defaultUser, expected, want string
+		passwords                                [][]byte
 	}{
-		{"accept-guess", "\n", "alice@EXAMPLE.COM", "alice@EXAMPLE.COM", false},
-		{"accept-guess-crlf", "\r\n", "alice@EXAMPLE.COM", "alice@EXAMPLE.COM", false},
-		{"replacement", "bob@example.com\n", "alice@EXAMPLE.COM", "bob@EXAMPLE.COM", false},
-		{"unqualified-replacement", "bob\n", "alice@EXAMPLE.COM", "bob@EXAMPLE.COM", false},
-		{"explicit-pinned", "", "explicit@EXAMPLE.COM", "explicit@EXAMPLE.COM", true},
+		{"accept-default", "", "alice", "", "alice@EXAMPLE.COM", [][]byte{[]byte("synthetic-secret")}},
+		{"replacement", "bob@example.com\n", "alice", "", "bob@EXAMPLE.COM", [][]byte{nil, []byte("synthetic-secret")}},
+		{"unqualified-replacement", "bob\n", "alice", "", "bob@EXAMPLE.COM", [][]byte{nil, []byte("synthetic-secret")}},
+		{"explicit-pinned", "", "", "explicit@EXAMPLE.COM", "explicit@EXAMPLE.COM", [][]byte{[]byte("synthetic-secret")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			terminal := &fakePasswordTerminal{input: strings.NewReader(tt.input), password: []byte("synthetic-secret")}
-			principal, password, err := readPasswordCredentials(context.Background(), terminal, tt.guess, tt.pinned, "EXAMPLE.COM", nil)
+			terminal := &fakePasswordTerminal{input: strings.NewReader(tt.input), passwords: tt.passwords}
+			req := prompt.PasswordRequest{
+				Realm:                 "EXAMPLE.COM",
+				DefaultUsername:       tt.defaultUser,
+				ExpectedPrincipal:     tt.expected,
+				SuppressPersistNotice: true,
+				Notice:                passwordPromptNotice,
+			}
+			principal, password, err := readPasswordCredentials(context.Background(), terminal, req, nil)
 			defer clear(password)
 			if err != nil || principal != tt.want || string(password) != "synthetic-secret" {
 				t.Fatalf("principal=%q err=%v", principal, err)
 			}
-			if !strings.Contains(terminal.output.String(), tt.guess) || strings.Contains(terminal.output.String(), "synthetic-secret") {
-				t.Fatal("guessed principal was not shown or password was printed")
+			if strings.Contains(terminal.output.String(), "synthetic-secret") {
+				t.Fatal("password was printed")
 			}
-			if !strings.Contains(terminal.output.String(), "No usable existing credentials. Signing in with a password.") ||
-				strings.Contains(terminal.output.String(), "TGT") ||
-				strings.Contains(terminal.output.String(), "type a replacement") {
+			if !strings.Contains(terminal.output.String(), passwordPromptNotice) ||
+				strings.Contains(terminal.output.String(), "Kerberos ticket") {
 				t.Fatalf("unexpected prompt wording: %s", &terminal.output)
 			}
-			if tt.pinned && terminal.principalReads != 0 {
+			if tt.expected != "" && terminal.principalReads != 0 {
 				t.Fatal("explicit principal must not allow interactive replacement")
 			}
 		})
@@ -83,33 +97,44 @@ func TestPasswordPromptPrincipalSelection(t *testing.T) {
 func TestPasswordPromptErrors(t *testing.T) {
 	for _, tt := range []struct {
 		name, line string
-		password   []byte
+		passwords  [][]byte
+		expected   string
 		err        error
 	}{
-		{"principal-eof", "", []byte("synthetic"), nil},
-		{"wrong-realm", "bob@OTHER.COM\n", []byte("synthetic"), nil},
-		{"invalid-principal", "bad user\n", []byte("synthetic"), nil},
-		{"password-empty", "\n", nil, nil},
-		{"password-eof", "\n", []byte("partial-secret"), io.EOF},
+		{"principal-eof", "", [][]byte{nil}, "", nil},
+		{"wrong-realm", "bob@OTHER.COM\n", [][]byte{nil, []byte("synthetic")}, "", nil},
+		{"invalid-principal", "bad user\n", [][]byte{nil, []byte("synthetic")}, "", nil},
+		{"password-empty", "", [][]byte{nil}, "alice@EXAMPLE.COM", nil},
+		{"password-eof", "", [][]byte{[]byte("partial-secret")}, "alice@EXAMPLE.COM", io.EOF},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			terminal := &fakePasswordTerminal{input: strings.NewReader(tt.line), password: tt.password, passwordErr: tt.err}
-			_, password, err := readPasswordCredentials(context.Background(), terminal, "alice@EXAMPLE.COM", false, "EXAMPLE.COM", nil)
+			terminal := &fakePasswordTerminal{input: strings.NewReader(tt.line), passwords: tt.passwords, passwordErr: tt.err}
+			req := prompt.PasswordRequest{
+				Realm:                 "EXAMPLE.COM",
+				DefaultUsername:       "alice",
+				ExpectedPrincipal:     tt.expected,
+				SuppressPersistNotice: true,
+				Notice:                passwordPromptNotice,
+			}
+			_, password, err := readPasswordCredentials(context.Background(), terminal, req, nil)
 			if err == nil || password != nil {
 				t.Fatal("invalid prompt input accepted")
 			}
 			if strings.Contains(err.Error(), "partial-secret") {
 				t.Fatal("password leaked into error")
 			}
-			if terminal.passwordReads > 0 && !bytes.Equal(terminal.password, make([]byte, len(terminal.password))) {
-				t.Fatal("partial password was not cleared on read failure")
+			for _, secret := range terminal.passwords {
+				if bytes.Contains(secret, []byte("partial-secret")) {
+					t.Fatal("partial password was not cleared on read failure")
+				}
 			}
 		})
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	terminal := &fakePasswordTerminal{input: strings.NewReader("\n"), password: []byte("synthetic")}
-	if _, _, err := readPasswordCredentials(ctx, terminal, "alice@EXAMPLE.COM", false, "EXAMPLE.COM", nil); !errors.Is(err, context.Canceled) ||
+	req := prompt.PasswordRequest{Realm: "EXAMPLE.COM", DefaultUsername: "alice", SuppressPersistNotice: true, Notice: passwordPromptNotice}
+	if _, _, err := readPasswordCredentials(ctx, terminal, req, nil); !errors.Is(err, context.Canceled) ||
 		terminal.principalReads != 0 || terminal.passwordReads != 0 {
 		t.Fatal("canceled context performed prompt work")
 	}
@@ -117,21 +142,20 @@ func TestPasswordPromptErrors(t *testing.T) {
 
 func TestPasswordPromptExecutionRuntimeReporting(t *testing.T) {
 	for _, test := range []struct {
-		name, input               string
+		name                      string
 		passwordError, writeError error
 		canceled                  bool
 	}{
-		{name: "success", input: "\n"},
-		{name: "principal-eof", input: ""},
-		{name: "password-error", input: "\n", passwordError: io.EOF},
-		{name: "terminal-write-error", input: "\n", writeError: errors.New("terminal output failed")},
-		{name: "already-canceled", input: "\n", canceled: true},
+		{name: "success"},
+		{name: "password-error", passwordError: io.EOF},
+		{name: "terminal-write-error", writeError: errors.New("terminal output failed")},
+		{name: "already-canceled", canceled: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var output bytes.Buffer
 			report := newTestReport(&output, false)
 			terminal := &fakePasswordTerminal{
-				input: strings.NewReader(test.input), password: []byte("synthetic-secret"),
+				input: strings.NewReader(""), password: []byte("synthetic-secret"),
 				passwordErr: test.passwordError, writeErr: test.writeError,
 			}
 			ctx, cancel := context.WithCancel(context.Background())
@@ -139,7 +163,14 @@ func TestPasswordPromptExecutionRuntimeReporting(t *testing.T) {
 			if test.canceled {
 				cancel()
 			}
-			_, password, err := readPasswordCredentials(ctx, terminal, "alice@EXAMPLE.COM", false, "EXAMPLE.COM", report)
+			req := prompt.PasswordRequest{
+				Realm:                 "EXAMPLE.COM",
+				DefaultUsername:       "alice",
+				SuppressPersistNotice: true,
+				Notice:                passwordPromptNotice,
+				OnPasswordPrompt:      report.MarkPasswordPrompted,
+			}
+			_, password, err := readPasswordCredentials(ctx, terminal, req, report)
 			clear(password)
 			report.Finish(&err)
 			if strings.Contains(output.String(), "Execution runtime") != (terminal.passwordReads > 0) {
@@ -152,10 +183,10 @@ func TestPasswordPromptExecutionRuntimeReporting(t *testing.T) {
 	}
 }
 
-func TestGuessedPrincipal(t *testing.T) {
+func TestLocalUsername(t *testing.T) {
 	for _, username := range []string{"alice", `CORP\alice`, "alice@corp.example"} {
-		if got := guessedPrincipal(username, "example.com"); got != "alice@EXAMPLE.COM" {
-			t.Fatalf("guess(%q)=%q", username, got)
+		if got := localUsername(username); got != "alice" {
+			t.Fatalf("localUsername(%q)=%q", username, got)
 		}
 	}
 }
@@ -163,7 +194,8 @@ func TestGuessedPrincipal(t *testing.T) {
 func TestPasswordPromptWriteAndCancellationErrors(t *testing.T) {
 	writeErr := errors.New("terminal output failed")
 	terminal := &fakePasswordTerminal{input: strings.NewReader("\n"), writeErr: writeErr}
-	if _, _, err := readPasswordCredentials(context.Background(), terminal, "alice@EXAMPLE.COM", false, "EXAMPLE.COM", nil); !errors.Is(err, writeErr) {
+	req := prompt.PasswordRequest{Realm: "EXAMPLE.COM", DefaultUsername: "alice", SuppressPersistNotice: true, Notice: passwordPromptNotice}
+	if _, _, err := readPasswordCredentials(context.Background(), terminal, req, nil); !errors.Is(err, writeErr) {
 		t.Fatalf("lost terminal output error: %v", err)
 	}
 	if terminal.passwordReads != 0 || terminal.principalReads != 0 {
@@ -171,16 +203,10 @@ func TestPasswordPromptWriteAndCancellationErrors(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	terminal = &fakePasswordTerminal{input: strings.NewReader("\n"), password: []byte("synthetic"), onPasswordRead: cancel}
-	_, password, err := readPasswordCredentials(ctx, terminal, "alice@EXAMPLE.COM", false, "EXAMPLE.COM", nil)
+	terminal = &fakePasswordTerminal{input: strings.NewReader(""), password: []byte("synthetic"), onPasswordRead: cancel}
+	_, password, err := readPasswordCredentials(ctx, terminal, req, nil)
 	if !errors.Is(err, context.Canceled) || password != nil || !bytes.Equal(terminal.password, make([]byte, len(terminal.password))) {
 		t.Fatal("password retained after cancellation")
-	}
-}
-
-func TestPrincipalInputLimit(t *testing.T) {
-	if _, err := readPrincipalLine(context.Background(), strings.NewReader(strings.Repeat("x", 1025)+"\n")); err == nil {
-		t.Fatal("oversized principal accepted")
 	}
 }
 
