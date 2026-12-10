@@ -376,33 +376,47 @@ const (
 
 func runtimeCategory(event observe.TraceEvent) int {
 	op := strings.ToLower(event.Operation)
+	if cat, ok := exactRuntimeCategory(op); ok {
+		return cat
+	}
+	return protocolRuntimeCategory(event.Protocol, op)
+}
+
+func exactRuntimeCategory(op string) (int, bool) {
+	switch op {
+	case "credential prompt":
+		return runtimeCredentialPrompt, true
+	case "local user lookup":
+		return runtimeUserLookup, true
+	case "host/domain discovery":
+		return runtimeHostDiscovery, true
+	case "report preparation", "report output":
+		return runtimeReportPreparation, true
+	case "ad identity and canonical mail", "ad client setup", "ad source configuration":
+		return runtimeADSetup, true
+	case "keytab inspection", "keytab principal selection":
+		return runtimeKerberos, true
+	case "smtp quit":
+		return runtimeSMTPQuit, true
+	case "gssapi cleanup", "smtp connection cleanup", "ad credential cleanup":
+		return runtimeCleanup, true
+	case "smtp gssapi authentication", "smtp external authentication":
+		return runtimeSMTPAuth, true
+	default:
+		return 0, false
+	}
+}
+
+func protocolRuntimeCategory(protocol, op string) int {
 	switch {
-	case op == "credential prompt":
-		return runtimeCredentialPrompt
-	case op == "local user lookup":
-		return runtimeUserLookup
-	case op == "host/domain discovery":
-		return runtimeHostDiscovery
-	case op == "report preparation" || op == "report output":
-		return runtimeReportPreparation
-	case op == "ad identity and canonical mail" || op == "ad client setup" || op == "ad source configuration":
-		return runtimeADSetup
-	case op == "keytab inspection" || op == "keytab principal selection":
-		return runtimeKerberos
-	case op == "smtp quit":
-		return runtimeSMTPQuit
-	case op == "gssapi cleanup" || op == "smtp connection cleanup" || op == "ad credential cleanup":
-		return runtimeCleanup
-	case event.Protocol == reportProtocolDNS || strings.Contains(op, reportProtocolDNS):
+	case protocol == reportProtocolDNS || strings.Contains(op, reportProtocolDNS):
 		return runtimeDNS
-	case event.Protocol == reportProtocolKerberos || strings.HasPrefix(op, "credential") ||
+	case protocol == reportProtocolKerberos || strings.HasPrefix(op, "credential") ||
 		strings.HasPrefix(op, "principal") || op == "service_ticket" || op == "security_context":
 		return runtimeKerberos
-	case event.Protocol == "ldap" || strings.HasPrefix(op, "ldap") || op == "ad_search" ||
+	case protocol == "ldap" || strings.HasPrefix(op, "ldap") || op == "ad_search" ||
 		op == "ad_find_unique" || strings.HasPrefix(op, "ad_race_"):
 		return runtimeLDAP
-	case op == "smtp gssapi authentication" || op == "smtp external authentication":
-		return runtimeSMTPAuth
 	case strings.HasPrefix(op, "smtp"):
 		return runtimeSMTPHandshake
 	default:

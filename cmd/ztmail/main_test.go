@@ -184,19 +184,8 @@ func TestDNSName(t *testing.T) {
 }
 
 func TestDomainOverride(t *testing.T) {
-	host, domain, err := discoverHost(context.Background(), "Example.COM.")
+	host, domain, err := systemDependencies().discoverHost(context.Background(), "Example.COM.")
 	if err != nil || host == "" || domain != "example.com" {
 		t.Fatalf("host=%q domain=%q err=%v", host, domain, err)
-	}
-}
-
-func TestHostDomain(t *testing.T) {
-	for host, want := range map[string]string{
-		"host.example.com": "example.com", "host.sub.example.com": "sub.example.com",
-		"host": "", "host.localdomain": "", "host.localhost": "",
-	} {
-		if got := hostDomain(host); got != want {
-			t.Errorf("%s: got %q; want %q", host, got, want)
-		}
 	}
 }

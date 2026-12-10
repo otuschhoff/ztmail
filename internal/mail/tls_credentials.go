@@ -121,10 +121,40 @@ func validateClientCertificate(cert *tls.Certificate, now time.Time) error {
 	return nil
 }
 
+const (
+	maxClientCredentialBytes = 1 << 20 // 1 MiB cap for client cert/key PEM files
+	maxServerCABundleBytes   = 8 << 20 // 8 MiB cap for server CA PEM bundles
+)
+
+func readBoundedReader(r io.Reader, limit int64, label string) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err //nolint:wrapcheck // Callers wrap with file/credential context.
+	}
+	if int64(len(data)) > limit {
+		clear(data)
+		return nil, fmt.Errorf("%s exceeds %d-byte limit", label, limit)
+	}
+	return data, nil
+}
+
+func readBoundedFile(path string, limit int64, label string) ([]byte, error) {
+	file, err := os.Open(path) //nolint:gosec // Caller-selected certificate or CA bundle path.
+	if err != nil {
+		return nil, err //nolint:wrapcheck // Callers wrap with file/credential context.
+	}
+	data, readErr := readBoundedReader(file, limit, label)
+	if combinedErr := errors.Join(readErr, file.Close()); combinedErr != nil {
+		clear(data)
+		return nil, combinedErr
+	}
+	return data, nil
+}
+
 // LoadClientCertificate reads a PEM certificate chain and matching signing key.
 // The key must be a regular file, with no group/world access on non-Windows systems.
 func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
-	certPEM, err := os.ReadFile(certPath) //nolint:gosec // This API intentionally reads the operator-selected certificate file.
+	certPEM, err := readBoundedFile(certPath, maxClientCredentialBytes, "client certificate")
 	if err != nil {
 		return nil, fmt.Errorf("read client certificate: %w", err)
 	}
@@ -138,10 +168,11 @@ func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
 		if !stat.Mode().IsRegular() || (runtime.GOOS != "windows" && stat.Mode().Perm()&0o077 != 0) {
 			statErr = errors.New("client private key must be a regular owner-private file (no group/world access)")
 		} else {
-			keyPEM, statErr = io.ReadAll(keyFile)
+			keyPEM, statErr = readBoundedReader(keyFile, maxClientCredentialBytes, "client private key")
 		}
 	}
 	if readErr := errors.Join(statErr, keyFile.Close()); readErr != nil {
+		clear(keyPEM)
 		return nil, fmt.Errorf("read client private key: %w", readErr)
 	}
 	defer clear(keyPEM)
@@ -156,7 +187,7 @@ func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
 // bundle, rejecting malformed entries and extraneous non-certificate content.
 // Signing-CA suitability is checked later when preparing trust.
 func LoadServerCAs(path string) ([][]byte, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // The caller explicitly selects the CA bundle path; no confinement boundary is intended.
+	data, err := readBoundedFile(path, maxServerCABundleBytes, "SMTP CA bundle")
 	if err != nil {
 		return nil, fmt.Errorf("read SMTP CA bundle: %w", err)
 	}
@@ -177,22 +208,31 @@ func LoadServerCAs(path string) ([][]byte, error) {
 }
 
 func decodeServerCA(data []byte) ([]byte, []byte, error) {
-	begin, end := []byte("-----BEGIN CERTIFICATE-----"), []byte("-----END CERTIFICATE-----")
-	if !bytes.HasPrefix(data, begin) {
+	const (
+		pemCertBegin   = "-----BEGIN CERTIFICATE-----"
+		pemCertEnd     = "-----END CERTIFICATE-----"
+		pemBeginPrefix = "-----BEGIN"
+		pemEndPrefix   = "-----END"
+	)
+	if !bytes.HasPrefix(data, []byte(pemCertBegin)) {
 		return nil, nil, errors.New("SMTP CA bundle contains non-certificate or malformed PEM")
 	}
 	// pem.Decode skips malformed blocks, so give it exactly one framed entry.
-	endIndex := bytes.Index(data[len(begin):], end)
+	endIndex := bytes.Index(data[len(pemCertBegin):], []byte(pemCertEnd))
 	if endIndex < 0 {
 		return nil, nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
 	}
-	endIndex += len(begin)
-	body := data[len(begin):endIndex]
-	if bytes.Contains(body, []byte("-----BEGIN")) || bytes.Contains(body, []byte("-----END")) {
+	endIndex += len(pemCertBegin)
+	body := data[len(pemCertBegin):endIndex]
+	if bytes.Contains(body, []byte(pemBeginPrefix)) || bytes.Contains(body, []byte(pemEndPrefix)) {
 		return nil, nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
 	}
-	blockEnd := endIndex + len(end)
-	endRest, rest, _ := bytes.Cut(data[blockEnd:], []byte("\n"))
+	blockEnd := endIndex + len(pemCertEnd)
+	endRest := data[blockEnd:]
+	var rest []byte
+	if newline := bytes.IndexByte(endRest, '\n'); newline >= 0 {
+		endRest, rest = endRest[:newline], endRest[newline+1:]
+	}
 	if len(bytes.TrimSpace(endRest)) != 0 {
 		return nil, nil, errors.New("SMTP CA bundle contains invalid certificate PEM")
 	}

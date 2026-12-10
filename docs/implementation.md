@@ -149,11 +149,12 @@ All DNS, Kerberos, and LDAP queries use the combined
 [`github.com/otuschhoff/adbind/ad/adclient`](https://github.com/otuschhoff/adbind)
 SDK. The application owns one selected AD client and borrows its DNS and
 credential lease; SMTP connections are made only to numeric IPs returned by
-that client. GSSAPI setup, mutual authentication, signed SASL negotiation, and
-Windows SSPI are delegated to the SDK. It uses
-`github.com/otuschhoff/gokrb5/v8`, not the former v7 replacement.
+that client. GSSAPI setup, mutual authentication, signed SASL negotiation,
+interactive controlling-terminal prompting (`ad/kerberos/prompt`), host/domain
+discovery (`ad/hostinfo`), and Windows SSPI are delegated to the SDK.
 
-The SDK is pinned to `v0.8.3`, which includes liberal, IPv4-first host resolution
+The SDK is pinned in `go.mod` (`github.com/otuschhoff/adbind/ad`), which
+includes liberal, IPv4-first host resolution
 with partial-family failures retained in lookup metadata. CLI-owned clients
 retain these default host policies across DNS purposes; borrowed library
 clients retain their owner's configured policies. This release also includes complete LDAP read racing,

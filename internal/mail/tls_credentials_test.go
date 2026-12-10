@@ -151,3 +151,14 @@ func TestTLSPEMLoadingAndPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestReadBoundedReaderRejectsOversize(t *testing.T) {
+	got, err := readBoundedReader(strings.NewReader("12345"), 5, "test input")
+	if err != nil || string(got) != "12345" {
+		t.Fatalf("at limit: got=%q err=%v", got, err)
+	}
+	got, err = readBoundedReader(strings.NewReader("123456"), 5, "test input")
+	if err == nil || got != nil || !strings.Contains(err.Error(), "exceeds 5-byte limit") {
+		t.Fatalf("over limit: got=%q err=%v", got, err)
+	}
+}

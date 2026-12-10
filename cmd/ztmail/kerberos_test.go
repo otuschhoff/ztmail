@@ -261,6 +261,39 @@ func TestCredentialOptions(t *testing.T) {
 	}
 }
 
+func TestResolveCCacheFlag(t *testing.T) {
+	abs := filepath.Join(t.TempDir(), "cache")
+	for _, tc := range []struct {
+		name, input, want string
+		checkAbs          bool
+	}{
+		{name: "empty", input: "", want: ""},
+		{name: "absolute", input: abs, want: abs},
+		{name: "file-absolute", input: "FILE:" + abs, want: "FILE:" + abs},
+		{name: "file-empty", input: "FILE:", want: "FILE:"},
+		{name: "unsupported-scheme", input: "DIR:/tmp/cache", want: "DIR:/tmp/cache"},
+		{name: "relative", input: "rel.ccache", checkAbs: true},
+		{name: "file-relative", input: "FILE:rel.ccache", checkAbs: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := resolveCCacheFlag(tc.input)
+			if err != nil {
+				t.Fatalf("resolveCCacheFlag(%q) err = %v", tc.input, err)
+			}
+			if tc.checkAbs {
+				path := strings.TrimPrefix(got, "FILE:")
+				if !filepath.IsAbs(path) || !strings.HasSuffix(path, "rel.ccache") {
+					t.Fatalf("resolveCCacheFlag(%q) = %q, want absolute path", tc.input, got)
+				}
+				return
+			}
+			if got != tc.want {
+				t.Fatalf("resolveCCacheFlag(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestExternalCacheIsReadOnlyAndIgnoresKrbConfig(t *testing.T) {
 	t.Setenv("KRB5_CONFIG", filepath.Join(t.TempDir(), "missing.conf"))
 	dir := t.TempDir()

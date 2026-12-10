@@ -78,6 +78,13 @@ func (r *TestReport) jsonSnapshotTables(tables reportTables) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
+func reportCellString(cell any) string {
+	if s, ok := cell.(string); ok {
+		return s
+	}
+	return fmt.Sprint(cell)
+}
+
 func jsonReportTableFrom(id, title string, source reportTable) jsonReportTable {
 	result := jsonReportTable{
 		ID: id, Title: title, Rows: make([][]string, len(source.rows)),
@@ -88,13 +95,13 @@ func jsonReportTableFrom(id, title string, source reportTable) jsonReportTable {
 	} else {
 		result.Columns = make([]string, len(source.header))
 		for i, column := range source.header {
-			result.Columns[i] = fmt.Sprint(column)
+			result.Columns[i] = reportCellString(column)
 		}
 	}
 	for i, row := range source.rows {
 		result.Rows[i] = make([]string, len(row))
 		for j, cell := range row {
-			result.Rows[i][j] = fmt.Sprint(cell)
+			result.Rows[i][j] = reportCellString(cell)
 		}
 	}
 	return result

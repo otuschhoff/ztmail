@@ -104,7 +104,12 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 		credentials.Keytab, err = filepath.Abs(o.keytab)
 	}
 	if credentials.Source == kerberos.SourceCCache {
-		credentials.CCache, err = kerberos.ResolveFileCCache(o.ccache)
+		override, absErr := resolveCCacheFlag(o.ccache)
+		if absErr != nil {
+			err = absErr
+		} else {
+			credentials.CCache, err = kerberos.ResolveFileCCache(override)
+		}
 	}
 	if err != nil {
 		return credentials, err //nolint:wrapcheck // Preserve keytab/ccache path resolution error identity and diagnostics.
@@ -113,6 +118,26 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 		credentials.Principal += "@" + o.realm
 	}
 	return credentials, nil
+}
+
+func resolveCCacheFlag(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if after, ok := strings.CutPrefix(raw, "FILE:"); ok {
+		if after == "" || filepath.IsAbs(after) {
+			return raw, nil
+		}
+		abs, err := filepath.Abs(after)
+		if err != nil {
+			return "", err //nolint:wrapcheck // Preserve path-resolution diagnostics.
+		}
+		return "FILE:" + abs, nil
+	}
+	if strings.Contains(raw, ":") || filepath.IsAbs(raw) {
+		return raw, nil
+	}
+	return filepath.Abs(raw) //nolint:wrapcheck // Preserve path-resolution diagnostics.
 }
 
 func adOptions(o operationOptions) (adclient.ADOptions, error) {
@@ -159,34 +184,33 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 	settings.Hooks.Logger = o.logger
 	settings.Credentials.Hooks.Logger = o.logger
 	settings.Discovery.Hooks.Logger = o.logger
-
-	if o.report != nil {
-		settings.DNSSummary = o.report.DNSSummary
-		if o.debug {
-			settings.Discovery.Inventory = o.report.Inventory
-			settings.Hooks.Trace = o.report.Trace
-		}
-		hooks := observe.Hooks{
-			Observe: o.report.Operation, Exchange: o.report.Exchange,
-			Logger: o.logger,
-			Trace:  nil,
-		}
-		hooks.Trace = settings.Hooks.Trace
-		settings.Hooks = hooks
-		settings.Credentials.Hooks = observe.Hooks{
-			Observe:  o.report.Operation,
-			Logger:   o.logger,
-			Exchange: nil,
-			Trace:    nil,
-		}
-		settings.Discovery.Hooks = observe.Hooks{
-			Observe:  o.report.Operation,
-			Logger:   o.logger,
-			Exchange: nil,
-			Trace:    nil,
-		}
-	}
+	applyADReportHooks(&settings, o)
 	return settings, nil
+}
+
+func applyADReportHooks(settings *adclient.ADOptions, o operationOptions) {
+	if o.report == nil {
+		return
+	}
+	settings.DNSSummary = o.report.DNSSummary
+	if o.debug {
+		settings.Discovery.Inventory = o.report.Inventory
+		settings.Hooks.Trace = o.report.Trace
+	}
+	settings.Hooks = observe.Hooks{
+		Observe:  o.report.Operation,
+		Exchange: o.report.Exchange,
+		Logger:   o.logger,
+		Trace:    settings.Hooks.Trace,
+	}
+	leafHooks := observe.Hooks{
+		Observe:  o.report.Operation,
+		Logger:   o.logger,
+		Exchange: nil,
+		Trace:    nil,
+	}
+	settings.Credentials.Hooks = leafHooks
+	settings.Discovery.Hooks = leafHooks
 }
 
 func openAD(ctx context.Context, o operationOptions) (*adSession, error) {

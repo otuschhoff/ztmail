@@ -5,6 +5,36 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-10
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/adbind/ad` from `v0.21.1` to `v0.23.1` and
+  adopt `ad/hostinfo` (`DiscoverHost`, `PlatformHostname`, `PlatformDomain`,
+  `ErrHostDomainUnavailable`) for cross-platform host FQDN and AD DNS domain
+  discovery across Linux, macOS, and Windows.
+- Retire local host/domain discovery files (`cmd/ztmail/discovery.go`,
+  `cmd/ztmail/host_unix.go`, `cmd/ztmail/host_windows.go`,
+  `cmd/ztmail/host_unix_test.go`).
+- Normalize explicit relative `--ccache` CLI flag values before delegating to
+  `kerberos.ResolveFileCCache` (matching `ad/v0.22.0+` strict relative-path
+  rejection for environment and `krb5.conf` caches).
+- Replace per-call RSA/ECDSA lookup literals in `internal/mail/tls_report.go`
+  with named NIST SP 800-57 strength constants and zero-allocation switches,
+  add a string fast-path in `jsonReportTableFrom`, and simplify high-complexity
+  helpers across `cmd/ztmail` and `internal/mail`.
+- Update `docs/implementation.md` to reflect current AD SDK ownership.
+
+### Security
+
+- Enforce bounded file-read limits on `LoadClientCertificate` (1 MiB) and
+  `LoadServerCAs` (8 MiB), zeroing oversized buffers before returning an error.
+
+### Fixed
+
+- Make JSON table/snapshot error tests in `internal/mail/report_json_test.go`
+  compatible with both Go 1.26 and Go 1.27 `encoding/json` behavior.
+
 ## [0.4.1] - 2026-12-10
 
 ### Changed

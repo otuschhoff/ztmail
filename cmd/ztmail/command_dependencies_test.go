@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
+	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
 	"github.com/otuschhoff/ztmail/internal/mail"
@@ -221,7 +222,7 @@ func TestCommandGSSAPIStageOrderAndOwnership(t *testing.T) {
 				if runtime.GOOS != "linux" {
 					t.Skip("native fallback is Linux-only")
 				}
-				h.discoveryErr = errors.Join(cause, errHostDomainUnavailable)
+				h.discoveryErr = errors.Join(cause, hostinfo.ErrHostDomainUnavailable)
 				want = []string{"host", "stdin", "fallback"}
 			}
 			h.inspect = func(_ context.Context, o operationOptions, recipients []string, message []byte) {

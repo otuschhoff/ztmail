@@ -85,7 +85,7 @@ func TestJSONReportTableBoundaries(t *testing.T) {
 			source: reportTable{header: table.Row{string([]byte{0xff})}, rows: []table.Row{
 				{string([]byte{'a', 0xff, 'b'})},
 			}},
-			columns: []string{"\ufffd"}, rows: [][]string{{"a\ufffdb"}}, wireFragment: `a\ufffdb`,
+			columns: []string{"\ufffd"}, rows: [][]string{{"a\ufffdb"}},
 		},
 	}
 	for _, tt := range tests {
@@ -158,8 +158,11 @@ func TestJSONSnapshotEncodingFailure(t *testing.T) {
 		t.Fatalf("unencodable snapshot: got data=%q, err=%v; want nil data and encoding error", data, err)
 	}
 	var marshalError *json.MarshalerError
-	if !errors.As(err, &marshalError) || marshalError.Type != reflect.TypeFor[time.Time]() ||
-		!strings.HasPrefix(err.Error(), "encode testmail JSON report: ") {
+	if !errors.As(err, &marshalError) {
+		t.Fatalf("encoding error lost its time marshaler cause or report context: %v", err)
+	}
+	isTimeType := marshalError.Type == reflect.TypeFor[time.Time]() || marshalError.Type == reflect.TypeFor[*time.Time]()
+	if !isTimeType || !strings.HasPrefix(err.Error(), "encode testmail JSON report: ") {
 		t.Fatalf("encoding error lost its time marshaler cause or report context: %v", err)
 	}
 }

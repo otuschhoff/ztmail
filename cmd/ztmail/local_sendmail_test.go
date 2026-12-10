@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -48,7 +49,7 @@ func TestSendmailFallbackEligibility(t *testing.T) {
 		want bool
 	}{
 		{"credentials", operationOptions{}, fmt.Errorf("missing cache: %w", errADCredentialsUnavailable), eligible},
-		{"domain", operationOptions{}, errHostDomainUnavailable, eligible},
+		{"domain", operationOptions{}, hostinfo.ErrHostDomainUnavailable, eligible},
 		{"relay", operationOptions{}, mail.ErrRelayUnavailable, eligible},
 		{"stage deadline", operationOptions{}, errors.Join(errADCredentialsUnavailable, context.DeadlineExceeded), eligible},
 		{"opt out", operationOptions{commandFlags: commandFlags{noSendmailFallback: true}}, errADCredentialsUnavailable, false},

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
@@ -83,7 +84,7 @@ func TestMTLSCLIExplicitFlagConflictsBeforeInput(t *testing.T) {
 
 func TestMTLSNeverUsesNativeFallback(t *testing.T) {
 	for _, method := range []string{"mtls", "mtls-external"} {
-		for _, failure := range []error{errHostDomainUnavailable, errADCredentialsUnavailable, mail.ErrRelayUnavailable} {
+		for _, failure := range []error{hostinfo.ErrHostDomainUnavailable, errADCredentialsUnavailable, mail.ErrRelayUnavailable} {
 			if shouldFallbackToSendmail(context.Background(), operationOptions{commandFlags: commandFlags{authMethod: method}}, failure) {
 				t.Fatalf("%s credential/relay failure enabled native fallback: %v", method, failure)
 			}

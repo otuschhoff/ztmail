@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -19,19 +20,39 @@ import (
 const nativeFallbackEnvironment = "ZTMAIL_SENDMAIL_FALLBACK"
 
 func shouldFallbackToSendmail(ctx context.Context, o operationOptions, err error) bool {
-	if runtime.GOOS != "linux" || (o.authMethod != "" && o.authMethod != authGSSAPI) ||
-		o.noSendmailFallback || o.testMode || o.testMail || o.setDefaultFromAD ||
-		os.Getenv(nativeFallbackEnvironment) == "1" ||
-		ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, mail.ErrDeliveryUncertain) ||
-		errors.Is(err, mail.ErrOutputFailed) || errors.Is(err, mail.ErrAcceptedOutput) ||
-		errors.Is(err, errADCleanup) || errors.Is(err, kerberos.ErrClosed) || errors.Is(err, kerberos.ErrCapacity) ||
-		errors.Is(err, kerberos.ErrCredentialsChanged) ||
-		errors.Is(err, errADNonCredentialFailure) ||
-		errors.Is(err, errADPasswordFailure) {
+	if fallbackDisallowedByMode(o) || ctx.Err() != nil || hasFallbackBlocker(err) {
 		return false
 	}
-	return errors.Is(err, errADCredentialsUnavailable) || errors.Is(err, errHostDomainUnavailable) ||
+	return errors.Is(err, errADCredentialsUnavailable) ||
+		errors.Is(err, hostinfo.ErrHostDomainUnavailable) ||
 		errors.Is(err, mail.ErrRelayUnavailable)
+}
+
+func fallbackDisallowedByMode(o operationOptions) bool {
+	return runtime.GOOS != "linux" ||
+		(o.authMethod != "" && o.authMethod != authGSSAPI) ||
+		o.noSendmailFallback || o.testMode || o.testMail || o.setDefaultFromAD ||
+		os.Getenv(nativeFallbackEnvironment) == "1"
+}
+
+func hasFallbackBlocker(err error) bool {
+	for _, blocker := range [...]error{
+		context.Canceled,
+		mail.ErrDeliveryUncertain,
+		mail.ErrOutputFailed,
+		mail.ErrAcceptedOutput,
+		errADCleanup,
+		kerberos.ErrClosed,
+		kerberos.ErrCapacity,
+		kerberos.ErrCredentialsChanged,
+		errADNonCredentialFailure,
+		errADPasswordFailure,
+	} {
+		if errors.Is(err, blocker) {
+			return true
+		}
+	}
+	return false
 }
 
 func findLocalSendmail(candidates []string, currentExecutable string) (string, error) {

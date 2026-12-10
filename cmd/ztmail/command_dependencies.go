@@ -9,6 +9,7 @@ import (
 	"os/user"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
+	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -36,7 +37,10 @@ type commandDependencies struct {
 
 func systemDependencies() commandDependencies {
 	return commandDependencies{
-		discoverHost: discoverHost,
+		discoverHost: func(ctx context.Context, override string) (string, string, error) {
+			info, err := hostinfo.DiscoverHost(ctx, override)
+			return info.FQDN, info.Domain, err //nolint:wrapcheck // Preserve hostinfo.ErrHostDomainUnavailable, cancellation, and validation diagnostics.
+		},
 		currentUser:  user.Current,
 		openTerminal: prompt.OpenTerminal,
 		attemptAD:    openADAttempt,

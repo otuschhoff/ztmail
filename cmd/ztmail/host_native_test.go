@@ -9,16 +9,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
 func TestNativeSmokeHostConfiguration(t *testing.T) {
-	host, err := platformHostname()
+	host, err := hostinfo.PlatformHostname()
 	if err != nil || host == "" || strings.ContainsAny(host, "\r\n\x00") {
 		t.Fatalf("native hostname contract failed: %v", err)
 	}
-	domain, err := platformDomain()
+	domain, err := hostinfo.PlatformDomain()
 	if err != nil {
 		if domain != "" || err.Error() == "" {
 			t.Fatal("native domain failure was not explicit")

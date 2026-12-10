@@ -269,8 +269,16 @@ func (r *TestReport) validityTable() reportTable {
 		},
 		rows: nil,
 	}
-	appendValidity := func(label string, start, end kerberos.MetadataField[time.Time]) {
-		t.rows = append(t.rows, validityReportRow(label, start, end, now))
+	r.appendTLSValidityRows(&t, now)
+	r.appendAuthValidityRows(&t, now)
+	return t
+}
+
+func (r *TestReport) appendTLSValidityRows(t *reportTable, now time.Time) {
+	if len(r.tlsValidity) == 0 {
+		unavailable := kerberos.MetadataField[time.Time]{Reason: kerberos.MetadataNotEstablished}
+		t.rows = append(t.rows, validityReportRow("TLS certificate", unavailable, unavailable, now))
+		return
 	}
 	for _, cert := range r.tlsValidity {
 		start := kerberos.MetadataField[time.Time]{
@@ -285,67 +293,49 @@ func (r *TestReport) validityTable() reportTable {
 			Provenance: "tls_certificate",
 			Reason:     kerberos.MetadataNotPresent,
 		}
-		appendValidity(cert.label, start, end)
+		t.rows = append(t.rows, validityReportRow(cert.label, start, end, now))
 	}
-	if len(r.tlsValidity) == 0 {
-		appendValidity("TLS certificate", kerberos.MetadataField[time.Time]{
-			Reason:     kerberos.MetadataNotEstablished,
-			Value:      time.Time{},
-			Available:  false,
-			Provenance: "",
-		},
-			kerberos.MetadataField[time.Time]{
-				Reason:     kerberos.MetadataNotEstablished,
-				Value:      time.Time{},
-				Available:  false,
-				Provenance: "",
-			})
-	}
+}
+
+func (r *TestReport) appendAuthValidityRows(t *reportTable, now time.Time) {
 	if r.certificateAuthentication() {
 		if cert := r.authentication.ClientCertificate; cert != nil {
-			appendValidity(
-				"Client certificate (local configured leaf)",
-				kerberos.MetadataField[time.Time]{
-					Value:      cert.NotBefore,
-					Available:  !cert.NotBefore.IsZero(),
-					Provenance: "client_certificate_local",
-					Reason:     "",
-				},
-				kerberos.MetadataField[time.Time]{
-					Value:      cert.NotAfter,
-					Available:  !cert.NotAfter.IsZero(),
-					Provenance: "client_certificate_local",
-					Reason:     "",
-				},
-			)
+			start := kerberos.MetadataField[time.Time]{
+				Value:      cert.NotBefore,
+				Available:  !cert.NotBefore.IsZero(),
+				Provenance: "client_certificate_local",
+			}
+			end := kerberos.MetadataField[time.Time]{
+				Value:      cert.NotAfter,
+				Available:  !cert.NotAfter.IsZero(),
+				Provenance: "client_certificate_local",
+			}
+			t.rows = append(t.rows, validityReportRow("Client certificate (local configured leaf)", start, end, now))
 		}
-		t.rows = append(
-			t.rows,
-			table.Row{
-				"Kerberos SMTP service ticket",
-				"Not applicable",
-				"Not applicable",
-				"-",
-				"-",
-				"certificate authentication",
-			},
-		)
-		return t
+		t.rows = append(t.rows, table.Row{
+			"Kerberos SMTP service ticket",
+			"Not applicable",
+			"Not applicable",
+			"-",
+			"-",
+			"certificate authentication",
+		})
+		return
 	}
 	metadata := r.ticketMetadata
 	label := "Kerberos SMTP service ticket"
 	if metadata.Service.Available {
 		label += " (" + metadata.Service.Value + ")"
 	}
-	appendValidity(label, metadata.ValidFrom, metadata.EndTime)
+	t.rows = append(t.rows, validityReportRow(label, metadata.ValidFrom, metadata.EndTime, now))
 	if hasSSPIContext(metadata) {
-		appendValidity(
+		t.rows = append(t.rows, validityReportRow(
 			"SSPI security context (not ticket validity)",
 			metadata.Context.ValidFrom,
 			metadata.Context.Expires,
-		)
+			now,
+		))
 	}
-	return t
 }
 
 func validityReportRow(label string, start, end kerberos.MetadataField[time.Time], now time.Time) table.Row {

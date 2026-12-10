@@ -6,7 +6,7 @@ toolchain go1.26.9
 
 require (
 	github.com/jedib0t/go-pretty/v6 v6.8.3
-	github.com/otuschhoff/adbind/ad v0.21.1
+	github.com/otuschhoff/adbind/ad v0.23.1
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/net v0.60.0
 	golang.org/x/sys v0.48.0

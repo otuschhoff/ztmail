@@ -13,6 +13,59 @@ import (
 	"github.com/jedib0t/go-pretty/v6/table"
 )
 
+const (
+	// NIST SP 800-57 Part 1 Rev. 5 classical security strength tiers (in bits).
+	nistStrength80  = 80
+	nistStrength112 = 112
+	nistStrength128 = 128
+	nistStrength192 = 192
+	nistStrength256 = 256
+
+	rsaBits1024  = 1024
+	rsaBits2048  = 2048
+	rsaBits3072  = 3072
+	rsaBits7680  = 7680
+	rsaBits15360 = 15360
+
+	ecdsaBits224 = 224
+	ecdsaBits256 = 256
+	ecdsaBits384 = 384
+	ecdsaBits521 = 521
+)
+
+func rsaBitStrength(bits int) int {
+	// NIST SP 800-57 Part 1 Rev. 5, Table 2; round down between tiers.
+	switch {
+	case bits >= rsaBits15360:
+		return nistStrength256
+	case bits >= rsaBits7680:
+		return nistStrength192
+	case bits >= rsaBits3072:
+		return nistStrength128
+	case bits >= rsaBits2048:
+		return nistStrength112
+	case bits >= rsaBits1024:
+		return nistStrength80
+	default:
+		return 0
+	}
+}
+
+func ecdsaBitStrength(bits int) int {
+	switch bits {
+	case ecdsaBits224:
+		return nistStrength112
+	case ecdsaBits256:
+		return nistStrength128
+	case ecdsaBits384:
+		return nistStrength192
+	case ecdsaBits521:
+		return nistStrength256
+	default:
+		return 0
+	}
+}
+
 func publicKeyStrength(key any) (string, int) {
 	switch key := key.(type) {
 	case *rsa.PublicKey:
@@ -20,25 +73,16 @@ func publicKeyStrength(key any) (string, int) {
 			return "RSA key unavailable", 0
 		}
 		bits := key.N.BitLen()
-		// NIST SP 800-57 Part 1 Rev. 5, Table 2; round down between tiers.
-		for _, tier := range []struct{ size, strength int }{
-			{15360, 256}, {7680, 192}, {3072, 128}, {2048, 112}, {1024, 80},
-		} {
-			if bits >= tier.size {
-				return fmt.Sprintf("RSA %d-bit", bits), tier.strength
-			}
-		}
-		return fmt.Sprintf("RSA %d-bit", bits), 0
+		return fmt.Sprintf("RSA %d-bit", bits), rsaBitStrength(bits)
 	case *ecdsa.PublicKey:
 		if key == nil || key.Curve == nil {
 			return "ECDSA key unavailable", 0
 		}
 		params := key.Params()
-		strength := map[int]int{224: 112, 256: 128, 384: 192, 521: 256}[params.BitSize]
-		return fmt.Sprintf("ECDSA %s (%d-bit)", params.Name, params.BitSize), strength
+		return fmt.Sprintf("ECDSA %s (%d-bit)", params.Name, params.BitSize), ecdsaBitStrength(params.BitSize)
 	case ed25519.PublicKey:
 		if len(key) == ed25519.PublicKeySize {
-			return "Ed25519 (256-bit)", 128
+			return "Ed25519 (256-bit)", nistStrength128
 		}
 		return "Ed25519 key unavailable", 0
 	default:
@@ -49,13 +93,13 @@ func publicKeyStrength(key any) (string, int) {
 func signatureStrength(algorithm x509.SignatureAlgorithm) int {
 	switch algorithm {
 	case x509.SHA256WithRSA, x509.SHA256WithRSAPSS, x509.ECDSAWithSHA256:
-		return 128
+		return nistStrength128
 	case x509.SHA384WithRSA, x509.SHA384WithRSAPSS, x509.ECDSAWithSHA384:
-		return 192
+		return nistStrength192
 	case x509.SHA512WithRSA, x509.SHA512WithRSAPSS, x509.ECDSAWithSHA512:
-		return 256
+		return nistStrength256
 	case x509.PureEd25519:
-		return 128
+		return nistStrength128
 	case x509.UnknownSignatureAlgorithm, x509.MD2WithRSA, x509.MD5WithRSA, x509.SHA1WithRSA,
 		x509.DSAWithSHA1, x509.DSAWithSHA256, x509.ECDSAWithSHA1:
 		return 0
@@ -67,17 +111,17 @@ func signatureStrength(algorithm x509.SignatureAlgorithm) int {
 func keyExchangeStrength(state tls.ConnectionState) (string, int) {
 	switch state.CurveID {
 	case tls.CurveP256, tls.X25519:
-		return state.CurveID.String(), 128
+		return state.CurveID.String(), nistStrength128
 	case tls.CurveP384:
-		return state.CurveID.String(), 192
+		return state.CurveID.String(), nistStrength192
 	case tls.CurveP521:
-		return state.CurveID.String(), 256
+		return state.CurveID.String(), nistStrength256
 	case tls.X25519MLKEM768:
-		return state.CurveID.String() + " (classical X25519 component only)", 128
+		return state.CurveID.String() + " (classical X25519 component only)", nistStrength128
 	case tls.SecP256r1MLKEM768:
-		return state.CurveID.String() + " (classical P-256 component only)", 128
+		return state.CurveID.String() + " (classical P-256 component only)", nistStrength128
 	case tls.SecP384r1MLKEM1024:
-		return state.CurveID.String() + " (classical P-384 component only)", 192
+		return state.CurveID.String() + " (classical P-384 component only)", nistStrength192
 	case 0:
 		if state.Version == tls.VersionTLS12 &&
 			strings.HasPrefix(tls.CipherSuiteName(state.CipherSuite), "TLS_RSA_WITH_") &&
@@ -95,9 +139,9 @@ func cipherStrength(suite uint16) int {
 	name := tls.CipherSuiteName(suite)
 	switch {
 	case strings.Contains(name, "_AES_128_"):
-		return 128
+		return nistStrength128
 	case strings.Contains(name, "_AES_256_"), strings.Contains(name, "_CHACHA20_POLY1305_"):
-		return 256
+		return nistStrength256
 	default:
 		return 0
 	}

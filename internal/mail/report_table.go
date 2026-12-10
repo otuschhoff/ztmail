@@ -319,38 +319,44 @@ func formatReportCell(value, key string, format reportFormat, color bool, domain
 
 //nolint:nonamedreturns // Deferred HTML monospace wrapping must update the formatted result.
 func (f *reportFormatter) formatReportCell(value, key string) (result string) {
-	format, color := f.format, f.color
-	technical := format == reportHTML && technicalReportCell(key) &&
-		value != "-" && value != "" && !strings.HasPrefix(value, reportUnavailable) &&
-		!strings.HasPrefix(value, "Not reached")
+	technical := f.isHTMLTechnicalCell(value, key)
 	if technical {
 		defer func() { result = htmlMonospace(result) }()
 	}
-	var styled string
-	if format == reportHTML && !technical && key != reportProperty && key != "Runtime breakdown" && key != "Step" &&
-		key != "Check" {
-		styled = f.formatHTMLTechnical(value)
-	} else {
-		styled = f.formatDomain(value)
-	}
-	if format == reportPlain || (format == reportTerminal && !color) {
+	styled := f.styleBaseCell(value, key, technical)
+	if f.format == reportPlain || (f.format == reportTerminal && !f.color) {
 		return styled
 	}
-	if cell, formatted := formatSpecialReportCell(value, key, format); formatted {
+	if cell, formatted := formatSpecialReportCell(value, key, f.format); formatted {
 		return cell
 	}
 	shade, ansi, ok := reportCellStyle(value, key)
 	if shade == "" {
 		return styled
 	}
+	return applyCellColor(styled, shade, ansi, ok, f.format)
+}
+
+func (f *reportFormatter) isHTMLTechnicalCell(value, key string) bool {
+	return f.format == reportHTML && technicalReportCell(key) &&
+		value != "-" && value != "" && !strings.HasPrefix(value, reportUnavailable) &&
+		!strings.HasPrefix(value, "Not reached")
+}
+
+func (f *reportFormatter) styleBaseCell(value, key string, technical bool) string {
+	if f.format == reportHTML && !technical &&
+		key != reportProperty && key != "Runtime breakdown" && key != "Step" && key != "Check" {
+		return f.formatHTMLTechnical(value)
+	}
+	return f.formatDomain(value)
+}
+
+func applyCellColor(styled, shade string, ansi text.Color, ok bool, format reportFormat) string {
 	if ok {
 		if format == reportHTML {
 			return `<strong style="color:` + shade + `">OK</strong>` + strings.TrimPrefix(styled, "OK")
 		}
-		return text.Bold.EscapeSeq() + ansi.EscapeSeq() + "OK" + text.Reset.EscapeSeq() + strings.TrimPrefix(
-			styled,
-			"OK",
-		)
+		return text.Bold.EscapeSeq() + ansi.EscapeSeq() + "OK" + text.Reset.EscapeSeq() + strings.TrimPrefix(styled, "OK")
 	}
 	if format == reportHTML {
 		return `<span style="color:` + shade + `">` + styled + "</span>"
@@ -403,33 +409,37 @@ func formatCredentialSourceCell(value string, format reportFormat) (string, bool
 }
 
 func reportCellStyle(value, key string) (string, text.Color, bool) {
-	shade, ansi := "", text.FgCyan
-	ok := false
-	switch {
-	case key == "Authentication" || key == "Transport security":
-		shade = "#0891b2"
-		switch {
-		case strings.Contains(value, "FAILED"):
-			shade, ansi = "#b91c1c", text.FgRed
-		case strings.HasPrefix(value, "WARNING:") || strings.Contains(value, "not independently confirmed") ||
-			strings.Contains(value, "not confirmed") || strings.Contains(value, "not presented"):
-			shade, ansi = reportWarningColor, text.FgYellow
-		case strings.HasPrefix(value, "OK") || strings.Contains(value, "verified"):
-			shade, ansi = "#15803d", text.FgGreen
-			ok = strings.HasPrefix(value, "OK")
-		}
-	case key == reportCredentialSource && strings.EqualFold(value, "password"):
-		shade, ansi = reportWarningColor, text.FgYellow
-	case key == "Age" && value == "new":
-		shade, ansi = "#6b7280", text.FgHiBlack
-	case strings.HasPrefix(value, "[FAIL] "):
-		shade, ansi = "#b91c1c", text.FgRed
-	case strings.HasPrefix(value, "[WARN] ") || strings.HasPrefix(value, "[SKIP] "):
-		shade, ansi = reportWarningColor, text.FgYellow
-	case strings.HasPrefix(value, "[INFO] "):
-		shade = "#0891b2"
+	if key == "Authentication" || key == "Transport security" {
+		return securityStatusCellStyle(value)
 	}
-	return shade, ansi, ok
+	switch {
+	case key == reportCredentialSource && strings.EqualFold(value, "password"):
+		return reportWarningColor, text.FgYellow, false
+	case key == "Age" && value == "new":
+		return "#6b7280", text.FgHiBlack, false
+	case strings.HasPrefix(value, "[FAIL] "):
+		return "#b91c1c", text.FgRed, false
+	case strings.HasPrefix(value, "[WARN] ") || strings.HasPrefix(value, "[SKIP] "):
+		return reportWarningColor, text.FgYellow, false
+	case strings.HasPrefix(value, "[INFO] "):
+		return "#0891b2", text.FgCyan, false
+	default:
+		return "", text.FgCyan, false
+	}
+}
+
+func securityStatusCellStyle(value string) (string, text.Color, bool) {
+	switch {
+	case strings.Contains(value, "FAILED"):
+		return "#b91c1c", text.FgRed, false
+	case strings.HasPrefix(value, "WARNING:") || strings.Contains(value, "not independently confirmed") ||
+		strings.Contains(value, "not confirmed") || strings.Contains(value, "not presented"):
+		return reportWarningColor, text.FgYellow, false
+	case strings.HasPrefix(value, "OK") || strings.Contains(value, "verified"):
+		return "#15803d", text.FgGreen, strings.HasPrefix(value, "OK")
+	default:
+		return "#0891b2", text.FgCyan, false
+	}
 }
 
 func technicalReportCell(key string) bool {
