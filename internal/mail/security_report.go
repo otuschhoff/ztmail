@@ -7,7 +7,6 @@ import (
 	"github.com/jedib0t/go-pretty/v6/table"
 
 	"github.com/otuschhoff/adbind/ad/kerberos"
-	"github.com/otuschhoff/gokrb5/v8/iana/etypeID"
 )
 
 type certificateValidity struct {
@@ -71,20 +70,20 @@ func enctypeStrength(value kerberos.EnctypeMetadata) (int, string) {
 	if !value.ID.Available {
 		return 0, metadataValue(value.ID)
 	}
-	var bits int
-	switch value.ID.Value {
-	case etypeID.AES128_CTS_HMAC_SHA1_96, etypeID.AES128_CTS_HMAC_SHA256_128:
-		bits = 128
-	case etypeID.AES256_CTS_HMAC_SHA1_96, etypeID.AES256_CTS_HMAC_SHA384_192:
-		bits = 256
-	case etypeID.DES_CBC_CRC, etypeID.DES_CBC_MD4, etypeID.DES_CBC_MD5, etypeID.DES_CBC_RAW,
-		etypeID.DES3_CBC_MD5, etypeID.DES3_CBC_RAW, etypeID.DES3_CBC_SHA1, etypeID.DES_HMAC_SHA1,
-		etypeID.DES_EDE3_CBC_ENV_OID, etypeID.DES3_CBC_SHA1_KD, etypeID.RC4_HMAC, etypeID.RC4_HMAC_EXP:
+	switch value.Strength() {
+	case kerberos.EnctypeStrengthModern:
+		if !value.NominalKeyBits.Available || value.NominalKeyBits.Value <= 0 {
+			return 0, metadataValue(value.NominalKeyBits)
+		}
+		return value.NominalKeyBits.Value, equivalentStrength(value.NominalKeyBits.Value)
+	case kerberos.EnctypeStrengthLegacy:
 		return 0, "Legacy / not rated"
 	default:
+		if value.ID.Value == 15 || value.ID.Value == 16 {
+			return 0, "Legacy / not rated"
+		}
 		return 0, fmt.Sprintf("Unavailable (unsupported enctype %d)", value.ID.Value)
 	}
-	return bits, equivalentStrength(bits)
 }
 
 func hasSSPIContext(metadata kerberos.TicketMetadata) bool {

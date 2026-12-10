@@ -12,8 +12,24 @@ import (
 	"github.com/jedib0t/go-pretty/v6/table"
 
 	"github.com/otuschhoff/adbind/ad/kerberos"
-	"github.com/otuschhoff/gokrb5/v8/iana/etypeID"
 )
+
+const (
+	testEtypeAES128 = 17
+	testEtypeAES256 = 18
+	testEtypeRC4    = 23
+)
+
+var testEtypeNames = map[int32]string{
+	3:               "des-cbc-md5",
+	16:              "des3-cbc-sha1-kd",
+	testEtypeAES128: "aes128-cts-hmac-sha1-96",
+	testEtypeAES256: "aes256-cts-hmac-sha1-96",
+	19:              "aes128-cts-hmac-sha256-128",
+	20:              "aes256-cts-hmac-sha384-192",
+	testEtypeRC4:    "rc4-hmac",
+	24:              "rc4-hmac-exp",
+}
 
 func testMetadataField[T any](value T, source kerberos.MetadataProvenance) kerberos.MetadataField[T] {
 	return kerberos.MetadataField[T]{Value: value, Available: true, Provenance: source}
@@ -22,7 +38,7 @@ func testMetadataField[T any](value T, source kerberos.MetadataProvenance) kerbe
 func testEnctype(id int32, bits int) kerberos.EnctypeMetadata {
 	return kerberos.EnctypeMetadata{
 		ID:             testMetadataField(id, kerberos.MetadataTicket),
-		Name:           testMetadataField(etypeID.ETypesByID[id], kerberos.MetadataEnctypeRegistry),
+		Name:           testMetadataField(testEtypeNames[id], kerberos.MetadataEnctypeRegistry),
 		NominalKeyBits: testMetadataField(bits, kerberos.MetadataEnctypeRegistry),
 	}
 }
@@ -31,8 +47,8 @@ func testTicketMetadata(now time.Time) kerberos.TicketMetadata {
 	return kerberos.TicketMetadata{
 		Service:          testMetadataField("smtp/mailgw.corp.example", kerberos.MetadataTicket),
 		Realm:            testMetadataField("CORP.EXAMPLE", kerberos.MetadataTicket),
-		TicketEncryption: testEnctype(etypeID.AES128_CTS_HMAC_SHA1_96, 128),
-		SessionKey:       testEnctype(etypeID.AES256_CTS_HMAC_SHA1_96, 256),
+		TicketEncryption: testEnctype(testEtypeAES128, 128),
+		SessionKey:       testEnctype(testEtypeAES256, 256),
 		AuthTime:         testMetadataField(now.Add(-2*time.Hour), kerberos.MetadataCredential),
 		StartTime:        kerberos.MetadataField[time.Time]{Reason: kerberos.MetadataNotRetained},
 		ValidFrom:        testMetadataField(now.Add(-2*time.Hour), kerberos.MetadataNormalizedStart),
@@ -479,7 +495,7 @@ func TestKerberosEnctypeStrengthDoesNotGuess(t *testing.T) {
 	report := NewTestReport(io.Discard, false)
 	report.TLS(strongTLSState())
 	metadata := testTicketMetadata(time.Now())
-	metadata.SessionKey = testEnctype(etypeID.RC4_HMAC, 128)
+	metadata.SessionKey = testEnctype(testEtypeRC4, 128)
 	report.KerberosTicket(metadata)
 	if got := securityTableRow(t, report.cryptoTable(), "Overall strength")[2]; got != "Unavailable" {
 		t.Fatalf("legacy component received an overall rating: %v", got)

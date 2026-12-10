@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -105,17 +104,17 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 		credentials.Keytab, err = filepath.Abs(o.keytab)
 	}
 	if credentials.Source == kerberos.SourceCCache {
-		path := o.ccache
-		if path == "" {
-			path = os.Getenv("KRB5CCNAME")
+		override := o.ccache
+		if after, ok := strings.CutPrefix(override, "FILE:"); ok && after != "" && !filepath.IsAbs(after) {
+			if abs, absErr := filepath.Abs(after); absErr == nil {
+				override = "FILE:" + abs
+			}
+		} else if override != "" && !strings.Contains(override, ":") && !filepath.IsAbs(override) {
+			override, err = filepath.Abs(override)
 		}
-		if path == "" && runtime.GOOS != windowsPlatform {
-			path = fmt.Sprintf("/tmp/krb5cc_%d", os.Getuid())
+		if err == nil {
+			credentials.CCache, err = kerberos.ResolveFileCCache(override)
 		}
-		if path == "" {
-			return credentials, errors.New("--cred-source ccache requires --ccache or KRB5CCNAME")
-		}
-		credentials.CCache, err = cachePath(path)
 	}
 	if err != nil {
 		return credentials, err
@@ -124,19 +123,6 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 		credentials.Principal += "@" + o.realm
 	}
 	return credentials, nil
-}
-
-func cachePath(path string) (string, error) {
-	if after, ok := strings.CutPrefix(path, "FILE:"); ok {
-		path = after
-	} else if i := strings.IndexByte(path, ':'); i >= 0 &&
-		(i != 1 || len(path) <= 2 || (path[2] != '\\' && path[2] != '/')) {
-		return "", errors.New("only read-only FILE credential caches are supported; specify --ccache or --keytab")
-	}
-	if path == "" {
-		return "", errors.New("empty credential cache path")
-	}
-	return filepath.Abs(path) //nolint:wrapcheck // Preserve path-resolution diagnostics; the AD source configuration caller owns context.
 }
 
 func adOptions(o operationOptions) (adclient.ADOptions, error) {
@@ -351,7 +337,7 @@ func (deps commandDependencies) openADSource(ctx context.Context, o operationOpt
 			return nil, fmt.Errorf("inspect keytab: %w: %w", errADCredentialsUnavailable, err)
 		}
 		principalDone := o.report.Measure("Keytab principal selection")
-		candidates, err = principalCandidates(entries, o.realm)
+		candidates, err = keytab.AccountPrincipals(entries, o.realm)
 		principalDone()
 		o.report.Step("Keytab principal selection", err, fmt.Sprintf("candidates=%q", candidates))
 		err = mail.JoinOutput(err, nil, o.report, false)
@@ -364,32 +350,6 @@ func (deps commandDependencies) openADSource(ctx context.Context, o operationOpt
 		attempt.Credentials.Principal = principal
 		return deps.attemptAD(ctx, o, attempt)
 	})
-}
-
-func principalCandidates(entries []keytab.EntryMetadata, realm string) ([]string, error) {
-	seen := make(map[string]bool)
-	var candidates []string
-	for _, entry := range entries {
-		if !strings.EqualFold(entry.Realm, realm) {
-			continue
-		}
-		if len(entry.Components) != 1 || entry.Components[0] == "" || strings.Contains(entry.Components[0], "/") {
-			continue
-		}
-		principal := entry.Components[0] + "@" + strings.ToUpper(entry.Realm)
-		if !seen[principal] {
-			candidates = append(candidates, principal)
-			seen[principal] = true
-		}
-	}
-	if len(candidates) == 0 {
-		return nil, fmt.Errorf(
-			"keytab has no user or host account principals in %s (service principals ignored); "+
-				"check --realm or specify --principal explicitly",
-			realm,
-		)
-	}
-	return candidates, nil
 }
 
 func selectADSession(

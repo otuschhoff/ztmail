@@ -8,18 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"strings"
-	"time"
-	"unicode/utf8"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
-	adldap "github.com/otuschhoff/adbind/ad/ldap"
-	"github.com/otuschhoff/gokrb5/v8/iana/flags"
+	"github.com/otuschhoff/adbind/ad/schema"
 )
-
-const ldapCleanupTimeout = 5 * time.Second
 
 // ADBackend borrows an AD client for DNS and a credential lease for GSSAPI.
 // The owner must keep both alive until submission and security-context cleanup end.
@@ -58,21 +52,18 @@ func CanonicalMail(
 	if err != nil {
 		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve the directory selector's pass-through error identity and text.
 	}
-	entry, err := client.FindUnique(ctx, selector, []string{"mail", "proxyAddresses", "objectClass"})
+	entry, err := client.FindUnique(ctx, selector, []string{"mail", "proxyAddresses", schema.AttrObjectClass})
 	if err != nil {
 		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve the finder's pass-through error identity and text.
 	}
 	address, mailErr := directory.CanonicalMail(entry)
-	if errors.Is(mailErr, directory.ErrInvalidMail) {
-		address, mailErr = canonicalQuotedMail(entry)
-	}
 	if !errors.Is(mailErr, directory.ErrMissingAttribute) {
 		return CanonicalMailbox{
 			Address:         address,
 			HostWithoutMail: false,
 		}, mailErr
 	}
-	host, err := directoryComputer(entry)
+	host, err := directory.HasObjectClass(entry, "computer")
 	if err != nil {
 		return CanonicalMailbox{}, fmt.Errorf("host objectClass metadata: %w", err)
 	}
@@ -85,163 +76,32 @@ func CanonicalMail(
 	return CanonicalMailbox{}, mailErr
 }
 
-// SDK v0.8.3 rejects quoted local-parts. Extend only that validation boundary,
-// retaining its primary/fallback selection and strict attribute/alias policy.
-func canonicalQuotedMail(entry *adldap.Entry) (string, error) {
-	if entry == nil {
-		return "", directory.ErrMalformed
-	}
-	proxies, err := quotedMailProxies(entry)
-	if err != nil {
-		return "", err
-	}
-	primary, err := quotedPrimaryMail(proxies)
-	if err != nil {
-		return "", err
-	}
-	fallback, err := directory.SingleValue(entry, "mail")
-	if err == nil {
-		fallback, err = directoryMailboxSpec(fallback)
-	}
-	if err != nil && !errors.Is(err, directory.ErrMissingAttribute) {
-		return "", err
-	}
-	if primary != "" {
-		return primary, nil
-	}
-	return fallback, err
-}
-
-func quotedMailProxies(entry *adldap.Entry) ([][]byte, error) {
-	var proxies [][]byte
-	found := false
-	for _, attribute := range entry.Attributes {
-		name, _, optioned := strings.Cut(attribute.Name, ";")
-		if !strings.EqualFold(name, "proxyAddresses") {
-			continue
-		}
-		if optioned {
-			return nil, directory.ErrIncompleteAttribute
-		}
-		if found {
-			return nil, directory.ErrAmbiguousAttribute
-		}
-		found, proxies = true, attribute.Values
-	}
-	return proxies, nil
-}
-
-func quotedPrimaryMail(proxies [][]byte) (string, error) {
-	primary := ""
-	for _, value := range proxies {
-		proxy, err := validatedSMTPProxy(value)
-		if err != nil {
-			return "", err
-		}
-		if proxy == "" {
-			continue
-		}
-		address, err := directoryMailboxSpec(proxy[5:])
-		if err != nil {
-			return "", err
-		}
-		if proxy[:5] != "SMTP:" {
-			continue
-		}
-		if primary != "" {
-			return "", directory.ErrAmbiguousAttribute
-		}
-		primary = address
-	}
-	return primary, nil
-}
-
-func validatedSMTPProxy(value []byte) (string, error) {
-	proxy := string(value)
-	if proxy == "" || !utf8.Valid(value) || strings.ContainsAny(proxy, "\r\n\x00") {
-		return "", directory.ErrInvalidMail
-	}
-	if len(proxy) < 5 || !strings.EqualFold(proxy[:5], "smtp:") {
-		return "", nil
-	}
-	if proxy[:5] != "SMTP:" && proxy[:5] != "smtp:" {
-		return "", directory.ErrInvalidMail
-	}
-	return proxy, nil
-}
-
-func directoryMailboxSpec(value string) (string, error) {
-	if value == "" || len(value) > 254 {
-		return "", directory.ErrInvalidMail
-	}
-	for i := 0; i < len(value); i++ {
-		if value[i] < 32 || value[i] > 126 {
-			return "", directory.ErrInvalidMail
-		}
-	}
-	address, err := bareMailboxSpec(value)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", directory.ErrInvalidMail, err)
-	}
-	return address, nil
-}
-
-func directoryComputer(entry *adldap.Entry) (bool, error) {
-	host, found := false, false
-	for _, attribute := range entry.Attributes {
-		name, _, optioned := strings.Cut(attribute.Name, ";")
-		if !strings.EqualFold(name, "objectClass") {
-			continue
-		}
-		if optioned {
-			return false, directory.ErrIncompleteAttribute
-		}
-		if found {
-			return false, directory.ErrAmbiguousAttribute
-		}
-		found = true
-		for _, value := range attribute.Values {
-			if len(value) == 0 || !utf8.Valid(value) || strings.ContainsAny(string(value), "\x00\r\n") {
-				return false, directory.ErrMalformed
-			}
-			host = host || strings.EqualFold(string(value), "computer")
-		}
-	}
-	return host, nil
-}
-
 // LookupCanonicalMail optionally races mailbox reads without taking ownership of client.
 // Failure to close its temporary racing view clears the mailbox and returns the cleanup error.
-//
-//nolint:nonamedreturns // Deferred racing-view cleanup must invalidate the mailbox and join errors.
 func LookupCanonicalMail(
 	ctx context.Context,
 	client *adclient.Client,
 	identity kerberos.Identity,
 	raceCandidates int,
-) (mailbox CanonicalMailbox, err error) {
+) (CanonicalMailbox, error) {
 	policy := adclient.SearchOptions{SingleNamingContext: true}
 	if raceCandidates == 0 {
 		return CanonicalMail(ctx, client.WithSearchOptions(policy), identity)
 	}
-	racer, err := client.WithRacing(adclient.RaceOptions{
-		Mode: adclient.RaceSingleUse, MaxCandidates: raceCandidates, MaxConcurrentOperations: 1,
+	var mailbox CanonicalMailbox
+	err := client.WithSingleUseRace(ctx, adclient.RaceOptions{
+		Mode:                    adclient.RaceSingleUse,
+		MaxCandidates:           raceCandidates,
+		MaxConcurrentOperations: 1,
+	}, func(ctx context.Context, racer *adclient.RaceClient) error {
+		var lookupErr error
+		mailbox, lookupErr = CanonicalMail(ctx, racer.WithSearchOptions(policy), identity)
+		return lookupErr
 	})
 	if err != nil {
-		return CanonicalMailbox{}, fmt.Errorf("create LDAP racing view: %w", err)
+		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve canonical lookup, racing-view creation, and cleanup error identity.
 	}
-	defer func() {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), ldapCleanupTimeout)
-		defer cancel()
-		if closeErr := racer.Close(cleanup); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("close LDAP racing view: %w", closeErr))
-			mailbox = CanonicalMailbox{
-				Address:         "",
-				HostWithoutMail: false,
-			}
-		}
-	}()
-	return CanonicalMail(ctx, racer.WithSearchOptions(policy), identity)
+	return mailbox, nil
 }
 
 // Resolve returns addresses from the borrowed AD client's DNS service.
@@ -276,7 +136,7 @@ type adSecurityContext struct {
 }
 
 func (c *adSecurityContext) Start() ([]byte, error) {
-	token, more, err := c.context.InitSecContextWithOptions(c.target, nil, []int{flags.APOptionMutualRequired})
+	token, more, err := kerberos.InitMutualSecContext(c.context, c.target, nil)
 	if err == nil && !more {
 		return nil, errors.New("AD context completed before mutual authentication")
 	}

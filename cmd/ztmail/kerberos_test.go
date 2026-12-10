@@ -22,7 +22,6 @@ import (
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
-	"github.com/otuschhoff/adbind/ad/kerberos/keytab"
 	adldap "github.com/otuschhoff/adbind/ad/ldap"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -183,42 +182,6 @@ func TestADDNSIPv4OnlyResponse(t *testing.T) {
 	}
 }
 
-func TestPrincipalCandidates(t *testing.T) {
-	entries := []keytab.EntryMetadata{
-		{Realm: "EXAMPLE.COM", Components: []string{"first"}},
-		{Realm: "EXAMPLE.COM", Components: []string{"first"}},
-		{Realm: "example.com", Components: []string{"smtp", "relay.example.com"}},
-		{Realm: "EXAMPLE.COM", Components: []string{"HOST$"}},
-		{Realm: "EXAMPLE.COM", Components: []string{"host", "relay.example.com"}},
-		{Realm: "EXAMPLE.COM", Components: []string{"ldap", "relay.example.com"}},
-		{Realm: "EXAMPLE.COM", Components: []string{"second"}},
-		{Realm: "OTHER.COM", Components: []string{"foreign"}},
-	}
-	got, err := principalCandidates(entries, "EXAMPLE.COM")
-	want := []string{"first@EXAMPLE.COM", "HOST$@EXAMPLE.COM", "second@EXAMPLE.COM"}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("candidates=%v err=%v; want %v", got, err, want)
-	}
-	if _, err := principalCandidates(entries, "ABSENT.COM"); err == nil {
-		t.Fatal("empty realm selection accepted")
-	}
-}
-
-func TestPrincipalCandidatesRejectSPNOnlyKeytabs(t *testing.T) {
-	for _, entries := range [][]keytab.EntryMetadata{
-		{{Realm: "EXAMPLE.COM", Components: []string{"smtp", "relay.example.com"}}},
-		{{Realm: "EXAMPLE.COM", Components: []string{"host", "relay.example.com"}}},
-		{{Realm: "EXAMPLE.COM", Components: []string{"ldap/relay.example.com"}}},
-		{{Realm: "EXAMPLE.COM", Components: []string{""}}},
-		{{Realm: "EXAMPLE.COM"}},
-	} {
-		got, err := principalCandidates(entries, "EXAMPLE.COM")
-		if len(got) != 0 || err == nil || !strings.Contains(err.Error(), "service principals ignored") {
-			t.Fatalf("unsuitable principals accepted or not explained: %v %v", got, err)
-		}
-	}
-}
-
 func TestExplicitServicePrincipalIsPreserved(t *testing.T) {
 	credentials, err := credentialOptions(operationOptions{commandFlags: commandFlags{
 		auth: "keytab", keytab: "mailer.keytab",
@@ -299,24 +262,13 @@ func TestCredentialOptions(t *testing.T) {
 	}
 }
 
-func TestCachePath(t *testing.T) {
-	absolute := filepath.Join(t.TempDir(), "cache")
-	for _, input := range []string{absolute, "FILE:" + absolute} {
-		got, err := cachePath(input)
-		if err != nil || got != absolute {
-			t.Fatalf("%q: %q %v", input, got, err)
-		}
-	}
-	for _, input := range []string{"DIR:/tmp/cache", "KCM:", "KEYRING:persistent:1000", "FILE:", ""} {
-		if _, err := cachePath(input); err == nil {
-			t.Fatalf("unsupported cache %q accepted", input)
-		}
-	}
-}
-
 func TestExternalCacheIsReadOnlyAndIgnoresKrbConfig(t *testing.T) {
 	t.Setenv("KRB5_CONFIG", filepath.Join(t.TempDir(), "missing.conf"))
-	path := filepath.Join(t.TempDir(), "external.ccache")
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "external.ccache")
 	content := []byte("not a valid credential cache")
 	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
@@ -326,7 +278,7 @@ func TestExternalCacheIsReadOnlyAndIgnoresKrbConfig(t *testing.T) {
 		dnsProbeZone: "example.com", spn: "smtp/mailgw.corp.example", from: "override@example.com",
 	}}
 	session, err := openAD(context.Background(), o)
-	if session != nil || err == nil || !strings.Contains(err.Error(), "invalid external ccache") {
+	if session != nil || !errors.Is(err, kerberos.ErrCCacheInvalid) {
 		t.Fatalf("expected cache parse error, not config/network work: session=%v err=%v", session, err)
 	}
 	after, err := os.ReadFile(path) // #nosec G304 -- path is the synthetic keytab created by this test in t.TempDir.

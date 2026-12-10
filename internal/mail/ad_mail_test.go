@@ -30,7 +30,7 @@ func TestCanonicalQuotedMailboxPolicy(t *testing.T) {
 		{"quoted primary", []adldap.Attribute{attribute("proxyAddresses", `SMTP:"a\"b"@example.test`, "smtp:alias@example.test"), attribute("mail", "fallback@example.test")}, `"a\"b"@example.test`, nil},
 		{"quoted alias", []adldap.Attribute{attribute("proxyAddresses", `smtp:"a b"@example.test`), attribute("mail", "fallback@example.test")}, "fallback@example.test", nil},
 		{"quoted fallback validated", []adldap.Attribute{attribute("proxyAddresses", "SMTP:primary@example.test"), attribute("mail", `"a b"@example.test`)}, "primary@example.test", nil},
-		{"unnecessary quotes", []adldap.Attribute{attribute("mail", `"alice"@example.test`)}, "alice@example.test", nil},
+		{"unnecessary quotes", []adldap.Attribute{attribute("mail", `"alice"@example.test`)}, `"alice"@example.test`, nil},
 		{"quoted at", []adldap.Attribute{attribute("mail", `"a@b"@example.test`)}, `"a@b"@example.test`, nil},
 		{"quoted local and unrelated proxy", []adldap.Attribute{attribute("proxyAddresses", "X500:/o=Company", `SMTP:"a\\b"@example.test`)}, `"a\\b"@example.test`, nil},
 		{"alias not substituted", []adldap.Attribute{attribute("proxyAddresses", `smtp:"a b"@example.test`)}, "", directory.ErrMissingAttribute},

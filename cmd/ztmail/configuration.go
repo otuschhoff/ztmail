@@ -6,10 +6,9 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/otuschhoff/adbind/ad/addns"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
-
-const defaultDNSPort = 53
 
 func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
 	o.domain = domain
@@ -43,21 +42,9 @@ func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
 }
 
 func parseDNSServers(servers []string) ([]netip.AddrPort, error) {
-	var endpoints []netip.AddrPort
-	for _, server := range servers {
-		endpoint, err := netip.ParseAddrPort(server)
-		if err != nil {
-			address, addressErr := netip.ParseAddr(server)
-			if addressErr != nil {
-				return nil, fmt.Errorf("--dns-server must be a numeric IP or IP:port: %q", server)
-			}
-			endpoint = netip.AddrPortFrom(address, defaultDNSPort)
-		}
-		if !endpoint.IsValid() || endpoint.Port() == 0 || endpoint.Addr().IsUnspecified() ||
-			endpoint.Addr().IsMulticast() {
-			return nil, fmt.Errorf("invalid --dns-server %q", server)
-		}
-		endpoints = append(endpoints, endpoint)
+	endpoints, err := addns.ParseBootstrap(servers)
+	if err != nil {
+		return nil, fmt.Errorf("--dns-server: %w", err)
 	}
 	return endpoints, nil
 }
