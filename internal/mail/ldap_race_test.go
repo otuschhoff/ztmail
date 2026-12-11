@@ -313,7 +313,7 @@ func TestCanonicalLDAPRaceCompleteEightDCLookup(t *testing.T) {
 		}
 		done := make(chan lookupOutcome, 1)
 		go func() {
-			address, err := LookupCanonicalMail(t.Context(), f.owner, f.identity, 8)
+			address, err := f.owner.LookupCanonicalMailbox(t.Context(), f.identity.Principal, f.identity.Realm, 8)
 			done <- lookupOutcome{address.Address, err}
 		}()
 		var seen [8]bool
@@ -364,8 +364,8 @@ func TestCanonicalLDAPRaceFirstCompleteNegativeWins(t *testing.T) {
 			f.hold.Store(true)
 			done := make(chan error, 1)
 			go func() {
-				address, err := LookupCanonicalMail(t.Context(), f.owner, f.identity, 8)
-				if address != (CanonicalMailbox{}) {
+				address, err := f.owner.LookupCanonicalMailbox(t.Context(), f.identity.Principal, f.identity.Realm, 8)
+				if address != (directory.CanonicalMailbox{}) {
 					t.Errorf("negative election returned a mailbox: %+v", address)
 				}
 				done <- err
@@ -403,8 +403,8 @@ func TestCanonicalLDAPRaceCancellationPreservesOwner(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		address, err := LookupCanonicalMail(ctx, f.owner, f.identity, 8)
-		if address != (CanonicalMailbox{}) {
+		address, err := f.owner.LookupCanonicalMailbox(ctx, f.identity.Principal, f.identity.Realm, 8)
+		if address != (directory.CanonicalMailbox{}) {
 			t.Errorf("canceled race returned a mailbox: %+v", address)
 		}
 		done <- err
@@ -430,7 +430,7 @@ func TestCanonicalLDAPRaceCancellationPreservesOwner(t *testing.T) {
 	}
 	f.stopOnce.Do(func() { close(f.release) })
 	f.hold.Store(false)
-	address, err := LookupCanonicalMail(t.Context(), f.owner, f.identity, 0)
+	address, err := f.owner.LookupCanonicalMailbox(t.Context(), f.identity.Principal, f.identity.Realm, 0)
 	if err != nil || address.Address != "alice@example.test" || f.validity.Err() != nil || f.locator.Inventory().Closed {
 		t.Fatalf("cancellation invalidated the borrowed owner: %+v %v", address, err)
 	}
@@ -447,8 +447,8 @@ func TestCanonicalLDAPRaceInvalidInputsAvoidIO(t *testing.T) {
 		{"alice@EXAMPLE.TEST", 9},
 	} {
 		f := newLDAPRaceFixture(t, tt.principal)
-		address, err := LookupCanonicalMail(t.Context(), f.owner, f.identity, tt.candidates)
-		if err == nil || address != (CanonicalMailbox{}) || f.dials.Load() != 0 || f.acquired.Load() != 0 {
+		address, err := f.owner.LookupCanonicalMailbox(t.Context(), f.identity.Principal, f.identity.Realm, tt.candidates)
+		if err == nil || address != (directory.CanonicalMailbox{}) || f.dials.Load() != 0 || f.acquired.Load() != 0 {
 			t.Fatalf("invalid lookup performed I/O: %+v mailbox=%+v err=%v dials=%d grants=%d",
 				tt, address, err, f.dials.Load(), f.acquired.Load())
 		}
@@ -465,12 +465,12 @@ func TestCanonicalLDAPHostMailboxMissingInOrdinaryAndRacedReads(t *testing.T) {
 				if computer {
 					f.objectClasses = append(f.objectClasses, "computer")
 				}
-				result, err := LookupCanonicalMail(t.Context(), f.owner, f.identity, candidates)
+				result, err := f.owner.LookupCanonicalMailbox(t.Context(), f.identity.Principal, f.identity.Realm, candidates)
 				if computer {
-					if err != nil || result != (CanonicalMailbox{HostWithoutMail: true}) {
+					if err != nil || result != (directory.CanonicalMailbox{IsComputer: true}) {
 						t.Fatalf("host mailbox absence failed the complete lookup: %+v %v", result, err)
 					}
-				} else if !errors.Is(err, directory.ErrMissingAttribute) || result != (CanonicalMailbox{}) {
+				} else if !errors.Is(err, directory.ErrMissingAttribute) || result != (directory.CanonicalMailbox{}) {
 					t.Fatalf("a dollar-suffixed user bypassed required mail: %+v %v", result, err)
 				}
 				if f.searches.Load() == 0 || f.locator.Inventory().Closed || f.validity.Err() != nil ||
@@ -490,7 +490,7 @@ func TestCanonicalLDAPOrdinaryReadAndInvalidRoot(t *testing.T) {
 	}{{false, 0}, {true, 0}, {true, 8}} {
 		f := newLDAPRaceFixture(t, "alice@EXAMPLE.TEST")
 		f.invalidDN = tt.invalid
-		address, err := LookupCanonicalMail(t.Context(), f.owner, f.identity, tt.candidates)
+		address, err := f.owner.LookupCanonicalMailbox(t.Context(), f.identity.Principal, f.identity.Realm, tt.candidates)
 		if tt.invalid {
 			if err == nil || f.searches.Load() != 0 {
 				t.Fatalf("invalid RootDSE reached the user search: %+v %v", address, err)

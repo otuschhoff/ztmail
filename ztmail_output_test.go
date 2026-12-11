@@ -59,7 +59,7 @@ type stoppingOutputResolver struct {
 	err   error
 }
 
-func (r *stoppingOutputResolver) Resolve(context.Context, string) ([]netip.Addr, error) {
+func (r *stoppingOutputResolver) LookupHost(context.Context, string) ([]netip.Addr, error) {
 	r.calls++
 	return nil, r.err
 }

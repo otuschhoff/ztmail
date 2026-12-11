@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	semver          = "0.5.1"
+	semver          = "0.5.2"
 	buildTimeLayout = "20060102-150405"
 )
 

@@ -3,8 +3,6 @@ package mail
 import (
 	"crypto/tls"
 	"errors"
-	"fmt"
-	"time"
 
 	"github.com/otuschhoff/adbind/ad/adtls"
 )
@@ -58,26 +56,4 @@ func hasTLSOffConflict(c Config) bool {
 		len(c.ServerTrust.Allow)+len(c.ServerTrust.Deny) > 0 ||
 		c.ServerTrust.ExpiredServerCertificateGrace > 0 ||
 		c.ServerTrust.InsecureAllowUnverifiableIssuer
-}
-
-func validateClientCertificate(cert *tls.Certificate, now time.Time) error {
-	return adtls.ValidateClientCertificate(cert, adtls.ClientCertTLS, now) //nolint:wrapcheck // Preserve adtls.ErrClientCertificateInvalid identity and diagnostics.
-}
-
-// LoadClientCertificate reads a PEM certificate chain and matching signing key.
-// The key must be a regular owner-private file; raw key bytes are cleared after parsing.
-func LoadClientCertificate(certPath, keyPath string) (*tls.Certificate, error) {
-	return adtls.LoadClientCertificate(certPath, keyPath) //nolint:wrapcheck // Preserve adtls file-guard and certificate validation diagnostics.
-}
-
-// LoadServerCAs returns owned DER bytes from a nonempty certificate-only PEM
-// bundle, rejecting malformed entries and extraneous non-certificate content
-// before, between, or after valid certificates.
-// Signing-CA suitability is checked later when preparing trust.
-func LoadServerCAs(path string) ([][]byte, error) {
-	certs, err := adtls.LoadCABundle(path)
-	if err != nil {
-		return nil, fmt.Errorf("SMTP CA bundle: %w", err)
-	}
-	return certs, nil
 }

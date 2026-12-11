@@ -148,8 +148,8 @@ func TestLoadServerCAsRejectsMalformedEntries(t *testing.T) {
 				if err := os.WriteFile(path, []byte(position.prefix+tt.pem+position.suffix), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				got, err := LoadServerCAs(path)
-				if err == nil || got != nil || !strings.Contains(err.Error(), "SMTP CA") {
+				got, err := adtls.LoadCABundle(path)
+				if err == nil || got != nil {
 					t.Fatalf("malformed CA entry must fail without partial roots: roots=%d error=%v", len(got), err)
 				}
 				if tt.name == "der-error" && !strings.Contains(err.Error(), "parse X.509 certificate") {
@@ -181,7 +181,7 @@ func TestLoadServerCAsValidBundles(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tt.pem), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			got, err := LoadServerCAs(path)
+			got, err := adtls.LoadCABundle(path)
 			if err != nil || len(got) != 2 {
 				t.Fatalf("valid bundle: roots=%d error=%v", len(got), err)
 			}
@@ -189,7 +189,7 @@ func TestLoadServerCAsValidBundles(t *testing.T) {
 				t.Fatal("loader changed certificate DER or order")
 			}
 			got[0][0] ^= 1
-			again, err := LoadServerCAs(path)
+			again, err := adtls.LoadCABundle(path)
 			if err != nil || !bytes.Equal(again[0], first.Raw) {
 				t.Fatalf("loaded roots share caller-mutable storage: %v", err)
 			}

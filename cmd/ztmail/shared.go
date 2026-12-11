@@ -32,8 +32,8 @@ func reportAcceptedCleanup(log io.Writer, report *testReport, warning string, ca
 	return nil
 }
 
-func (s *adSession) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
-	addresses, err := (&mail.ADBackend{Client: s.client, Lease: s.lease}).Resolve(ctx, host)
+func (s *adSession) LookupHost(ctx context.Context, host string) ([]netip.Addr, error) {
+	addresses, err := s.client.LookupHost(ctx, host)
 	if err != nil {
 		s.diagnoseDNS(ctx, err)
 	}

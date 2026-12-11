@@ -22,6 +22,7 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/addns"
+	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -198,7 +199,7 @@ type fakeSession struct {
 	ctxWork                            func(context.Context) error
 }
 
-func (s *fakeSession) Resolve(context.Context, string) ([]netip.Addr, error) {
+func (s *fakeSession) LookupHost(context.Context, string) ([]netip.Addr, error) {
 	return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 }
 
@@ -217,12 +218,12 @@ func (s *fakeSession) ticket(ctx context.Context, _ string) error {
 	return s.ticketErr
 }
 
-func (s *fakeSession) canonical(context.Context, kerberos.Identity) (mail.CanonicalMailbox, error) {
+func (s *fakeSession) canonical(context.Context, kerberos.Identity) (directory.CanonicalMailbox, error) {
 	s.canonicalCalls.Add(1)
 	if s.hostWithoutMail {
-		return mail.CanonicalMailbox{HostWithoutMail: true}, s.mailErr
+		return directory.CanonicalMailbox{IsComputer: true}, s.mailErr
 	}
-	return mail.CanonicalMailbox{Address: "alice@corp.example"}, s.mailErr
+	return directory.CanonicalMailbox{Address: "alice@corp.example"}, s.mailErr
 }
 
 func (s *fakeSession) release() { s.releases.Add(1) }

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/otuschhoff/adbind/ad/addns"
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/adbind/ad/dns"
 )
 
 func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
@@ -21,14 +21,14 @@ func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
 		o.relay = "mailgw." + domain
 	}
 	var err error
-	o.relay, err = mail.DNSName(o.relay)
+	o.relay, err = dns.NormalizeHostname(o.relay)
 	if err != nil {
 		return o, fmt.Errorf("invalid --relay: %w", err)
 	}
 	if o.hello == "" {
 		o.hello = host
 	}
-	if o.hello, err = mail.DNSName(o.hello); err != nil {
+	if o.hello, err = dns.NormalizeHostname(o.hello); err != nil {
 		return o, fmt.Errorf("invalid --hostname: %w", err)
 	}
 	if o.spn == "" && o.authMethod == authGSSAPI {

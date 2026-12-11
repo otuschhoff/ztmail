@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"io"
-	"net/netip"
 	"os/user"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
@@ -17,12 +16,6 @@ import (
 type dnsOwner interface {
 	mail.Resolver
 	Close(context.Context) error
-}
-
-type adDNSOwner struct{ *adclient.Client }
-
-func (o adDNSOwner) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
-	return (mail.ADResolver{Client: o.Client}).Resolve(ctx, host) //nolint:wrapcheck // Resolver adapter preserves DNS failure receipts and SDK diagnostic text for delivery classification.
 }
 
 type commandDependencies struct {
@@ -49,7 +42,7 @@ func systemDependencies() commandDependencies {
 			if err != nil {
 				return nil, err //nolint:wrapcheck // The certificate-submission caller adds the DNS-only owner construction context.
 			}
-			return adDNSOwner{Client: client}, nil
+			return client, nil
 		},
 		deliver:  deliver,
 		fallback: sendmailFallback,

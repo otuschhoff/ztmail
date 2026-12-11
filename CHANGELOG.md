@@ -5,6 +5,24 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-11
+
+### Changed
+
+- Retire leftover single-line `adbind/ad` migration wrappers across
+  `internal/mail`, `cmd/ztmail`, and the root `ztmail` package:
+  - Rename `mail.Resolver.Resolve` and `(*mail.ADBackend).Resolve` to
+    `LookupHost` so `*adclient.Client` satisfies `mail.Resolver` directly,
+    retiring `mail.ADResolver` and `adDNSOwner`.
+  - Remove `mail.DNSName` (`internal/mail/names.go` and
+    `internal/mail/names_test.go`); call `dns.NormalizeHostname` directly.
+  - Remove `mail.CanonicalMailbox`, `mail.CanonicalMail`, and
+    `mail.LookupCanonicalMail`; call `(*adclient.Client).LookupCanonicalMailbox`
+    and `directory.CanonicalMailbox` directly.
+  - Remove `mail.validateClientCertificate`, `mail.LoadClientCertificate`, and
+    `mail.LoadServerCAs`; call `adtls.LoadClientCertificate` and
+    `adtls.LoadCABundle` directly.
+
 ## [0.5.1] - 2026-12-11
 
 ### Changed

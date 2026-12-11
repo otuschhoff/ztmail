@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
@@ -270,7 +272,7 @@ func checkIsolatedSystemRoots(t *testing.T, directory string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	custom, err := LoadServerCAs(filepath.Join(directory, "custom.pem"))
+	custom, err := adtls.LoadCABundle(filepath.Join(directory, "custom.pem"))
 	if err != nil {
 		t.Fatal(err)
 	}

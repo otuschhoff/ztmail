@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
@@ -376,7 +377,7 @@ func validateTargetNames(o operationOptions) error {
 		if target.value == "" {
 			continue
 		}
-		if _, err := mail.DNSName(target.value); err != nil {
+		if _, err := dns.NormalizeHostname(target.value); err != nil {
 			return fmt.Errorf("invalid --%s: %w", target.flag, err)
 		}
 	}

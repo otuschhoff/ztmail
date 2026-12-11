@@ -24,7 +24,7 @@ type certificateResolver struct {
 	address netip.Addr
 }
 
-func (r certificateResolver) Resolve(context.Context, string) ([]netip.Addr, error) {
+func (r certificateResolver) LookupHost(context.Context, string) ([]netip.Addr, error) {
 	return []netip.Addr{r.address}, nil
 }
 

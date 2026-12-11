@@ -10,6 +10,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/addns"
+	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/keytab"
 	"github.com/otuschhoff/adbind/ad/observe"
@@ -353,12 +354,12 @@ func (s *adSession) lookupCanonicalMail(ctx context.Context, o operationOptions)
 	if o.noLDAPRace {
 		candidates = 0
 	}
-	mailbox, err := mail.LookupCanonicalMail(ctx, s.client, s.identity, candidates)
+	mailbox, err := s.client.LookupCanonicalMailbox(ctx, s.identity.Principal, s.identity.Realm, candidates)
 	return s.recordCanonicalMail(o, mailbox, err)
 }
 
-func (s *adSession) recordCanonicalMail(o operationOptions, mailbox mail.CanonicalMailbox, err error) error {
-	s.mail, s.hostWithoutMail = mailbox.Address, mailbox.HostWithoutMail
+func (s *adSession) recordCanonicalMail(o operationOptions, mailbox directory.CanonicalMailbox, err error) error {
+	s.mail, s.hostWithoutMail = mailbox.Address, mailbox.IsComputer
 	if err == nil && s.hostWithoutMail {
 		o.report.Line(
 			"WARN",

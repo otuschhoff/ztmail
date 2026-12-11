@@ -29,7 +29,7 @@ import (
 
 type libraryResolver struct{}
 
-func (libraryResolver) Resolve(context.Context, string) ([]netip.Addr, error) {
+func (libraryResolver) LookupHost(context.Context, string) ([]netip.Addr, error) {
 	return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 }
 

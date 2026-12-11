@@ -73,7 +73,7 @@ type fakeBackend struct {
 	addresses  []netip.Addr
 }
 
-func (f *fakeBackend) Resolve(context.Context, string) ([]netip.Addr, error) {
+func (f *fakeBackend) LookupHost(context.Context, string) ([]netip.Addr, error) {
 	if f.resolveErr != nil {
 		return nil, f.resolveErr
 	}

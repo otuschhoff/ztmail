@@ -13,7 +13,7 @@ import (
 
 type relayFixtureAddresses []netip.Addr
 
-func (a relayFixtureAddresses) Resolve(context.Context, string) ([]netip.Addr, error) {
+func (a relayFixtureAddresses) LookupHost(context.Context, string) ([]netip.Addr, error) {
 	return a, nil
 }
 

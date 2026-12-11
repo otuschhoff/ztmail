@@ -45,7 +45,7 @@ type SecurityContext interface {
 // Resolver supplies relay addresses under the caller's DNS policy.
 // Delivery borrows the resolver and does not close its owner.
 type Resolver interface {
-	Resolve(context.Context, string) ([]netip.Addr, error)
+	LookupHost(context.Context, string) ([]netip.Addr, error)
 }
 
 // Backend extends relay resolution with per-submission GSSAPI contexts.
@@ -639,7 +639,7 @@ func dialRelayWithDialer(ctx context.Context, o options, backend Resolver, dial 
 		return nil, outputErr
 	}
 	dnsDone := o.report.Measure("DNS relay lookup")
-	addresses, err := backend.Resolve(ctx, o.relay)
+	addresses, err := backend.LookupHost(ctx, o.relay)
 	dnsDone()
 	logRelayLookup(ctx, o.logger, len(addresses), err)
 	if err != nil {

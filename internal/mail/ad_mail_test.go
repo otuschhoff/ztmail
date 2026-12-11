@@ -8,7 +8,6 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/directory"
-	"github.com/otuschhoff/adbind/ad/kerberos"
 	adldap "github.com/otuschhoff/adbind/ad/ldap"
 )
 
@@ -58,8 +57,8 @@ func TestCanonicalQuotedMailboxPolicy(t *testing.T) {
 				}
 			}
 			fixture := &uniqueFixture{rows: []adclient.Entry{entry}}
-			result, err := CanonicalMail(t.Context(), fixture, kerberos.Identity{Principal: "alice@EXAMPLE.TEST", Realm: "EXAMPLE.TEST"})
-			if result.Address != tc.want || result.HostWithoutMail || !errors.Is(err, tc.err) {
+			result, err := directory.LookupCanonicalMailbox(t.Context(), fixture, "alice@EXAMPLE.TEST", "EXAMPLE.TEST")
+			if result.Address != tc.want || result.IsComputer || !errors.Is(err, tc.err) {
 				t.Fatalf("mailbox=%+v err=%v; want %q, %v", result, err, tc.want, tc.err)
 			}
 			if fixture.calls != 1 || !reflect.DeepEqual(entry.Attributes, original) {

@@ -19,7 +19,7 @@ type preparationBenchmarkSession struct {
 	resume <-chan struct{}
 }
 
-func (s preparationBenchmarkSession) Resolve(ctx context.Context, _ string) ([]netip.Addr, error) {
+func (s preparationBenchmarkSession) LookupHost(ctx context.Context, _ string) ([]netip.Addr, error) {
 	if s.ready != nil {
 		select {
 		case s.ready <- struct{}{}:

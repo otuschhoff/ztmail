@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 func TestPrivateKeyFIFORejectedWithoutWaitingForWriter(t *testing.T) {
@@ -21,7 +23,7 @@ func TestPrivateKeyFIFORejectedWithoutWaitingForWriter(t *testing.T) {
 	if err := syscall.Mkfifo(keyPath, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadClientCertificate(certPath, keyPath); err == nil || !strings.Contains(err.Error(), "owned private regular file") {
+	if _, err := adtls.LoadClientCertificate(certPath, keyPath); err == nil || !strings.Contains(err.Error(), "owned private regular file") {
 		t.Fatalf("private-key FIFO was not explicitly rejected: %v", err)
 	}
 }

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
+	"github.com/otuschhoff/adbind/ad/directory"
+	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -161,7 +163,7 @@ type session interface {
 	mail.Backend
 	identity() (kerberos.Identity, error)
 	ticket(context.Context, string) error
-	canonical(context.Context, kerberos.Identity) (mail.CanonicalMailbox, error)
+	canonical(context.Context, kerberos.Identity) (directory.CanonicalMailbox, error)
 	release()
 }
 
@@ -179,11 +181,11 @@ func (s *borrowedSession) ticket(ctx context.Context, spn string) error {
 	return err //nolint:wrapcheck // The borrowed-session adapter preserves the SDK ticket error.
 }
 
-func (s *borrowedSession) canonical(ctx context.Context, identity kerberos.Identity) (mail.CanonicalMailbox, error) {
-	return mail.LookupCanonicalMail( //nolint:wrapcheck // Preserve canonical lookup and cleanup error identity.
+func (s *borrowedSession) canonical(ctx context.Context, identity kerberos.Identity) (directory.CanonicalMailbox, error) {
+	return s.Client.LookupCanonicalMailbox( //nolint:wrapcheck // Preserve canonical lookup and cleanup error identity.
 		ctx,
-		s.Client,
-		identity,
+		identity.Principal,
+		identity.Realm,
 		s.ldapRaceCandidates,
 	)
 }
@@ -238,9 +240,8 @@ func New(o Options) (*Client, error) {
 	client := &Client{
 		options: o, preparedTrust: prepared,
 		acquire:  nil,
-		resolver: nil,
+		resolver: o.AD,
 	}
-	client.resolver = mail.ADResolver{Client: o.AD}
 	if o.Auth == AuthGSSAPI {
 		client.acquire = func(ctx context.Context) (session, error) {
 			lease, err := o.AD.Credentials().Acquire(ctx)
@@ -258,7 +259,7 @@ func New(o Options) (*Client, error) {
 
 func normalizeLibraryNames(o Options) (Options, error) {
 	var err error
-	o.Domain, err = mail.DNSName(o.Domain)
+	o.Domain, err = dns.NormalizeHostname(o.Domain)
 	if err != nil {
 		return o, fmt.Errorf("AD domain: %w", err)
 	}
@@ -271,14 +272,14 @@ func normalizeLibraryNames(o Options) (Options, error) {
 	if o.Relay == "" {
 		o.Relay = "mailgw." + o.Domain
 	}
-	o.Relay, err = mail.DNSName(o.Relay)
+	o.Relay, err = dns.NormalizeHostname(o.Relay)
 	if err != nil {
 		return o, fmt.Errorf("relay: %w", err)
 	}
 	if o.Hostname == "" {
 		o.Hostname = "localhost"
 	}
-	o.Hostname, err = mail.DNSName(o.Hostname)
+	o.Hostname, err = dns.NormalizeHostname(o.Hostname)
 	if err != nil {
 		return o, fmt.Errorf("EHLO hostname: %w", err)
 	}
@@ -571,9 +572,9 @@ func (c *Client) readCanonicalMailbox(
 	report *mail.TestReport,
 	identity kerberos.Identity,
 	requireSender bool,
-) (mail.CanonicalMailbox, error) {
+) (directory.CanonicalMailbox, error) {
 	mailbox, err := credentials.canonical(ctx, identity)
-	if err == nil && mailbox.HostWithoutMail {
+	if err == nil && mailbox.IsComputer {
 		report.Line(
 			"WARN",
 			"Canonical AD mail lookup",
@@ -585,7 +586,7 @@ func (c *Client) readCanonicalMailbox(
 	if err != nil {
 		return mailbox, fmt.Errorf("canonical AD mail: %w", err)
 	}
-	if requireSender && mailbox.HostWithoutMail {
+	if requireSender && mailbox.IsComputer {
 		return mailbox, errors.New("host account has no canonical AD mailbox; specify Message.From")
 	}
 	return mailbox, nil

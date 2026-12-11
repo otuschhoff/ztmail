@@ -13,7 +13,7 @@ import (
 
 type outputCountingResolver struct{ calls int }
 
-func (r *outputCountingResolver) Resolve(context.Context, string) ([]netip.Addr, error) {
+func (r *outputCountingResolver) LookupHost(context.Context, string) ([]netip.Addr, error) {
 	r.calls++
 	return nil, errors.New("resolver must not be called")
 }

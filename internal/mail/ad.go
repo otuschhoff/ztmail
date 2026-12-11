@@ -9,7 +9,6 @@ import (
 	"net/netip"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
-	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 )
 
@@ -20,62 +19,8 @@ type ADBackend struct {
 	Lease  *kerberos.Lease
 }
 
-// ADResolver borrows an AD client for DNS without requiring a credential lease.
-type ADResolver struct {
-	Client *adclient.Client
-}
-
-// Resolve uses the borrowed client's DNS policy without acquiring GSSAPI credentials.
-func (s ADResolver) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
-	return (&ADBackend{
-		Client: s.Client,
-		Lease:  nil,
-	}).Resolve(ctx, host)
-}
-
-// CanonicalMailbox carries a canonical AD address or identifies a computer
-// account without mail, distinguishing that outcome from a failed lookup.
-type CanonicalMailbox struct {
-	Address         string
-	HostWithoutMail bool
-}
-
-// CanonicalMail reads the identity's canonical AD mailbox, distinguishing computer accounts without mail.
-func CanonicalMail(
-	ctx context.Context,
-	client directory.UniqueFinder,
-	identity kerberos.Identity,
-) (CanonicalMailbox, error) {
-	mailbox, err := directory.LookupCanonicalMailbox(ctx, client, identity.Principal, identity.Realm)
-	if err != nil {
-		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve directory selector, finder, and attribute error identity and text.
-	}
-	return CanonicalMailbox{
-		Address:         mailbox.Address,
-		HostWithoutMail: mailbox.IsComputer,
-	}, nil
-}
-
-// LookupCanonicalMail optionally races mailbox reads without taking ownership of client.
-// Failure to close its temporary racing view clears the mailbox and returns the cleanup error.
-func LookupCanonicalMail(
-	ctx context.Context,
-	client *adclient.Client,
-	identity kerberos.Identity,
-	raceCandidates int,
-) (CanonicalMailbox, error) {
-	mailbox, err := client.LookupCanonicalMailbox(ctx, identity.Principal, identity.Realm, raceCandidates)
-	if err != nil {
-		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve canonical lookup, racing-view creation, and cleanup error identity.
-	}
-	return CanonicalMailbox{
-		Address:         mailbox.Address,
-		HostWithoutMail: mailbox.IsComputer,
-	}, nil
-}
-
-// Resolve returns addresses from the borrowed AD client's DNS service.
-func (s *ADBackend) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
+// LookupHost returns addresses from the borrowed AD client's DNS service.
+func (s *ADBackend) LookupHost(ctx context.Context, host string) ([]netip.Addr, error) {
 	return s.Client.LookupHost(ctx, host) //nolint:wrapcheck // Preserve the SDK resolver's error and result shapes.
 }
 

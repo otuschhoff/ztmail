@@ -139,7 +139,7 @@ func (t harnessTerminal) Close() error {
 
 type harnessDNSOwner struct{ h *commandHarness }
 
-func (o harnessDNSOwner) Resolve(context.Context, string) ([]netip.Addr, error) {
+func (o harnessDNSOwner) LookupHost(context.Context, string) ([]netip.Addr, error) {
 	panic("mock delivery must not resolve or contact a network")
 }
 

@@ -47,11 +47,9 @@ func TestCanonicalLookupUsesSDKUniquePrincipalSelector(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := &uniqueFixture{rows: tt.rows, err: tt.err}
-			address, err := CanonicalMail(context.Background(), fixture, kerberos.Identity{
-				Principal: "alice@EXAMPLE.TEST", Realm: "EXAMPLE.TEST",
-			})
+			address, err := directory.LookupCanonicalMailbox(context.Background(), fixture, "alice@EXAMPLE.TEST", "EXAMPLE.TEST")
 			if (tt.want == nil && (err != nil || address.Address != "alice@example.test")) ||
-				(tt.want != nil && (!errors.Is(err, tt.want) || address != (CanonicalMailbox{}))) {
+				(tt.want != nil && (!errors.Is(err, tt.want) || address != (directory.CanonicalMailbox{}))) {
 				t.Fatalf("mail=%+v err=%v want=%v", address, err, tt.want)
 			}
 			if fixture.calls != 1 || len(fixture.requests) != 1 {
@@ -73,7 +71,7 @@ func TestCanonicalLookupRejectsInvalidIdentityBeforeLDAP(t *testing.T) {
 		"alice\xff@EXAMPLE.TEST", strings.Repeat("a", 1025) + "@EXAMPLE.TEST",
 	} {
 		fixture := &uniqueFixture{}
-		_, err := CanonicalMail(context.Background(), fixture, kerberos.Identity{Principal: principal, Realm: "EXAMPLE.TEST"})
+		_, err := directory.LookupCanonicalMailbox(context.Background(), fixture, principal, "EXAMPLE.TEST")
 		if err == nil || fixture.calls != 0 {
 			t.Fatalf("invalid identity performed LDAP work: %q calls=%d err=%v", principal, fixture.calls, err)
 		}
@@ -91,80 +89,80 @@ func TestCanonicalHostMailboxIsOptionalOnlyForComputerObjects(t *testing.T) {
 	for _, tt := range []struct {
 		name, principal string
 		attributes      []adldap.Attribute
-		want            CanonicalMailbox
+		want            directory.CanonicalMailbox
 		err             error
 	}{
 		{
 			"machine", "HOST$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass", "top", "person", "user", "computer")},
-			CanonicalMailbox{HostWithoutMail: true},
+			directory.CanonicalMailbox{IsComputer: true},
 			nil,
 		},
 		{
 			"host-spn", "host/relay.example.test@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("OBJECTCLASS", "USER", "COMPUTER")},
-			CanonicalMailbox{HostWithoutMail: true},
+			directory.CanonicalMailbox{IsComputer: true},
 			nil,
 		},
 		{
 			"user-dollar", "USER$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass", "user")},
-			CanonicalMailbox{},
+			directory.CanonicalMailbox{},
 			directory.ErrMissingAttribute,
 		},
-		{"unknown-class", "HOST$@EXAMPLE.TEST", nil, CanonicalMailbox{}, directory.ErrMissingAttribute},
+		{"unknown-class", "HOST$@EXAMPLE.TEST", nil, directory.CanonicalMailbox{}, directory.ErrMissingAttribute},
 		{
 			"host-has-mail", "HOST$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass", "computer"), classes("mail", "host@example.test")},
-			CanonicalMailbox{Address: "host@example.test"},
+			directory.CanonicalMailbox{Address: "host@example.test"},
 			nil,
 		},
 		{
 			"host-alias-only", "HOST$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass", "computer"), classes("proxyAddresses", "smtp:alias@example.test")},
-			CanonicalMailbox{HostWithoutMail: true},
+			directory.CanonicalMailbox{IsComputer: true},
 			nil,
 		},
 		{
 			"host-bad-mail", "HOST$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass", "computer"), classes("mail", "bad\n@example.test")},
-			CanonicalMailbox{},
+			directory.CanonicalMailbox{},
 			directory.ErrInvalidMail,
 		},
 		{
 			"host-ambiguous-mail", "HOST$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass", "computer"), classes("mail", "one@example.test", "two@example.test")},
-			CanonicalMailbox{},
+			directory.CanonicalMailbox{},
 			directory.ErrAmbiguousAttribute,
 		},
 		{
 			"host-partial-mail", "HOST$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass", "computer"), classes("proxyAddresses;range=0-*", "SMTP:one@example.test")},
-			CanonicalMailbox{},
+			directory.CanonicalMailbox{},
 			directory.ErrIncompleteAttribute,
 		},
 		{
 			"partial-class", "HOST$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass;range=0-*", "computer")},
-			CanonicalMailbox{},
+			directory.CanonicalMailbox{},
 			directory.ErrIncompleteAttribute,
 		},
 		{
 			"duplicate-class", "HOST$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass", "computer"), classes("objectClass", "computer")},
-			CanonicalMailbox{},
+			directory.CanonicalMailbox{},
 			directory.ErrAmbiguousAttribute,
 		},
 		{
 			"malformed-class", "HOST$@EXAMPLE.TEST",
 			[]adldap.Attribute{classes("objectClass", "computer", "\xff")},
-			CanonicalMailbox{},
+			directory.CanonicalMailbox{},
 			directory.ErrMalformed,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fixture := &uniqueFixture{rows: []adclient.Entry{{DN: "CN=Account,DC=example,DC=test", Attributes: tt.attributes}}}
-			result, err := CanonicalMail(t.Context(), fixture, kerberos.Identity{Principal: tt.principal, Realm: "EXAMPLE.TEST"})
+			result, err := directory.LookupCanonicalMailbox(t.Context(), fixture, tt.principal, "EXAMPLE.TEST")
 			if result != tt.want || !errors.Is(err, tt.err) {
 				t.Fatalf("mailbox=%+v err=%v, want=%+v err=%v", result, err, tt.want, tt.err)
 			}

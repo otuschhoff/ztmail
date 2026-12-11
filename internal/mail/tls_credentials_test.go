@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 func testClientCertificate(t *testing.T) *tls.Certificate {
@@ -48,7 +50,7 @@ func TestClientCertificateValidityUsageAndRequest(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cert := testClientCertificate(t)
 			tt.change(cert.Leaf)
-			if err := validateClientCertificate(cert, now); (err == nil) != tt.wantOK {
+			if err := adtls.ValidateClientCertificate(cert, adtls.ClientCertTLS, now); (err == nil) != tt.wantOK {
 				t.Fatalf("client validity/usage: %v", err)
 			}
 		})
@@ -90,7 +92,7 @@ func TestAuthenticationConfigCopiesAndRejectsConflicts(t *testing.T) {
 		prepared.ClientCertificate.Leaf.Subject.CommonName != "Test client" {
 		t.Fatal("client TLS input was not independently copied")
 	}
-	if err := validateClientCertificate(prepared.ClientCertificate, time.Now()); err != nil {
+	if err := adtls.ValidateClientCertificate(prepared.ClientCertificate, adtls.ClientCertTLS, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	for _, invalid := range []Config{
@@ -131,14 +133,14 @@ func TestTLSPEMLoadingAndPermissions(t *testing.T) {
 	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadClientCertificate(certPath, keyPath); err != nil {
+	if _, err := adtls.LoadClientCertificate(certPath, keyPath); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(keyPath, 0o644); err != nil { // #nosec G302 -- Intentionally unsafe key mode verifies permission rejection.
 			t.Fatal(err)
 		}
-		if _, err := LoadClientCertificate(certPath, keyPath); err == nil {
+		if _, err := adtls.LoadClientCertificate(certPath, keyPath); err == nil {
 			t.Fatal("group/world-readable key accepted")
 		}
 	}
@@ -147,7 +149,7 @@ func TestTLSPEMLoadingAndPermissions(t *testing.T) {
 		if err := os.WriteFile(caPath, []byte(invalid), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := LoadServerCAs(caPath); err == nil {
+		if _, err := adtls.LoadCABundle(caPath); err == nil {
 			t.Fatal("invalid root PEM accepted")
 		}
 	}

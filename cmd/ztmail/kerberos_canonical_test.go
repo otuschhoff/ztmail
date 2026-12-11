@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
+	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -17,16 +18,16 @@ func TestCanonicalMailReport(t *testing.T) {
 	writeErr := errors.New("canonical report failed")
 	for _, test := range []struct {
 		name        string
-		mailbox     mail.CanonicalMailbox
+		mailbox     directory.CanonicalMailbox
 		lookupErr   error
 		outputError bool
 		wantDetail  string
 	}{
-		{name: "mailbox", mailbox: mail.CanonicalMailbox{Address: "alice@corp.example"}, wantDetail: `principal="alice@CORP.EXAMPLE" mail="alice@corp.example"`},
-		{name: "host-without-mail", mailbox: mail.CanonicalMailbox{HostWithoutMail: true}, wantDetail: "authenticated host credentials retained"},
+		{name: "mailbox", mailbox: directory.CanonicalMailbox{Address: "alice@corp.example"}, wantDetail: `principal="alice@CORP.EXAMPLE" mail="alice@corp.example"`},
+		{name: "host-without-mail", mailbox: directory.CanonicalMailbox{IsComputer: true}, wantDetail: "authenticated host credentials retained"},
 		{name: "lookup-failure", lookupErr: lookupErr, wantDetail: lookupErr.Error()},
-		{name: "host-lookup-failure", mailbox: mail.CanonicalMailbox{HostWithoutMail: true}, lookupErr: lookupErr, wantDetail: lookupErr.Error()},
-		{name: "output-failure", mailbox: mail.CanonicalMailbox{Address: "alice@corp.example"}, outputError: true},
+		{name: "host-lookup-failure", mailbox: directory.CanonicalMailbox{IsComputer: true}, lookupErr: lookupErr, wantDetail: lookupErr.Error()},
+		{name: "output-failure", mailbox: directory.CanonicalMailbox{Address: "alice@corp.example"}, outputError: true},
 		{name: "lookup-and-output-failure", lookupErr: lookupErr, outputError: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -37,7 +38,7 @@ func TestCanonicalMailReport(t *testing.T) {
 			}
 			session := &adSession{identity: kerberos.Identity{Principal: "alice@CORP.EXAMPLE"}}
 			err := session.recordCanonicalMail(operationOptions{report: report}, test.mailbox, test.lookupErr)
-			if session.mail != test.mailbox.Address || session.hostWithoutMail != test.mailbox.HostWithoutMail {
+			if session.mail != test.mailbox.Address || session.hostWithoutMail != test.mailbox.IsComputer {
 				t.Fatal("canonical mailbox state changed")
 			}
 			assertCanonicalMailResult(t, err, test.lookupErr, writeErr, test.outputError)

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/otuschhoff/adbind/ad/dns"
 )
 
 func FuzzDomainFormatting(f *testing.F) {
@@ -17,7 +19,7 @@ func FuzzDomainFormatting(f *testing.F) {
 		f.Add(seed, "corp.example")
 	}
 	f.Fuzz(func(t *testing.T, value, domain string) {
-		normalized, err := DNSName(domain)
+		normalized, err := dns.NormalizeHostname(domain)
 		if err != nil {
 			return
 		}

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
-	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
 type quotedMailboxSession struct {
@@ -21,9 +21,9 @@ type quotedMailboxSession struct {
 	mailbox string
 }
 
-func (s *quotedMailboxSession) canonical(context.Context, kerberos.Identity) (mail.CanonicalMailbox, error) {
+func (s *quotedMailboxSession) canonical(context.Context, kerberos.Identity) (directory.CanonicalMailbox, error) {
 	s.canonicalCalls.Add(1)
-	return mail.CanonicalMailbox{Address: s.mailbox}, nil
+	return directory.CanonicalMailbox{Address: s.mailbox}, nil
 }
 
 func TestLibraryQuotedMailboxWireCommands(t *testing.T) {
@@ -113,7 +113,7 @@ func TestLibraryInvalidHeaderNamesFailBeforeAcquisition(t *testing.T) {
 
 type forbiddenValidationResolver struct{ t *testing.T }
 
-func (r forbiddenValidationResolver) Resolve(context.Context, string) ([]netip.Addr, error) {
+func (r forbiddenValidationResolver) LookupHost(context.Context, string) ([]netip.Addr, error) {
 	r.t.Fatal("invalid message attempted DNS/SMTP work")
 	return nil, nil
 }

@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
 type failingReader struct{}
@@ -162,30 +160,6 @@ func TestPasswordFallbackAllowsConfiguredKeytabAndCache(t *testing.T) {
 	o.passwordPrompt = false
 	if err := validateOptions(o); err == nil {
 		t.Fatal("source exclusivity must remain unchanged without opt-in")
-	}
-}
-
-func TestDNSName(t *testing.T) {
-	for _, tt := range []struct {
-		input, want string
-		fail        bool
-	}{
-		{"HOST.Example.COM.", "host.example.com", false},
-		{"host", "host", false},
-		{"", "", true},
-		{"127.0.0.1", "", true},
-		{"::1", "", true},
-		{"bad..example.com", "", true},
-		{"-bad.example.com", "", true},
-		{"bad-.example.com", "", true},
-		{"bad/example.com", "", true},
-		{"mail.example.com:25", "", true},
-		{"bad\n.example.com", "", true},
-	} {
-		got, err := mail.DNSName(tt.input)
-		if (err != nil) != tt.fail || got != tt.want {
-			t.Errorf("%q = %q, %v; want %q, fail=%v", tt.input, got, err, tt.want, tt.fail)
-		}
 	}
 }
 

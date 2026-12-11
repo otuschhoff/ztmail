@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/otuschhoff/adbind/ad/adtls"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -76,16 +77,16 @@ func validateTrustFlags(cmd *cobra.Command, o operationOptions, mode string) err
 func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 	var err error
 	if o.clientCertPath != "" || o.clientKeyPath != "" {
-		o.clientCertificate, err = mail.LoadClientCertificate(o.clientCertPath, o.clientKeyPath)
+		o.clientCertificate, err = adtls.LoadClientCertificate(o.clientCertPath, o.clientKeyPath)
 		if err != nil {
 			return o, err //nolint:wrapcheck // Certificate loading already identifies the file and operation in CLI diagnostics.
 		}
 	}
 	o.tlsTrust.Mode = mail.RootMode(o.tlsRootMode)
 	if o.tlsCAPath != "" {
-		o.tlsTrust.Certificates, err = mail.LoadServerCAs(o.tlsCAPath)
+		o.tlsTrust.Certificates, err = adtls.LoadCABundle(o.tlsCAPath)
 		if err != nil {
-			return o, err //nolint:wrapcheck // CA loading already identifies the file and operation in CLI diagnostics.
+			return o, fmt.Errorf("SMTP CA bundle: %w", err)
 		}
 	}
 	var selectorErr error

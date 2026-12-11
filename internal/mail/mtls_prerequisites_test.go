@@ -95,7 +95,7 @@ func TestMTLSPrerequisiteDNSWithoutCredentialMethods(t *testing.T) {
 	if queries.Load() != 0 {
 		t.Fatal("NewAD performed DNS I/O")
 	}
-	addresses, err := (&ADBackend{Client: owner}).Resolve(t.Context(), "mailgw.example.test")
+	addresses, err := owner.LookupHost(t.Context(), "mailgw.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 func tlsBenchCertificate(tb testing.TB, name string, ca bool, parent *x509.Certificate, signer ed25519.PrivateKey) (*x509.Certificate, ed25519.PrivateKey) {
@@ -307,7 +309,7 @@ func TestBenchmarkTLSCredentialsFixtures(t *testing.T) {
 
 func checkTLSBenchChain(t *testing.T, out, input *tls.Certificate, chain int) {
 	t.Helper()
-	if err := validateClientCertificate(out, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+	if err := adtls.ValidateClientCertificate(out, adtls.ClientCertTLS, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	for i, der := range out.Certificate {
