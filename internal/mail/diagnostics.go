@@ -465,13 +465,19 @@ func (r *TestReport) summaryTable() reportTable {
 	return t
 }
 
+func fileBackedCredentialSource(source string) bool {
+	return strings.EqualFold(source, "ccache") ||
+		strings.EqualFold(source, "keytab") ||
+		strings.EqualFold(source, "pkinit")
+}
+
 func (r *TestReport) summaryValue(key string, gssapi bool, elapsed time.Duration) string {
 	value := r.values[key]
 	if !gssapi && (key == reportUser || key == reportSPN || key == reportCredentialSource) {
 		value = "Not applicable (certificate authentication; no Kerberos)"
 	}
 	if key == reportCredentialSource &&
-		(strings.EqualFold(value, "ccache") || strings.EqualFold(value, "keytab")) &&
+		fileBackedCredentialSource(value) &&
 		r.values["Cred source path"] != "" {
 		value += " (" + r.values["Cred source path"] + ")"
 	}

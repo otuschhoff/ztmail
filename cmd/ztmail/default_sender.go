@@ -12,7 +12,10 @@ import (
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
-const defaultSenderDirectoryMode = 0o700
+const (
+	defaultSenderDirectoryMode = 0o700
+	maxDefaultSenderFileBytes  = 4 << 10
+)
 
 func defaultSenderPath() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -42,12 +45,19 @@ func readDefaultSender() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(path) // #nosec G304 -- path is the fixed ztmail/default-from.txt under the current user's configuration directory.
+	file, err := os.Open(path) // #nosec G304 -- path is the fixed ztmail/default-from.txt under the current user's configuration directory.
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
 	if err != nil {
 		return "", fmt.Errorf("read default sender %q: %w", path, err)
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, maxDefaultSenderFileBytes+1))
+	if combinedErr := errors.Join(readErr, file.Close()); combinedErr != nil {
+		return "", fmt.Errorf("read default sender %q: %w", path, combinedErr)
+	}
+	if len(data) > maxDefaultSenderFileBytes {
+		return "", fmt.Errorf("invalid default sender file %q: exceeds %d-byte limit", path, maxDefaultSenderFileBytes)
 	}
 	value := strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
 	address, err := defaultSenderAddress(value)

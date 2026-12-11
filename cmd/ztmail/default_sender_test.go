@@ -67,6 +67,13 @@ func TestDefaultSenderStorageAndPrecedence(t *testing.T) {
 	if _, err := readDefaultSender(); err == nil {
 		t.Fatal("corrupt config was ignored")
 	}
+	oversize := strings.Repeat("a", maxDefaultSenderFileBytes+1)
+	if err := os.WriteFile(path, []byte(oversize), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readDefaultSender(); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("oversize default sender file accepted: %v", err)
+	}
 	if _, err := applyDefaultSender(operationOptions{commandFlags: commandFlags{from: "explicit@example.com"}}); err != nil {
 		t.Fatalf("explicit override must bypass corrupt config: %v", err)
 	}

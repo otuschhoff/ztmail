@@ -230,7 +230,10 @@ func TestCredentialFallbackIsOptIn(t *testing.T) {
 
 func TestPasswordFallbackRunsLast(t *testing.T) {
 	var attempts []string
-	o := operationOptions{commandFlags: commandFlags{auth: "auto", keytab: "keytab", ccache: "cache", principal: "alice@EXAMPLE.COM", passwordPrompt: true}}
+	o := operationOptions{commandFlags: commandFlags{
+		auth: "auto", keytab: "keytab", pkinitCert: "user.pem", pkinitKey: "user.key",
+		ccache: "cache", principal: "alice@EXAMPLE.COM", passwordPrompt: true,
+	}}
 	sourceFailure := errors.New("source rejected")
 	selected := &adSession{}
 	session, err := chooseADCredentials(context.Background(), o, func(_ context.Context, attempt operationOptions) (*adSession, error) {
@@ -238,11 +241,14 @@ func TestPasswordFallbackRunsLast(t *testing.T) {
 		if attempt.principal != o.principal {
 			t.Fatal("explicit principal constraint lost")
 		}
-		if attempt.auth == "keytab" && attempt.ccache != "" {
-			t.Fatal("cache leaked into keytab attempt")
+		if attempt.auth == "keytab" && (attempt.ccache != "" || attempt.pkinitCert != "") {
+			t.Fatal("cache or pkinit leaked into keytab attempt")
 		}
-		if attempt.auth == "ccache" && attempt.keytab != "" {
-			t.Fatal("keytab leaked into cache attempt")
+		if attempt.auth == "pkinit" && (attempt.keytab != "" || attempt.ccache != "") {
+			t.Fatal("keytab or cache leaked into pkinit attempt")
+		}
+		if attempt.auth == "ccache" && (attempt.keytab != "" || attempt.pkinitCert != "") {
+			t.Fatal("keytab or pkinit leaked into cache attempt")
 		}
 		return nil, sourceFailure
 	}, func(_ context.Context, got operationOptions) (*adSession, error) {
@@ -252,7 +258,7 @@ func TestPasswordFallbackRunsLast(t *testing.T) {
 		}
 		return selected, nil
 	})
-	want := []string{"keytab", "ccache"}
+	want := []string{"keytab", "pkinit", "ccache"}
 	if runtime.GOOS == "windows" {
 		want = append(want, "sspi")
 	}

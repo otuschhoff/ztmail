@@ -38,14 +38,13 @@ To build just one target with the same CGO-free and version metadata settings:
 make build-one TARGET_OS=linux TARGET_ARCH=amd64
 make test
 ./dist/ztmail-linux-amd64 --version
-# 0.3.2+20261101-110716.abcdef0
+# 0.4.3+20261211-120000.abcdef0
 ```
 
-The source semantic version is **0.3.2**, prepared but not tagged or published.
-The latest published release remains 0.3.1 until a separately authorized release.
+The source semantic version is defined by `semver` in `cmd/ztmail/version.go`.
 Every supported build includes UTC build time
 and exactly seven characters of the checked-out commit SHA as SemVer build
-metadata: `0.3.2+YYYYMMDD-hhmmss.<commitSha>`. A multi-target build uses one
+metadata: `<semver>+YYYYMMDD-hhmmss.<commitSha>`. A multi-target build uses one
 timestamp/SHA for every binary. `BUILD_TIME` and `COMMIT_SHA` can be supplied to
 Make for controlled rebuilds; otherwise they come from the UTC clock and Git HEAD.
 The executable now lives in `cmd/ztmail`; `go build ./cmd/ztmail` builds the CLI,

@@ -18,6 +18,7 @@ func TestCredentialSourceReportPaths(t *testing.T) {
 		path string
 	}{
 		{"keytab", operationOptions{commandFlags: commandFlags{auth: "auto", keytab: filepath.Join(dir, "mail.keytab")}}, filepath.Join(dir, "mail.keytab")},
+		{"pkinit", operationOptions{commandFlags: commandFlags{auth: "auto", pkinitCert: filepath.Join(dir, "user.pem"), pkinitKey: filepath.Join(dir, "user.key")}}, filepath.Join(dir, "user.pem")},
 		{"cache", operationOptions{commandFlags: commandFlags{auth: "auto", ccache: filepath.Join(dir, "mail.cache")}}, filepath.Join(dir, "mail.cache")},
 		{"environment", operationOptions{commandFlags: commandFlags{auth: "ccache"}}, filepath.Join(dir, "default.cache")},
 	} {

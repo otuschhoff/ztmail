@@ -51,8 +51,9 @@ func TestDNSOwnerCleanupDetachedAndAwaited(t *testing.T) {
 func TestMTLSCLIExplicitFlagConflictsBeforeInput(t *testing.T) {
 	for _, flag := range []string{
 		"--cred-source=auto", "--password-prompt=false", "--realm=EXAMPLE.TEST", "--spn=smtp/relay",
-		"--ldap-race-candidates=8", "--no-ldap-race=false", "--keytab=missing", "--ccache=missing", "--principal=user",
-		"--ldap-ca=missing", "--sendmail-path=/not/sendmail",
+		"--ldap-race-candidates=8", "--no-ldap-race=false", "--keytab=missing", "--ccache=missing",
+		"--pkinit-cert=missing.pem", "--pkinit-key=missing.key", "--pkinit-ca=missing-ca.pem",
+		"--principal=user", "--ldap-ca=missing", "--sendmail-path=/not/sendmail",
 	} {
 		t.Run(flag, func(t *testing.T) {
 			command := newCommand()

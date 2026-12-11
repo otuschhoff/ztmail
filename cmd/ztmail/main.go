@@ -35,6 +35,7 @@ const (
 type commandFlags struct {
 	domain, realm, relay, hello, spn                      string
 	auth, keytab, principal, ccache                       string
+	pkinitCert, pkinitKey, pkinitCA                       string
 	dnsProbeZone, ldapCA                                  string
 	dnsServers                                            []string
 	from, fullName, tlsMode                               string
@@ -178,70 +179,16 @@ func (deps commandDependencies) execute(cmd *cobra.Command, recipients []string,
 }
 
 func registerCommandFlags(cmd *cobra.Command, flags *commandFlags, showVersion *bool) {
+	registerDiagnosticFlags(cmd, flags, showVersion)
+	registerTLSFlags(cmd, flags)
+	registerADFlags(cmd, flags)
+	registerSubmissionFlags(cmd, flags)
+}
+
+func registerDiagnosticFlags(cmd *cobra.Command, flags *commandFlags, showVersion *bool) {
 	f := cmd.Flags()
 	f.StringVar(&flags.logLevel, "log-level", "off", "Operational logging: off, debug, info, warn, error (stderr; independent of --verbose/--debug)")
 	f.StringVar(&flags.logFormat, "log-format", "text", "Operational log format: text or json; prompts and reports retain their existing formats")
-	f.StringVar(
-		&flags.authMethod,
-		"auth",
-		authGSSAPI,
-		"SMTP authentication: gssapi, mtls (TLS certificate only), mtls-external (certificate plus AUTH EXTERNAL)",
-	)
-	f.StringVar(
-		&flags.clientCertPath,
-		"client-cert",
-		"",
-		"PEM client leaf certificate followed by intermediate certificates",
-	)
-	f.StringVar(&flags.clientKeyPath, "client-key", "", "Matching unencrypted PEM private key; owner-private on Unix")
-	f.StringVar(
-		&flags.tlsCAPath,
-		"tls-ca",
-		"",
-		"PEM SMTP server CA bundle (independent of LDAP and relay client-CA trust)",
-	)
-	f.StringVar(
-		&flags.tlsRootMode,
-		"tls-ca-mode",
-		"",
-		"SMTP server roots: system, append, replace (default: append with --tls-ca, otherwise system)",
-	)
-	f.StringArrayVar(
-		&flags.caAllowCert,
-		"tls-ca-allow-cert-sha256",
-		nil,
-		"Allow a server trust anchor by certificate SHA-256 (repeatable)",
-	)
-	f.StringArrayVar(
-		&flags.caDenyCert,
-		"tls-ca-deny-cert-sha256",
-		nil,
-		"Deny a server chain CA by certificate SHA-256 (repeatable)",
-	)
-	f.StringArrayVar(
-		&flags.caAllowSPKI,
-		"tls-ca-allow-spki-sha256",
-		nil,
-		"Allow a server trust anchor by public-key SHA-256 (repeatable)",
-	)
-	f.StringArrayVar(
-		&flags.caDenySPKI,
-		"tls-ca-deny-spki-sha256",
-		nil,
-		"Deny a server chain CA by public-key SHA-256 (repeatable)",
-	)
-	f.DurationVar(
-		&flags.expiredServerCertificateGrace,
-		"insecure-tls-allow-expired-server-cert-for",
-		0,
-		"INSECURE: server leaf expiry grace, e.g. 168h; requires replace roots on Windows/macOS",
-	)
-	f.BoolVar(
-		&flags.allowUnverifiableIssuer,
-		"insecure-tls-allow-server-certificate-with-unverifiable-issuer",
-		false,
-		"INSECURE: permit a signature-valid supplied server path to an untrusted anchor; other checks remain required",
-	)
 	f.BoolVar(
 		showVersion,
 		"version",
@@ -266,20 +213,51 @@ func registerCommandFlags(cmd *cobra.Command, flags *commandFlags, showVersion *
 		false,
 		"Include observed DC reachability and runtime tables with --test or --testmail",
 	)
+	f.BoolVarP(
+		&flags.verbose,
+		"verbose",
+		"v",
+		false,
+		"Print submission status and live detailed --test AD/DNS steps before the summary "+
+			"table, without tokens or message content",
+	)
+}
+
+func registerTLSFlags(cmd *cobra.Command, flags *commandFlags) {
+	f := cmd.Flags()
+	f.StringVar(&flags.authMethod, "auth", authGSSAPI, "SMTP authentication: gssapi, mtls (TLS certificate only), mtls-external (certificate plus AUTH EXTERNAL)")
+	f.StringVar(&flags.clientCertPath, "client-cert", "", "PEM client leaf certificate followed by intermediate certificates")
+	f.StringVar(&flags.clientKeyPath, "client-key", "", "Matching unencrypted PEM private key; owner-private on Unix")
+	f.StringVar(&flags.tlsCAPath, "tls-ca", "", "PEM SMTP server CA bundle (independent of LDAP and relay client-CA trust)")
+	f.StringVar(&flags.tlsRootMode, "tls-ca-mode", "", "SMTP server roots: system, append, replace (default: append with --tls-ca, otherwise system)")
+	f.StringArrayVar(&flags.caAllowCert, "tls-ca-allow-cert-sha256", nil, "Allow a server trust anchor by certificate SHA-256 (repeatable)")
+	f.StringArrayVar(&flags.caDenyCert, "tls-ca-deny-cert-sha256", nil, "Deny a server chain CA by certificate SHA-256 (repeatable)")
+	f.StringArrayVar(&flags.caAllowSPKI, "tls-ca-allow-spki-sha256", nil, "Allow a server trust anchor by public-key SHA-256 (repeatable)")
+	f.StringArrayVar(&flags.caDenySPKI, "tls-ca-deny-spki-sha256", nil, "Deny a server chain CA by public-key SHA-256 (repeatable)")
+	f.DurationVar(&flags.expiredServerCertificateGrace, "insecure-tls-allow-expired-server-cert-for", 0, "INSECURE: server leaf expiry grace, e.g. 168h; requires replace roots on Windows/macOS")
+	f.BoolVar(&flags.allowUnverifiableIssuer, "insecure-tls-allow-server-certificate-with-unverifiable-issuer", false, "INSECURE: permit a signature-valid supplied server path to an untrusted anchor; other checks remain required")
+	f.StringVar(&flags.tlsMode, "tls", tlsRequired, "TLS mode: required (STARTTLS), implicit, off (no confidentiality)")
+}
+
+func registerADFlags(cmd *cobra.Command, flags *commandFlags) {
+	f := cmd.Flags()
 	f.StringVar(&flags.domain, "domain", "", "Override the host DNS domain")
 	f.StringVar(&flags.realm, "realm", "", "Kerberos realm (default: uppercase host domain)")
 	f.StringVar(&flags.relay, "relay", "", "SMTP relay hostname (default: mailgw.<host-domain>)")
 	f.IntVar(&flags.port, "port", defaultSMTPPort, "SMTP port; use 465 with --tls implicit")
 	f.StringVar(&flags.hello, "hostname", "", "EHLO hostname (default: discovered host FQDN)")
 	f.StringVar(&flags.spn, "spn", "", "Override the service principal, e.g. smtp/mailgw.example.com")
-	f.StringVar(&flags.auth, "cred-source", credentialSourceAuto, "Credential source: auto, keytab, ccache, sspi")
+	f.StringVar(&flags.auth, "cred-source", credentialSourceAuto, "Credential source: auto, keytab, ccache, sspi, pkinit")
 	f.BoolVar(
 		&flags.passwordPrompt,
 		"password-prompt",
 		false,
-		"In auto mode, prompt for principal/password only after keytab, cache, and SSPI fail",
+		"In auto mode, prompt for principal/password only after keytab, pkinit, cache, and SSPI fail",
 	)
 	f.StringVar(&flags.keytab, keytabFlagName, "", "Kerberos keytab file")
+	f.StringVar(&flags.pkinitCert, "pkinit-cert", "", "PEM client certificate chain for Kerberos PKINIT TGT acquisition")
+	f.StringVar(&flags.pkinitKey, "pkinit-key", "", "Matching owner-private PEM key for Kerberos PKINIT TGT acquisition")
+	f.StringVar(&flags.pkinitCA, "pkinit-ca", "", "Additional trusted CA bundle for verifying the KDC certificate during PKINIT")
 	f.StringVar(
 		&flags.principal,
 		"principal",
@@ -313,6 +291,10 @@ func registerCommandFlags(cmd *cobra.Command, flags *commandFlags, showVersion *
 		"Maximum DCs raced immediately for canonical LDAP mail lookup (1-8)",
 	)
 	f.BoolVar(&flags.noLDAPRace, "no-ldap-race", false, "Disable LDAP read racing; use ordinary AD server selection")
+}
+
+func registerSubmissionFlags(cmd *cobra.Command, flags *commandFlags) {
+	f := cmd.Flags()
 	f.StringVarP(
 		&flags.from,
 		"from",
@@ -361,15 +343,6 @@ func registerCommandFlags(cmd *cobra.Command, flags *commandFlags, showVersion *
 		"Add To/Cc/Bcc recipients (latest Resent block if present)",
 	)
 	f.BoolVarP(&flags.ignoreDots, "ignore-dots", "i", false, "Do not terminate stdin at a line containing only a dot")
-	f.BoolVarP(
-		&flags.verbose,
-		"verbose",
-		"v",
-		false,
-		"Print submission status and live detailed --test AD/DNS steps before the summary "+
-			"table, without tokens or message content",
-	)
-	f.StringVar(&flags.tlsMode, "tls", tlsRequired, "TLS mode: required (STARTTLS), implicit, off (no confidentiality)")
 	f.DurationVar(
 		&flags.timeout,
 		"timeout",
@@ -432,9 +405,9 @@ func validateSubmissionOptions(o operationOptions) error {
 		return errors.New("--tls must be required, implicit, or off")
 	}
 	switch o.auth {
-	case credentialSourceAuto, credentialSourceKeytab, credentialSourceCCache, credentialSourceSSPI:
+	case credentialSourceAuto, credentialSourceKeytab, credentialSourceCCache, credentialSourceSSPI, credentialSourcePKINIT:
 	default:
-		return errors.New("--cred-source must be auto, keytab, ccache, or sspi")
+		return errors.New("--cred-source must be auto, keytab, ccache, sspi, or pkinit")
 	}
 	return validateCredentialOptions(o)
 }
@@ -444,6 +417,9 @@ func validateCredentialOptions(o operationOptions) error {
 		return errors.New(
 			"--password-prompt requires --cred-source auto; explicit credential backends do not fall back",
 		)
+	}
+	if err := validatePKINITOptions(o); err != nil {
+		return err
 	}
 	if o.keytab != "" && o.ccache != "" && !o.passwordPrompt {
 		return errors.New("--keytab and --ccache are mutually exclusive")
@@ -459,6 +435,26 @@ func validateCredentialOptions(o operationOptions) error {
 	}
 	_, err := parseDNSServers(o.dnsServers)
 	return err
+}
+
+func validatePKINITOptions(o operationOptions) error {
+	hasCert, hasKey := o.pkinitCert != "", o.pkinitKey != ""
+	if hasCert != hasKey {
+		return errors.New("--pkinit-cert and --pkinit-key must be specified together")
+	}
+	if o.pkinitCA != "" && !hasCert {
+		return errors.New("--pkinit-ca requires --pkinit-cert and --pkinit-key")
+	}
+	if o.auth == credentialSourcePKINIT && !hasCert {
+		return errors.New("--cred-source pkinit requires --pkinit-cert and --pkinit-key")
+	}
+	if (hasCert || o.pkinitCA != "") && o.auth != credentialSourceAuto && o.auth != credentialSourcePKINIT {
+		return errors.New("--pkinit-cert/--pkinit-key/--pkinit-ca conflict with the selected --cred-source backend")
+	}
+	if hasCert && !o.passwordPrompt && (o.keytab != "" || o.ccache != "") {
+		return errors.New("--pkinit-cert/--pkinit-key cannot be combined with --keytab or --ccache without --password-prompt")
+	}
+	return nil
 }
 
 func (deps commandDependencies) run(ctx context.Context, o operationOptions, recipients []string, in io.Reader, log io.Writer) (err error) {

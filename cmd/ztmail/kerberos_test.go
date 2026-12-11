@@ -18,6 +18,7 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/addns"
+	"github.com/otuschhoff/adbind/ad/adtest"
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
@@ -241,6 +242,8 @@ func TestCredentialOptions(t *testing.T) {
 		source kerberos.Source
 	}{
 		{operationOptions{commandFlags: commandFlags{auth: "auto", keytab: "mailer.keytab", principal: "mailer", realm: "EXAMPLE.COM"}}, kerberos.SourceKeytab},
+		{operationOptions{commandFlags: commandFlags{auth: "auto", pkinitCert: "user.pem", pkinitKey: "user.key", realm: "EXAMPLE.COM"}}, kerberos.SourcePKINIT},
+		{operationOptions{commandFlags: commandFlags{auth: "pkinit", pkinitCert: "user.pem", pkinitKey: "user.key", principal: "mailer", realm: "EXAMPLE.COM"}}, kerberos.SourcePKINIT},
 		{operationOptions{commandFlags: commandFlags{auth: "auto", ccache: "cache", realm: "EXAMPLE.COM"}}, kerberos.SourceCCache},
 		{operationOptions{commandFlags: commandFlags{auth: "ccache", realm: "EXAMPLE.COM"}}, kerberos.SourceCCache},
 		{operationOptions{commandFlags: commandFlags{auth: "sspi", realm: "EXAMPLE.COM"}}, kerberos.SourceSSPI},
@@ -258,6 +261,79 @@ func TestCredentialOptions(t *testing.T) {
 		if got.CCache != "" && !filepath.IsAbs(got.CCache) {
 			t.Fatal("relative cache passed to SDK")
 		}
+		if got.ClientCertFile != "" && (!filepath.IsAbs(got.ClientCertFile) || !filepath.IsAbs(got.ClientKeyFile)) {
+			t.Fatal("relative PKINIT certificate or key passed to SDK")
+		}
+	}
+}
+
+func TestPKINITADOptionsConstructsClientWithCA(t *testing.T) {
+	caPath := filepath.Join(t.TempDir(), "kdc-ca.pem")
+	if err := os.WriteFile(caPath, adtest.New(t, adtest.Options{}).CACertPEM(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := operationOptions{commandFlags: commandFlags{
+		auth:         "pkinit",
+		pkinitCert:   "user.pem",
+		pkinitKey:    "user.key",
+		pkinitCA:     caPath,
+		domain:       "corp.example",
+		realm:        "CORP.EXAMPLE",
+		dnsProbeZone: "example.com",
+	}}
+	settings, err := adOptions(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Credentials.Source != kerberos.SourcePKINIT || settings.Credentials.PKINITTrust == nil {
+		t.Fatalf("PKINIT options missing source or trust: %+v", settings.Credentials)
+	}
+	client, err := adclient.NewAD(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPKINITCredentialsRejectInvalidInputs(t *testing.T) {
+	badCA := filepath.Join(t.TempDir(), "bad-ca.pem")
+	if err := os.WriteFile(badCA, []byte("not a PEM bundle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		o    operationOptions
+		want string
+	}{
+		{
+			name: "missing cert and key",
+			o:    operationOptions{commandFlags: commandFlags{auth: "pkinit", domain: "corp.example", realm: "CORP.EXAMPLE"}},
+			want: "requires both --pkinit-cert and --pkinit-key",
+		},
+		{
+			name: "missing CA file",
+			o: operationOptions{commandFlags: commandFlags{
+				auth: "pkinit", pkinitCert: "user.pem", pkinitKey: "user.key",
+				pkinitCA: filepath.Join(t.TempDir(), "missing.pem"), domain: "corp.example", realm: "CORP.EXAMPLE",
+			}},
+			want: "PKINIT CA bundle",
+		},
+		{
+			name: "malformed CA file",
+			o: operationOptions{commandFlags: commandFlags{
+				auth: "pkinit", pkinitCert: "user.pem", pkinitKey: "user.key",
+				pkinitCA: badCA, domain: "corp.example", realm: "CORP.EXAMPLE",
+			}},
+			want: "PKINIT CA bundle",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := adOptions(tc.o); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("adOptions(%s) err = %v, want substring %q", tc.name, err, tc.want)
+			}
+		})
 	}
 }
 

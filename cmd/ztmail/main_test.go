@@ -77,7 +77,7 @@ func TestCommandHelp(t *testing.T) {
 }
 
 func TestCredentialSourceFlag(t *testing.T) {
-	for _, source := range []string{"auto", "keytab", "ccache", "sspi"} {
+	for _, source := range []string{"auto", "keytab", "ccache", "sspi", "pkinit"} {
 		cmd := newCommand()
 		if err := cmd.ParseFlags([]string{"--cred-source", source}); err != nil {
 			t.Fatal(err)
@@ -94,8 +94,14 @@ func TestCredentialSourceFlag(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--cred-source", "plain"}, "--cred-source must be auto, keytab, ccache, or sspi"},
+		{[]string{"--cred-source", "plain"}, "--cred-source must be auto, keytab, ccache, sspi, or pkinit"},
 		{[]string{"--cred-source", "keytab"}, "--cred-source keytab requires --keytab"},
+		{[]string{"--cred-source", "pkinit"}, "--cred-source pkinit requires --pkinit-cert and --pkinit-key"},
+		{[]string{"--pkinit-cert", "a.pem"}, "--pkinit-cert and --pkinit-key must be specified together"},
+		{[]string{"--pkinit-key", "a.key"}, "--pkinit-cert and --pkinit-key must be specified together"},
+		{[]string{"--pkinit-ca", "ca.pem"}, "--pkinit-ca requires --pkinit-cert and --pkinit-key"},
+		{[]string{"--cred-source", "ccache", "--pkinit-cert", "a.pem", "--pkinit-key", "a.key"}, "conflict with the selected --cred-source backend"},
+		{[]string{"--pkinit-cert", "a.pem", "--pkinit-key", "a.key", "--keytab", "a.keytab"}, "cannot be combined with --keytab or --ccache"},
 		{[]string{"--auth", "auto"}, "--auth must be gssapi, mtls, or mtls-external"},
 	} {
 		cmd := newCommand()

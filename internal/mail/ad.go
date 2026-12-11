@@ -15,6 +15,12 @@ import (
 	"github.com/otuschhoff/adbind/ad/schema"
 )
 
+const (
+	attrMail            = "mail"
+	attrProxyAddresses  = "proxyAddresses"
+	objectClassComputer = "computer"
+)
+
 // ADBackend borrows an AD client for DNS and a credential lease for GSSAPI.
 // The owner must keep both alive until submission and security-context cleanup end.
 type ADBackend struct {
@@ -52,7 +58,7 @@ func CanonicalMail(
 	if err != nil {
 		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve the directory selector's pass-through error identity and text.
 	}
-	entry, err := client.FindUnique(ctx, selector, []string{"mail", "proxyAddresses", schema.AttrObjectClass})
+	entry, err := client.FindUnique(ctx, selector, []string{attrMail, attrProxyAddresses, schema.AttrObjectClass})
 	if err != nil {
 		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve the finder's pass-through error identity and text.
 	}
@@ -63,7 +69,7 @@ func CanonicalMail(
 			HostWithoutMail: false,
 		}, mailErr //nolint:wrapcheck // Preserve directory.CanonicalMail error identity and text.
 	}
-	host, err := directory.HasObjectClass(entry, "computer")
+	host, err := directory.HasObjectClass(entry, objectClassComputer)
 	if err != nil {
 		return CanonicalMailbox{}, fmt.Errorf("host objectClass metadata: %w", err)
 	}

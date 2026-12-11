@@ -12,22 +12,6 @@ import (
 	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
-func publicKeyStrength(key any) (string, int) {
-	return adtls.PublicKeyStrength(key)
-}
-
-func signatureStrength(algorithm x509.SignatureAlgorithm) int {
-	return adtls.SignatureStrength(algorithm)
-}
-
-func keyExchangeStrength(state tls.ConnectionState) (string, int) {
-	return adtls.KeyExchangeStrength(state)
-}
-
-func cipherStrength(suite uint16) int {
-	return adtls.CipherStrength(suite)
-}
-
 func overallTLSStrength(state tls.ConnectionState) (int, string) {
 	if state.Version != tls.VersionTLS12 && state.Version != tls.VersionTLS13 {
 		return 0, "TLS version unavailable or unsupported"
@@ -68,13 +52,13 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 		{"TLS version", tls.VersionName(state.Version)},
 	}
 	cryptoRows := []table.Row{
-		{"Cipher suite", tls.CipherSuiteName(state.CipherSuite), equivalentStrength(cipherStrength(state.CipherSuite))},
+		{"Cipher suite", tls.CipherSuiteName(state.CipherSuite), equivalentStrength(adtls.CipherStrength(state.CipherSuite))},
 	}
-	exchange, bits := keyExchangeStrength(state)
+	exchange, bits := adtls.KeyExchangeStrength(state)
 	cryptoRows = append(cryptoRows, table.Row{"Key exchange", exchange, equivalentStrength(bits)})
 	if len(state.PeerCertificates) > 0 {
 		cert := state.PeerCertificates[0]
-		key, bits := publicKeyStrength(cert.PublicKey)
+		key, bits := adtls.PublicKeyStrength(cert.PublicKey)
 		names := append([]string(nil), cert.DNSNames...)
 		for _, address := range cert.IPAddresses {
 			names = append(names, address.String())

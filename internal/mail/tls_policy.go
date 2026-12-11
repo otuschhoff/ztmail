@@ -87,7 +87,7 @@ func ParseCASelector(kind CASelectorKind, value string) (CASelector, error) {
 
 type preparedServerTrust struct {
 	mode            RootMode
-	raw             [][]byte
+	certDigests     [][sha256.Size]byte
 	allow           []CASelector
 	deny            []CASelector
 	expiryGrace     time.Duration
@@ -161,13 +161,13 @@ func prepareServerTrust(o ServerTrust, previous *preparedServerTrust) (ServerTru
 	if err != nil {
 		return ServerTrust{}, nil, err //nolint:wrapcheck // Preserve adtls.ErrFeatureUnavailable and trust-validation diagnostics.
 	}
-	rawCopy := make([][]byte, len(owned))
+	digests := make([][sha256.Size]byte, len(owned))
 	for i, der := range owned {
-		rawCopy[i] = bytes.Clone(der)
+		digests[i] = sha256.Sum256(der)
 	}
 	return o, &preparedServerTrust{
 		mode:            o.Mode,
-		raw:             rawCopy,
+		certDigests:     digests,
 		allow:           slices.Clone(o.Allow),
 		deny:            slices.Clone(o.Deny),
 		expiryGrace:     o.ExpiredServerCertificateGrace,
@@ -183,11 +183,11 @@ func preparedTrustMatches(o ServerTrust, previous *preparedServerTrust) bool {
 		previous.allowUnverified != o.InsecureAllowUnverifiableIssuer ||
 		!slices.Equal(previous.allow, o.Allow) ||
 		!slices.Equal(previous.deny, o.Deny) ||
-		len(previous.raw) != len(o.Certificates) {
+		len(previous.certDigests) != len(o.Certificates) {
 		return false
 	}
 	for i, der := range o.Certificates {
-		if !bytes.Equal(der, previous.raw[i]) {
+		if sha256.Sum256(der) != previous.certDigests[i] {
 			return false
 		}
 	}

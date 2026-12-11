@@ -5,6 +5,34 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- Add Kerberos PKINIT (`--cred-source pkinit`, `--pkinit-cert`, `--pkinit-key`,
+  `--pkinit-ca`) backed by `github.com/otuschhoff/adbind/ad` `v0.29.2`
+  (`kerberos.SourcePKINIT` and `adtls.PrepareTrust`) to acquire a Kerberos TGT
+  from an X.509 client certificate and private key for `SMTP AUTH GSSAPI` and
+  canonical AD mailbox lookup, including `--cred-source auto` selection,
+  `--password-prompt` fallback ordering, mTLS conflict guards, and diagnostic
+  credential-source path reporting.
+- Document PKINIT usage and fallback order in `docs/advanced-usage.md`.
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/adbind/ad` from `v0.29.1` to `v0.29.2`.
+- Replace retained full DER certificate copies in `preparedServerTrust` with
+  SHA-256 digests (`[][32]byte`) to reduce memory overhead on large CA bundles.
+- Split CLI flag registration (`registerCommandFlags`) into grouped helpers,
+  inline 1-line `adtls.*` strength pass-through wrappers in
+  `internal/mail/tls_report.go`, deduplicate `fileBackedCredentialSource`, and
+  update stale version references in `docs/build.md`.
+
+### Security
+
+- Bound `readDefaultSender` (`default-from.txt`) reads to 4 KiB via
+  `io.LimitReader` with explicit close-error joining.
+
 ## [0.4.3] - 2026-12-11
 
 ### Changed

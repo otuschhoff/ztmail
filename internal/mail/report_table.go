@@ -397,8 +397,7 @@ func formatSpecialReportCell(value, key string, format reportFormat) (string, bo
 
 func formatCredentialSourceCell(value string, format reportFormat) (string, bool) {
 	source, path, found := strings.Cut(value, " (")
-	if found && strings.HasSuffix(path, ")") &&
-		(strings.EqualFold(source, "ccache") || strings.EqualFold(source, "keytab")) {
+	if found && strings.HasSuffix(path, ")") && fileBackedCredentialSource(source) {
 		path = "(" + path
 		if format == reportHTML {
 			return html.EscapeString(source) + ` <span style="color:#6b7280">` + html.EscapeString(path) + "</span>", true

@@ -313,11 +313,28 @@ Verified SMTP TLS state is passed to the SDK for SSPI channel binding.
 No NTLM fallback occurs. Windows SSPI requires an appropriate domain logon,
 reachable domain controllers, and the registered SMTP SPN.
 
-`--cred-source auto` chooses an explicit keytab first, then an explicit cache, then
-Windows SSPI or the non-Windows default FILE cache. Use `--cred-source keytab|ccache|sspi` to
+`--cred-source auto` chooses an explicit keytab first, then explicit PKINIT
+(`--pkinit-cert` / `--pkinit-key`), then an explicit cache, then
+Windows SSPI or the non-Windows default FILE cache. Use `--cred-source keytab|pkinit|ccache|sspi` to
 require a backend. Explicit backends never try other credential backends on
 failure; eligible Linux CLI failures may instead use the documented native
 sendmail path with a warning.
+
+### Kerberos PKINIT (certificate-based TGT acquisition)
+
+```sh
+./dist/ztmail-linux-amd64 --cred-source pkinit \
+  --pkinit-cert /etc/ztmail/user.pem --pkinit-key /etc/ztmail/user.key \
+  --pkinit-ca /etc/ztmail/kdc-ca.pem -oi -t < message.eml
+```
+
+PKINIT acquires a Kerberos TGT from the Active Directory KDC using an X.509
+client certificate and owner-private key (`--pkinit-cert`, `--pkinit-key`), then
+uses standard SMTP `AUTH GSSAPI` and canonical AD mailbox lookup. Use
+`--pkinit-ca` to append custom KDC CA roots to the system trust store. Unlike
+`--auth mtls` / `--auth mtls-external` (`--client-cert` / `--client-key`),
+PKINIT authenticates to Kerberos rather than presenting a TLS client certificate
+to the SMTP relay; `--pkinit-*` flags cannot be combined with `--auth mtls*`.
 
 ### Opt-in password fallback
 
@@ -329,11 +346,12 @@ sendmail path with a warning.
 ```
 
 `--password-prompt` requires `--cred-source auto`. It first tries the configured keytab
-(including its principal candidates), then a configured/default FILE cache,
-then Windows SSPI. Only if those methods fail does it prompt for a password.
-Successful earlier methods never prompt. With this flag, both `--keytab` and
-`--ccache` may be provided to try them in that order; without it, the original
-mutually exclusive, no-fallback source policy remains unchanged.
+(including its principal candidates), then configured PKINIT credentials, then a
+configured/default FILE cache, then Windows SSPI. Only if those methods fail does
+it prompt for a password. Successful earlier methods never prompt. With this flag,
+`--keytab`, `--pkinit-cert`/`--pkinit-key`, and `--ccache` may be provided to try
+them in that order; without it, the original mutually exclusive, no-fallback
+source policy remains unchanged.
 
 When password fallback succeeds, its introductory notice is sufficient:
 earlier credential-source failures are not repeated as failures/warnings in

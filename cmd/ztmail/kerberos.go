@@ -12,6 +12,7 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/addns"
+	"github.com/otuschhoff/adbind/ad/adtls"
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/keytab"
@@ -36,6 +37,8 @@ const (
 	credentialSourceKeytab = string(kerberos.SourceKeytab)
 	credentialSourceCCache = string(kerberos.SourceCCache)
 	credentialSourceSSPI   = string(kerberos.SourceSSPI)
+	credentialSourcePKINIT = string(kerberos.SourcePKINIT)
+	ldapProtectionTLS      = "tls"
 	windowsPlatform        = "windows"
 	adCleanupTimeout       = 5 * time.Second
 )
@@ -92,6 +95,8 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 		credentials.Source = kerberos.Source(o.auth)
 	case o.keytab != "":
 		credentials.Source = kerberos.SourceKeytab
+	case o.pkinitCert != "":
+		credentials.Source = kerberos.SourcePKINIT
 	case o.ccache != "":
 		credentials.Source = kerberos.SourceCCache
 	case runtime.GOOS == windowsPlatform:
@@ -100,24 +105,59 @@ func credentialOptions(o operationOptions) (kerberos.Options, error) {
 		credentials.Source = kerberos.SourceCCache
 	}
 	var err error
-	if credentials.Source == kerberos.SourceKeytab {
+	switch credentials.Source {
+	case kerberos.SourceKeytab:
 		credentials.Keytab, err = filepath.Abs(o.keytab)
-	}
-	if credentials.Source == kerberos.SourceCCache {
+	case kerberos.SourceCCache:
 		override, absErr := resolveCCacheFlag(o.ccache)
 		if absErr != nil {
 			err = absErr
 		} else {
 			credentials.CCache, err = kerberos.ResolveFileCCache(override)
 		}
+	case kerberos.SourcePKINIT:
+		err = configurePKINITCredentials(&credentials, o)
+	case kerberos.SourceAuto, kerberos.SourceSSPI, kerberos.SourcePassword:
 	}
 	if err != nil {
-		return credentials, err //nolint:wrapcheck // Preserve keytab/ccache path resolution error identity and diagnostics.
+		return credentials, err
 	}
 	if credentials.Principal != "" && !strings.Contains(credentials.Principal, "@") {
 		credentials.Principal += "@" + o.realm
 	}
 	return credentials, nil
+}
+
+func configurePKINITCredentials(credentials *kerberos.Options, o operationOptions) error {
+	if o.pkinitCert == "" || o.pkinitKey == "" {
+		return errors.New("PKINIT requires both --pkinit-cert and --pkinit-key")
+	}
+	certPath, err := filepath.Abs(o.pkinitCert)
+	if err != nil {
+		return fmt.Errorf("PKINIT certificate path: %w", err)
+	}
+	keyPath, err := filepath.Abs(o.pkinitKey)
+	if err != nil {
+		return fmt.Errorf("PKINIT private key path: %w", err)
+	}
+	credentials.ClientCertFile = certPath
+	credentials.ClientKeyFile = keyPath
+	if o.pkinitCA == "" {
+		return nil
+	}
+	certs, err := adtls.LoadCABundle(o.pkinitCA)
+	if err != nil {
+		return fmt.Errorf("PKINIT CA bundle: %w", err)
+	}
+	trust, err := adtls.PrepareTrust(adtls.ServerTrust{
+		Mode:         adtls.RootsAppend,
+		Certificates: certs,
+	})
+	if err != nil {
+		return fmt.Errorf("PKINIT CA trust: %w", err)
+	}
+	credentials.PKINITTrust = trust
+	return nil
 }
 
 func resolveCCacheFlag(raw string) (string, error) {
@@ -170,7 +210,7 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 		dns.BootstrapMethods = []addns.BootstrapMethod{addns.BootstrapExplicit}
 	}
 	trust, err := adclient.NewTrust(adclient.TrustPolicy{
-		Protection: "tls", CAFile: o.ldapCA,
+		Protection: ldapProtectionTLS, CAFile: o.ldapCA,
 		Revocation: "",
 	})
 	if err != nil {
@@ -180,7 +220,7 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 	settings.DNS = dns
 	settings.Credentials = credentials
 	settings.Trust = trust
-	settings.Protection = "tls"
+	settings.Protection = ldapProtectionTLS
 	settings.Hooks.Logger = o.logger
 	settings.Credentials.Hooks.Logger = o.logger
 	settings.Discovery.Hooks.Logger = o.logger
@@ -280,6 +320,9 @@ func credentialSources(o operationOptions) []string {
 	if o.keytab != "" {
 		sources = append(sources, credentialSourceKeytab)
 	}
+	if o.pkinitCert != "" {
+		sources = append(sources, credentialSourcePKINIT)
+	}
 	sources = append(sources, credentialSourceCCache)
 	if runtime.GOOS == windowsPlatform {
 		sources = append(sources, credentialSourceSSPI)
@@ -291,6 +334,9 @@ func credentialAttempt(o operationOptions, source string) operationOptions {
 	o.auth = source
 	if source != credentialSourceKeytab {
 		o.keytab = ""
+	}
+	if source != credentialSourcePKINIT {
+		o.pkinitCert, o.pkinitKey, o.pkinitCA = "", "", ""
 	}
 	if source != credentialSourceCCache {
 		o.ccache = ""

@@ -38,8 +38,9 @@ func validateAuthenticationFlags(cmd *cobra.Command, o operationOptions) error {
 func validateCertificateFlags(cmd *cobra.Command, o operationOptions, mode string) error {
 	if mode != authGSSAPI {
 		for _, flag := range []string{
-			"cred-source", keytabFlagName, ccacheFlagName, "principal", "realm", "spn",
-			"password-prompt", "ldap-ca", "ldap-race-candidates", "no-ldap-race", "sendmail-path",
+			"cred-source", keytabFlagName, ccacheFlagName, "pkinit-cert", "pkinit-key", "pkinit-ca",
+			"principal", "realm", "spn", "password-prompt", "ldap-ca", "ldap-race-candidates",
+			"no-ldap-race", "sendmail-path",
 		} {
 			if cmd.Flags().Changed(flag) {
 				return fmt.Errorf("--auth %s conflicts with explicit --%s", mode, flag)

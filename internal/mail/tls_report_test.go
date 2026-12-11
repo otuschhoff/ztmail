@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 func testRSAKey(bits int) *rsa.PublicKey {
@@ -47,7 +49,7 @@ func TestSignatureStrengthKnownAndUnknownAlgorithms(t *testing.T) {
 		{x509.SignatureAlgorithm(-1), 0},
 	} {
 		t.Run(tc.algorithm.String(), func(t *testing.T) {
-			if got := signatureStrength(tc.algorithm); got != tc.want {
+			if got := adtls.SignatureStrength(tc.algorithm); got != tc.want {
 				t.Fatalf("signature strength=%d, want %d", got, tc.want)
 			}
 		})
@@ -66,7 +68,7 @@ func TestPublicKeyEquivalentStrength(t *testing.T) {
 		{7680, 192},
 		{15360, 256},
 	} {
-		if _, got := publicKeyStrength(testRSAKey(tc.size)); got != tc.want {
+		if _, got := adtls.PublicKeyStrength(testRSAKey(tc.size)); got != tc.want {
 			t.Errorf("RSA %d: got %d, want %d", tc.size, got, tc.want)
 		}
 	}
@@ -83,7 +85,7 @@ func TestPublicKeyEquivalentStrength(t *testing.T) {
 		{&rsa.PublicKey{}, 0},
 		{nil, 0},
 	} {
-		if _, got := publicKeyStrength(tc.key); got != tc.want {
+		if _, got := adtls.PublicKeyStrength(tc.key); got != tc.want {
 			t.Errorf("key %T: got %d, want %d", tc.key, got, tc.want)
 		}
 	}
@@ -98,7 +100,7 @@ func TestPublicKeyStrengthUnavailableECDSA(t *testing.T) {
 		{name: "missing curve", key: &ecdsa.PublicKey{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			label, bits := publicKeyStrength(tc.key)
+			label, bits := adtls.PublicKeyStrength(tc.key)
 			if label == "" || bits != 0 {
 				t.Fatalf("public key strength = %q, %d; want non-empty unavailable label, 0", label, bits)
 			}

@@ -12,6 +12,7 @@ import (
 	"io"
 	"math/big"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -58,7 +59,7 @@ func TestPreparedServerTrustAllocationInvariants(t *testing.T) {
 				t.Fatalf("trust validity changed: %v", err)
 			}
 			if !tc.wantErr && tc.withCA {
-				if prepared == nil || len(prepared.raw) != len(root) {
+				if prepared == nil || len(prepared.certDigests) != len(root) {
 					t.Fatal("validated nonempty trust did not allocate prepared certificates")
 				}
 			}
@@ -115,13 +116,12 @@ func TestPreparedServerTrustOwnershipAndInvalidation(t *testing.T) {
 					t.Fatalf("prepared roots differ from current configured roots: %v", err)
 				}
 			}
+			originalDigests := slices.Clone(source.preparedTrust.certDigests)
 			for _, der := range source.ServerTrust.Certificates {
 				der[0] ^= 1
 			}
-			for _, der := range source.preparedTrust.raw {
-				if _, err := x509.ParseCertificate(der); err != nil {
-					t.Fatalf("returned trust mutation corrupted immutable parser bytes: %v", err)
-				}
+			if !slices.Equal(source.preparedTrust.certDigests, originalDigests) {
+				t.Fatal("returned trust mutation corrupted immutable certificate digests")
 			}
 			if _, err := PrepareAuthentication(source); err == nil {
 				t.Fatal("mutated returned DER bypassed validation through retained parser data")
