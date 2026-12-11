@@ -37,7 +37,7 @@ func TestSummarizeADFailure(t *testing.T) {
 		fmt.Errorf("https://operation.invalid/KdcProxy: %w", errors.Join(dns.ErrUnavailable, failure, failure)))
 	o := operationOptions{commandFlags: commandFlags{domain: "corp.example", realm: "CORP.EXAMPLE"}}
 	got := summarizeADFailure(o, cause)
-	want := `AD DNS discovery failed for domain "corp.example" (realm "CORP.EXAMPLE"): AAAA query via 127.0.0.1:53: malformed DNS response: incomplete negative proof; check the DNS server or specify --dns-server with an AD-capable DNS server IP; use --verbose for the full credential and Kerberos errors`
+	want := `DNS lookup failed (domain=corp.example realm=CORP.EXAMPLE query=AAAA stage=query server=127.0.0.1:53): malformed DNS response: incomplete negative proof`
 	if got.Error() != want {
 		t.Fatalf("got %q; want %q", got, want)
 	}
@@ -310,7 +310,7 @@ func TestPKINITCredentialsRejectInvalidInputs(t *testing.T) {
 		{
 			name: "missing cert and key",
 			o:    operationOptions{commandFlags: commandFlags{auth: "pkinit", domain: "corp.example", realm: "CORP.EXAMPLE"}},
-			want: "requires both --pkinit-cert and --pkinit-key",
+			want: "requires PKINITCert and PKINITKey",
 		},
 		{
 			name: "missing CA file",
@@ -332,39 +332,6 @@ func TestPKINITCredentialsRejectInvalidInputs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := adOptions(tc.o); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("adOptions(%s) err = %v, want substring %q", tc.name, err, tc.want)
-			}
-		})
-	}
-}
-
-func TestResolveCCacheFlag(t *testing.T) {
-	abs := filepath.Join(t.TempDir(), "cache")
-	for _, tc := range []struct {
-		name, input, want string
-		checkAbs          bool
-	}{
-		{name: "empty", input: "", want: ""},
-		{name: "absolute", input: abs, want: abs},
-		{name: "file-absolute", input: "FILE:" + abs, want: "FILE:" + abs},
-		{name: "file-empty", input: "FILE:", want: "FILE:"},
-		{name: "unsupported-scheme", input: "DIR:/tmp/cache", want: "DIR:/tmp/cache"},
-		{name: "relative", input: "rel.ccache", checkAbs: true},
-		{name: "file-relative", input: "FILE:rel.ccache", checkAbs: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got, err := resolveCCacheFlag(tc.input)
-			if err != nil {
-				t.Fatalf("resolveCCacheFlag(%q) err = %v", tc.input, err)
-			}
-			if tc.checkAbs {
-				path := strings.TrimPrefix(got, "FILE:")
-				if !filepath.IsAbs(path) || !strings.HasSuffix(path, "rel.ccache") {
-					t.Fatalf("resolveCCacheFlag(%q) = %q, want absolute path", tc.input, got)
-				}
-				return
-			}
-			if got != tc.want {
-				t.Fatalf("resolveCCacheFlag(%q) = %q, want %q", tc.input, got, tc.want)
 			}
 		})
 	}

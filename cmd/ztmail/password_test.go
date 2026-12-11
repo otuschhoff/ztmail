@@ -183,14 +183,6 @@ func TestPasswordPromptExecutionRuntimeReporting(t *testing.T) {
 	}
 }
 
-func TestLocalUsername(t *testing.T) {
-	for _, username := range []string{"alice", `CORP\alice`, "alice@corp.example"} {
-		if got := localUsername(username); got != "alice" {
-			t.Fatalf("localUsername(%q)=%q", username, got)
-		}
-	}
-}
-
 func TestPasswordPromptWriteAndCancellationErrors(t *testing.T) {
 	writeErr := errors.New("terminal output failed")
 	terminal := &fakePasswordTerminal{input: strings.NewReader("\n"), writeErr: writeErr}

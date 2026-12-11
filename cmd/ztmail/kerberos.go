@@ -5,15 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
-	"runtime"
-	"strings"
 	"time"
 
+	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/addns"
-	"github.com/otuschhoff/adbind/ad/adtls"
-	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/keytab"
 	"github.com/otuschhoff/adbind/ad/observe"
@@ -38,8 +34,6 @@ const (
 	credentialSourceCCache = string(kerberos.SourceCCache)
 	credentialSourceSSPI   = string(kerberos.SourceSSPI)
 	credentialSourcePKINIT = string(kerberos.SourcePKINIT)
-	ldapProtectionTLS      = "tls"
-	windowsPlatform        = "windows"
 	adCleanupTimeout       = 5 * time.Second
 )
 
@@ -50,134 +44,30 @@ var (
 	errADPasswordFailure        = errors.New("password sign-in failed")
 )
 
-type adDNSFailure struct {
-	cause   error
-	failure *dns.Failure
-	domain  string
-	realm   string
-}
-
-func (e *adDNSFailure) Error() string {
-	return fmt.Sprintf(
-		"AD DNS discovery failed for domain %q (realm %q): %s %s via %s: %v; check the DNS "+
-			"server or specify --dns-server with an AD-capable DNS server IP; use --verbose for "+
-			"the full credential and Kerberos errors",
-		e.domain,
-		e.realm,
-		strings.TrimPrefix(e.failure.Kind.String(), "Type"),
-		e.failure.Stage,
-		e.failure.Server,
-		e.failure.Cause,
-	)
-}
-
-func (e *adDNSFailure) Unwrap() error { return e.cause }
-
 func summarizeADFailure(o operationOptions, err error) error {
 	if o.verbose || errors.Is(err, errADCleanup) || errors.Is(err, context.Canceled) ||
 		errors.Is(err, mail.ErrOutputFailed) || errors.Is(err, mail.ErrAcceptedOutput) {
 		return err
 	}
-	var failure *dns.Failure
-	if !errors.As(err, &failure) || !failure.Server.IsValid() {
-		return err
+	return adcli.SummarizeDNSFailure(err, o.domain, o.realm) //nolint:wrapcheck // Preserve adcli.DNSFailureSummary and original error identity.
+}
+
+func credentialConfig(o operationOptions) adcli.CredentialConfig {
+	return adcli.CredentialConfig{
+		Source:        o.auth,
+		Keytab:        o.keytab,
+		CCache:        o.ccache,
+		PKINITCert:    o.pkinitCert,
+		PKINITKey:     o.pkinitKey,
+		PKINITCA:      o.pkinitCA,
+		Principal:     o.principal,
+		Realm:         o.realm,
+		AllowFallback: o.passwordPrompt,
 	}
-	return &adDNSFailure{cause: err, failure: failure, domain: o.domain, realm: o.realm}
 }
 
 func credentialOptions(o operationOptions) (kerberos.Options, error) {
-	var credentials kerberos.Options
-	credentials.Realm = o.realm
-	credentials.Principal = o.principal
-
-	switch {
-	case o.auth != credentialSourceAuto:
-		credentials.Source = kerberos.Source(o.auth)
-	case o.keytab != "":
-		credentials.Source = kerberos.SourceKeytab
-	case o.pkinitCert != "":
-		credentials.Source = kerberos.SourcePKINIT
-	case o.ccache != "":
-		credentials.Source = kerberos.SourceCCache
-	case runtime.GOOS == windowsPlatform:
-		credentials.Source = kerberos.SourceSSPI
-	default:
-		credentials.Source = kerberos.SourceCCache
-	}
-	var err error
-	switch credentials.Source {
-	case kerberos.SourceKeytab:
-		credentials.Keytab, err = filepath.Abs(o.keytab)
-	case kerberos.SourceCCache:
-		override, absErr := resolveCCacheFlag(o.ccache)
-		if absErr != nil {
-			err = absErr
-		} else {
-			credentials.CCache, err = kerberos.ResolveFileCCache(override)
-		}
-	case kerberos.SourcePKINIT:
-		err = configurePKINITCredentials(&credentials, o)
-	case kerberos.SourceAuto, kerberos.SourceSSPI, kerberos.SourcePassword:
-	}
-	if err != nil {
-		return credentials, err
-	}
-	if credentials.Principal != "" && !strings.Contains(credentials.Principal, "@") {
-		credentials.Principal += "@" + o.realm
-	}
-	return credentials, nil
-}
-
-func configurePKINITCredentials(credentials *kerberos.Options, o operationOptions) error {
-	if o.pkinitCert == "" || o.pkinitKey == "" {
-		return errors.New("PKINIT requires both --pkinit-cert and --pkinit-key")
-	}
-	certPath, err := filepath.Abs(o.pkinitCert)
-	if err != nil {
-		return fmt.Errorf("PKINIT certificate path: %w", err)
-	}
-	keyPath, err := filepath.Abs(o.pkinitKey)
-	if err != nil {
-		return fmt.Errorf("PKINIT private key path: %w", err)
-	}
-	credentials.ClientCertFile = certPath
-	credentials.ClientKeyFile = keyPath
-	if o.pkinitCA == "" {
-		return nil
-	}
-	certs, err := adtls.LoadCABundle(o.pkinitCA)
-	if err != nil {
-		return fmt.Errorf("PKINIT CA bundle: %w", err)
-	}
-	trust, err := adtls.PrepareTrust(adtls.ServerTrust{
-		Mode:         adtls.RootsAppend,
-		Certificates: certs,
-	})
-	if err != nil {
-		return fmt.Errorf("PKINIT CA trust: %w", err)
-	}
-	credentials.PKINITTrust = trust
-	return nil
-}
-
-func resolveCCacheFlag(raw string) (string, error) {
-	if raw == "" {
-		return "", nil
-	}
-	if after, ok := strings.CutPrefix(raw, "FILE:"); ok {
-		if after == "" || filepath.IsAbs(after) {
-			return raw, nil
-		}
-		abs, err := filepath.Abs(after)
-		if err != nil {
-			return "", err //nolint:wrapcheck // Preserve path-resolution diagnostics.
-		}
-		return "FILE:" + abs, nil
-	}
-	if strings.Contains(raw, ":") || filepath.IsAbs(raw) {
-		return raw, nil
-	}
-	return filepath.Abs(raw) //nolint:wrapcheck // Preserve path-resolution diagnostics.
+	return credentialConfig(o).Build() //nolint:wrapcheck // Preserve adcli credential-resolution error identity and diagnostics.
 }
 
 func adOptions(o operationOptions) (adclient.ADOptions, error) {
@@ -189,68 +79,39 @@ func adOptions(o operationOptions) (adclient.ADOptions, error) {
 }
 
 func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (adclient.ADOptions, error) {
-	var dns addns.Options
-	dns.Domain = o.domain
-	dns.RecursionProbeZone = o.dnsProbeZone
-	dns.QualificationPolicy = addns.QualificationOptimistic
-
+	cfg := adcli.ClientConfig{
+		Domain:       o.domain,
+		DNSServers:   o.dnsServers,
+		DNSProbeZone: o.dnsProbeZone,
+		LDAPCA:       o.ldapCA,
+		Logger:       o.logger,
+	}
 	if o.report != nil {
-		dns.Diagnostics = addns.DiagnosticOptions{
-			Enabled: true, Observe: o.report.DNSDiagnostic,
-			Timeout:     0,
-			MinInterval: 0,
+		cfg.DNSDiagnostic = o.report.DNSDiagnostic
+		cfg.DNSSummary = o.report.DNSSummary
+		cfg.Hooks = observe.Hooks{
+			Observe:  o.report.Operation,
+			Exchange: o.report.Exchange,
+			Logger:   o.logger,
+		}
+		if o.debug {
+			cfg.Inventory = o.report.Inventory
+			cfg.Hooks.Trace = o.report.Trace
 		}
 	}
-	var err error
-	dns.Bootstrap, err = parseDNSServers(o.dnsServers)
+	settings, err := cfg.Build(credentials)
 	if err != nil {
-		return adclient.ADOptions{}, err
+		return adclient.ADOptions{}, err //nolint:wrapcheck // Preserve adcli bootstrap, trust, and AD options diagnostics.
 	}
-	if len(dns.Bootstrap) != 0 {
-		dns.BootstrapMethods = []addns.BootstrapMethod{addns.BootstrapExplicit}
-	}
-	trust, err := adclient.NewTrust(adclient.TrustPolicy{
-		Protection: ldapProtectionTLS, CAFile: o.ldapCA,
-		Revocation: "",
-	})
-	if err != nil {
-		return adclient.ADOptions{}, fmt.Errorf("LDAP TLS trust: %w", err)
-	}
-	var settings adclient.ADOptions
-	settings.DNS = dns
-	settings.Credentials = credentials
-	settings.Trust = trust
-	settings.Protection = ldapProtectionTLS
-	settings.Hooks.Logger = o.logger
-	settings.Credentials.Hooks.Logger = o.logger
-	settings.Discovery.Hooks.Logger = o.logger
-	applyADReportHooks(&settings, o)
-	return settings, nil
-}
-
-func applyADReportHooks(settings *adclient.ADOptions, o operationOptions) {
-	if o.report == nil {
-		return
-	}
-	settings.DNSSummary = o.report.DNSSummary
-	if o.debug {
-		settings.Discovery.Inventory = o.report.Inventory
-		settings.Hooks.Trace = o.report.Trace
-	}
-	settings.Hooks = observe.Hooks{
-		Observe:  o.report.Operation,
-		Exchange: o.report.Exchange,
-		Logger:   o.logger,
-		Trace:    settings.Hooks.Trace,
-	}
-	leafHooks := observe.Hooks{
-		Observe:  o.report.Operation,
-		Logger:   o.logger,
-		Exchange: nil,
-		Trace:    nil,
+	// adclient.NewAD forwards Exchange and Trace from top-level Hooks to owned
+	// leaves; keep leaf hooks limited to Observe and Logger to avoid duplicates.
+	leafHooks := observe.Hooks{Logger: o.logger}
+	if o.report != nil {
+		leafHooks.Observe = o.report.Operation
 	}
 	settings.Credentials.Hooks = leafHooks
 	settings.Discovery.Hooks = leafHooks
+	return settings, nil
 }
 
 func openAD(ctx context.Context, o operationOptions) (*adSession, error) {
@@ -284,20 +145,20 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 		return trySource(ctx, o)
 	}
 	issuesStart := o.report.IssueCheckpoint()
-	sources := credentialSources(o)
+	attempts := credentialConfig(o).FallbackAttempts()
 	var failures []error
-	for _, source := range sources {
+	for _, cfg := range attempts {
 		if err := ctx.Err(); err != nil {
 			return nil, errors.Join(append(failures, err)...)
 		}
-		attempt := credentialAttempt(o, source)
+		attempt := applyCredentialConfig(o, cfg)
 		session, err := trySource(ctx, attempt)
 		if err == nil {
 			session.failures = append(failures, session.failures...)
 			return session, nil
 		}
 		err = mail.JoinOutput(err, nil, o.report, false)
-		failures = append(failures, fmt.Errorf("%s: %w", source, err))
+		failures = append(failures, fmt.Errorf("%s: %w", cfg.Source, err))
 		if stopCredentialFallback(ctx, err) {
 			return nil, errors.Join(failures...)
 		}
@@ -315,32 +176,13 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 	return session, nil
 }
 
-func credentialSources(o operationOptions) []string {
-	var sources []string
-	if o.keytab != "" {
-		sources = append(sources, credentialSourceKeytab)
-	}
-	if o.pkinitCert != "" {
-		sources = append(sources, credentialSourcePKINIT)
-	}
-	sources = append(sources, credentialSourceCCache)
-	if runtime.GOOS == windowsPlatform {
-		sources = append(sources, credentialSourceSSPI)
-	}
-	return sources
-}
-
-func credentialAttempt(o operationOptions, source string) operationOptions {
-	o.auth = source
-	if source != credentialSourceKeytab {
-		o.keytab = ""
-	}
-	if source != credentialSourcePKINIT {
-		o.pkinitCert, o.pkinitKey, o.pkinitCA = "", "", ""
-	}
-	if source != credentialSourceCCache {
-		o.ccache = ""
-	}
+func applyCredentialConfig(o operationOptions, cfg adcli.CredentialConfig) operationOptions {
+	o.auth = cfg.Source
+	o.keytab = cfg.Keytab
+	o.ccache = cfg.CCache
+	o.pkinitCert = cfg.PKINITCert
+	o.pkinitKey = cfg.PKINITKey
+	o.pkinitCA = cfg.PKINITCA
 	return o
 }
 

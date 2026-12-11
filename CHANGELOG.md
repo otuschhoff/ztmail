@@ -5,6 +5,30 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-11
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/adbind/ad` from `v0.29.2` to `v0.30.1` and
+  adopt the new Tier 1 SDK helpers and `ad/adcli` leaf package (~269 net lines
+  removed):
+  - Delegate `mail.DNSName` to `dns.NormalizeHostname`, `mail.CanonicalMail`
+    to `directory.LookupCanonicalMailbox`, `mail.LookupCanonicalMail` to
+    `(*adclient.Client).LookupCanonicalMailbox`, and `(*mail.ADBackend).Resolve`
+    to `(*adclient.Client).LookupHost`.
+  - Delegate CLI credential building, fallback attempt ordering, composed
+    `adclient.ADOptions` construction, and DNS failure summaries to
+    `adcli.CredentialConfig`, `adcli.ClientConfig`, and
+    `adcli.SummarizeDNSFailure`, retiring local `adDNSFailure`,
+    `configurePKINITCredentials`, `resolveCCacheFlag`, `applyADReportHooks`,
+    `credentialSources`, and `credentialAttempt`.
+  - Delegate password prompt username and principal normalization to
+    `prompt.NormalizeUsername` and `keytab.NormalizePrincipal`.
+  - Delegate CA selector list parsing to `adtls.ParseCASelectorLists` via
+    `mail.ParseCASelectorLists`, simplify `parseDNSServers` to
+    `validateDNSServers`, and split `mail.PrepareAuthentication` validation
+    helpers.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

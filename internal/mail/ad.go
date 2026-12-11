@@ -6,19 +6,11 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"net/netip"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
-	"github.com/otuschhoff/adbind/ad/schema"
-)
-
-const (
-	attrMail            = "mail"
-	attrProxyAddresses  = "proxyAddresses"
-	objectClassComputer = "computer"
 )
 
 // ADBackend borrows an AD client for DNS and a credential lease for GSSAPI.
@@ -54,32 +46,14 @@ func CanonicalMail(
 	client directory.UniqueFinder,
 	identity kerberos.Identity,
 ) (CanonicalMailbox, error) {
-	selector, err := directory.UserByPrincipal(identity.Principal, identity.Realm)
+	mailbox, err := directory.LookupCanonicalMailbox(ctx, client, identity.Principal, identity.Realm)
 	if err != nil {
-		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve the directory selector's pass-through error identity and text.
+		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve directory selector, finder, and attribute error identity and text.
 	}
-	entry, err := client.FindUnique(ctx, selector, []string{attrMail, attrProxyAddresses, schema.AttrObjectClass})
-	if err != nil {
-		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve the finder's pass-through error identity and text.
-	}
-	address, mailErr := directory.CanonicalMail(entry)
-	if !errors.Is(mailErr, directory.ErrMissingAttribute) {
-		return CanonicalMailbox{
-			Address:         address,
-			HostWithoutMail: false,
-		}, mailErr //nolint:wrapcheck // Preserve directory.CanonicalMail error identity and text.
-	}
-	host, err := directory.HasObjectClass(entry, objectClassComputer)
-	if err != nil {
-		return CanonicalMailbox{}, fmt.Errorf("host objectClass metadata: %w", err)
-	}
-	if host {
-		return CanonicalMailbox{
-			HostWithoutMail: true,
-			Address:         "",
-		}, nil
-	}
-	return CanonicalMailbox{}, mailErr //nolint:wrapcheck // Preserve directory.ErrMissingAttribute identity and text.
+	return CanonicalMailbox{
+		Address:         mailbox.Address,
+		HostWithoutMail: mailbox.IsComputer,
+	}, nil
 }
 
 // LookupCanonicalMail optionally races mailbox reads without taking ownership of client.
@@ -90,34 +64,19 @@ func LookupCanonicalMail(
 	identity kerberos.Identity,
 	raceCandidates int,
 ) (CanonicalMailbox, error) {
-	policy := adclient.SearchOptions{SingleNamingContext: true}
-	if raceCandidates == 0 {
-		return CanonicalMail(ctx, client.WithSearchOptions(policy), identity)
-	}
-	var mailbox CanonicalMailbox
-	err := client.WithSingleUseRace(ctx, adclient.RaceOptions{
-		Mode:                    adclient.RaceSingleUse,
-		MaxCandidates:           raceCandidates,
-		MaxConcurrentOperations: 1,
-	}, func(ctx context.Context, racer *adclient.RaceClient) error {
-		var lookupErr error
-		mailbox, lookupErr = CanonicalMail(ctx, racer.WithSearchOptions(policy), identity)
-		return lookupErr
-	})
+	mailbox, err := client.LookupCanonicalMailbox(ctx, identity.Principal, identity.Realm, raceCandidates)
 	if err != nil {
 		return CanonicalMailbox{}, err //nolint:wrapcheck // Preserve canonical lookup, racing-view creation, and cleanup error identity.
 	}
-	return mailbox, nil
+	return CanonicalMailbox{
+		Address:         mailbox.Address,
+		HostWithoutMail: mailbox.IsComputer,
+	}, nil
 }
 
 // Resolve returns addresses from the borrowed AD client's DNS service.
 func (s *ADBackend) Resolve(ctx context.Context, host string) ([]netip.Addr, error) {
-	dns, err := s.Client.DNS()
-	if err != nil {
-		return nil, err //nolint:wrapcheck // This borrowed-client adapter preserves SDK errors unchanged.
-	}
-	result, err := dns.LookupHost(ctx, host)
-	return result.Addresses, err //nolint:wrapcheck // Preserve the SDK resolver's error and result shapes.
+	return s.Client.LookupHost(ctx, host) //nolint:wrapcheck // Preserve the SDK resolver's error and result shapes.
 }
 
 // NewSecurityContext creates an SPN-bound GSSAPI context using the supplied TLS channel binding.

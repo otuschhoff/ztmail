@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/keytab"
@@ -75,30 +74,19 @@ func (deps commandDependencies) passwordPromptRequest(o operationOptions) (promp
 	if err != nil {
 		return prompt.PasswordRequest{}, fmt.Errorf("cannot guess the current user principal; specify --principal: %w", err)
 	}
-	req.DefaultUsername = localUsername(current.Username)
+	req.DefaultUsername = prompt.NormalizeUsername(current.Username)
 	if _, err := promptPrincipal(req.DefaultUsername, o.realm); err != nil {
 		return prompt.PasswordRequest{}, err
 	}
 	return req, nil
 }
 
-func localUsername(username string) string {
-	if separator := strings.LastIndexAny(username, `\/`); separator >= 0 {
-		username = username[separator+1:]
-	}
-	username, _, _ = strings.Cut(username, "@")
-	return username
-}
-
 func promptPrincipal(principal, realm string) (string, error) {
-	if !strings.Contains(principal, "@") {
-		principal += "@" + strings.ToUpper(realm)
-	}
-	components, err := keytab.ParsePrincipal(principal, realm)
+	normalized, err := keytab.NormalizePrincipal(principal, realm)
 	if err != nil {
 		return "", fmt.Errorf("invalid password principal; use user@%s: %w", realm, err)
 	}
-	return strings.Join(components, "/") + "@" + strings.ToUpper(realm), nil
+	return normalized, nil
 }
 
 func readPasswordCredentials(

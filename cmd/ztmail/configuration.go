@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"net/netip"
 	"strings"
 
 	"github.com/otuschhoff/adbind/ad/addns"
@@ -41,10 +40,9 @@ func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
 	return o, nil
 }
 
-func parseDNSServers(servers []string) ([]netip.AddrPort, error) {
-	endpoints, err := addns.ParseBootstrap(servers)
-	if err != nil {
-		return nil, fmt.Errorf("--dns-server: %w", err)
+func validateDNSServers(servers []string) error {
+	if _, err := addns.ParseBootstrap(servers); err != nil {
+		return fmt.Errorf("--dns-server: %w", err)
 	}
-	return endpoints, nil
+	return nil
 }

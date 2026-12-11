@@ -120,28 +120,12 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 }
 
 func loadTrustSelectors(o operationOptions) (mail.ServerTrust, error) {
-	for _, group := range []struct {
-		values []string
-		kind   mail.CASelectorKind
-		deny   bool
-	}{
-		{o.caAllowCert, mail.CACertificateSHA256, false},
-		{o.caDenyCert, mail.CACertificateSHA256, true},
-		{o.caAllowSPKI, mail.CASPKISHA256, false},
-		{o.caDenySPKI, mail.CASPKISHA256, true},
-	} {
-		for _, value := range group.values {
-			selector, err := mail.ParseCASelector(group.kind, value)
-			if err != nil {
-				return o.tlsTrust, err //nolint:wrapcheck // Preserve selector-validation text and identity at the CLI boundary.
-			}
-			if group.deny {
-				o.tlsTrust.Deny = append(o.tlsTrust.Deny, selector)
-			} else {
-				o.tlsTrust.Allow = append(o.tlsTrust.Allow, selector)
-			}
-		}
+	allow, deny, err := mail.ParseCASelectorLists(o.caAllowCert, o.caDenyCert, o.caAllowSPKI, o.caDenySPKI)
+	if err != nil {
+		return o.tlsTrust, err //nolint:wrapcheck // Preserve selector-validation text and identity at the CLI boundary.
 	}
+	o.tlsTrust.Allow = append(o.tlsTrust.Allow, allow...)
+	o.tlsTrust.Deny = append(o.tlsTrust.Deny, deny...)
 	return o.tlsTrust, nil
 }
 

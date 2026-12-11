@@ -433,8 +433,7 @@ func validateCredentialOptions(o operationOptions) error {
 	if o.ccache != "" && o.auth != credentialSourceAuto && o.auth != credentialSourceCCache {
 		return errors.New("--ccache conflicts with the selected --cred-source backend")
 	}
-	_, err := parseDNSServers(o.dnsServers)
-	return err
+	return validateDNSServers(o.dnsServers)
 }
 
 func validatePKINITOptions(o operationOptions) error {
@@ -463,7 +462,7 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	defer func() {
 		err = mail.JoinOutput(err, log, o.report, accepted || errors.Is(err, mail.ErrAcceptedOutput))
 	}()
-	if _, dnsErr := parseDNSServers(o.dnsServers); dnsErr != nil {
+	if dnsErr := validateDNSServers(o.dnsServers); dnsErr != nil {
 		return dnsErr
 	}
 	parentCtx := ctx

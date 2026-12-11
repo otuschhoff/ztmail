@@ -85,6 +85,31 @@ func ParseCASelector(kind CASelectorKind, value string) (CASelector, error) {
 	return CASelector{Kind: kind, Digest: parsed.Digest}, nil
 }
 
+// ParseCASelectorLists parses four string lists of hex SHA-256 digests into
+// validated allow and deny CA selector slices.
+func ParseCASelectorLists(allowCert, denyCert, allowSPKI, denySPKI []string) ([]CASelector, []CASelector, error) {
+	allow, deny, err := adtls.ParseCASelectorLists(allowCert, denyCert, allowSPKI, denySPKI)
+	if err != nil {
+		return nil, nil, err //nolint:wrapcheck // Preserve adtls selector-validation diagnostics.
+	}
+	return fromADSelectors(allow), fromADSelectors(deny), nil
+}
+
+func fromADSelectors(selectors []adtls.CASelector) []CASelector {
+	if len(selectors) == 0 {
+		return nil
+	}
+	out := make([]CASelector, len(selectors))
+	for i, s := range selectors {
+		kind := CACertificateSHA256
+		if s.Kind == adtls.CASPKISHA256 {
+			kind = CASPKISHA256
+		}
+		out[i] = CASelector{Kind: kind, Digest: s.Digest}
+	}
+	return out
+}
+
 type preparedServerTrust struct {
 	mode            RootMode
 	certDigests     [][sha256.Size]byte

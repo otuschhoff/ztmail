@@ -200,7 +200,7 @@ func (deps commandDependencies) lookupDefaultSender(
 	o operationOptions,
 	log io.Writer,
 ) (string, error) {
-	if _, err := parseDNSServers(o.dnsServers); err != nil {
+	if err := validateDNSServers(o.dnsServers); err != nil {
 		return "", err
 	}
 	_, domain, err := deps.discoverHost(ctx, o.domain)
