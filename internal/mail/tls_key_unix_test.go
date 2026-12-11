@@ -21,7 +21,7 @@ func TestPrivateKeyFIFORejectedWithoutWaitingForWriter(t *testing.T) {
 	if err := syscall.Mkfifo(keyPath, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadClientCertificate(certPath, keyPath); err == nil || !strings.Contains(err.Error(), "regular owner-private file") {
+	if _, err := LoadClientCertificate(certPath, keyPath); err == nil || !strings.Contains(err.Error(), "owned private regular file") {
 		t.Fatalf("private-key FIFO was not explicitly rejected: %v", err)
 	}
 }

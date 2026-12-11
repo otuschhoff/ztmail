@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
 	"reflect"
@@ -51,7 +50,6 @@ type ldapRaceFixture struct {
 	release        chan struct{}
 	winner         chan struct{}
 	stopOnce       sync.Once
-	workers        sync.WaitGroup
 	winnerRows     int
 	invalidDN      bool
 	mailboxMissing bool
@@ -149,91 +147,6 @@ func (c *ldapRaceContext) DeleteSecContext() error {
 	return nil
 }
 
-// bridgeStartTLS accepts one LDAP StartTLS ExtendedRequest on clientSide,
-// replies with a success ExtendedResponse, and then splices the upgraded TLS
-// stream directly to an adtest.Server's loopback TCP listener (which speaks LDAPS).
-func (f *ldapRaceFixture) bridgeStartTLS(ctx context.Context, addr string) (net.Conn, error) {
-	clientSide, shimSide := net.Pipe()
-	f.workers.Go(func() {
-		defer closeMailTest(f.t, shimSide)
-		msgID, ok := readStartTLSRequest(shimSide)
-		if !ok {
-			return
-		}
-		reply := []byte{
-			0x30, 0x0c,
-			0x02, 0x01, msgID,
-			0x78, 0x07,
-			0x0a, 0x01, 0x00,
-			0x04, 0x00,
-			0x04, 0x00,
-		}
-		if _, err := shimSide.Write(reply); err != nil {
-			return
-		}
-		var dialer net.Dialer
-		backend, err := dialer.DialContext(context.WithoutCancel(ctx), "tcp", addr)
-		if err != nil {
-			return
-		}
-		defer closeMailTest(f.t, backend)
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			_, _ = io.Copy(backend, shimSide)
-			_ = backend.Close()
-			_ = shimSide.Close()
-		})
-		_, _ = io.Copy(shimSide, backend)
-		_ = shimSide.Close()
-		_ = backend.Close()
-		wg.Wait()
-	})
-	return clientSide, nil
-}
-
-func readStartTLSRequest(r io.Reader) (byte, bool) {
-	var tag [1]byte
-	if _, err := io.ReadFull(r, tag[:]); err != nil || tag[0] != 0x30 {
-		return 0, false
-	}
-	length, ok := readBERLength(r)
-	if !ok || length < 5 || length > 1024 {
-		return 0, false
-	}
-	body := make([]byte, length)
-	if _, err := io.ReadFull(r, body); err != nil {
-		return 0, false
-	}
-	// Expect INTEGER (1-byte msgID) followed by [APPLICATION 23] ExtendedRequest.
-	if body[0] != 0x02 || body[1] != 0x01 || body[3] != 0x77 {
-		return 0, false
-	}
-	return body[2], true
-}
-
-func readBERLength(r io.Reader) (int, bool) {
-	var first [1]byte
-	if _, err := io.ReadFull(r, first[:]); err != nil {
-		return 0, false
-	}
-	if first[0] < 0x80 {
-		return int(first[0]), true
-	}
-	n := int(first[0] & 0x7f)
-	if n == 0 || n > 4 {
-		return 0, false
-	}
-	var buf [4]byte
-	if _, err := io.ReadFull(r, buf[:n]); err != nil {
-		return 0, false
-	}
-	length := 0
-	for i := range n {
-		length = (length << 8) | int(buf[i])
-	}
-	return length, true
-}
-
 func (f *ldapRaceFixture) handleSearch(ctx context.Context, index int, q adtest.SearchQuery) adtest.SearchReply {
 	base := fmt.Sprintf("DC=lane%d,DC=test", index)
 	if f.invalidDN {
@@ -327,6 +240,7 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 		index := i
 		srv := adtest.New(t, adtest.Options{
 			DNSNames: []string{fmt.Sprintf("dc%d.example.test", index+1)},
+			StartTLS: true,
 			SearchHandler: func(ctx context.Context, q adtest.SearchQuery) adtest.SearchReply {
 				return f.handleSearch(ctx, index, q)
 			},
@@ -363,7 +277,8 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 				return nil, fmt.Errorf("unexpected fixture target %q", address)
 			}
 			f.dials.Add(1)
-			return f.bridgeStartTLS(ctx, f.addrs[index-1])
+			var dialer net.Dialer
+			return dialer.DialContext(ctx, "tcp", f.addrs[index-1])
 		},
 	})
 	if err != nil {
@@ -384,7 +299,6 @@ func newLDAPRaceFixture(t *testing.T, principal string) *ldapRaceFixture {
 			t.Error(err)
 		}
 		cancel()
-		f.workers.Wait()
 	})
 	return f
 }
@@ -515,7 +429,6 @@ func TestCanonicalLDAPRaceCancellationPreservesOwner(t *testing.T) {
 		t.Fatal("canceled race waited for peer responses")
 	}
 	f.stopOnce.Do(func() { close(f.release) })
-	f.workers.Wait()
 	f.hold.Store(false)
 	address, err := LookupCanonicalMail(t.Context(), f.owner, f.identity, 0)
 	if err != nil || address.Address != "alice@example.test" || f.validity.Err() != nil || f.locator.Inventory().Closed {

@@ -58,8 +58,8 @@ func TestClientCertificateValidityUsageAndRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	config, evidence, err := authenticationTLS(options{
-		auth: prepared.Auth, clientCertificate: prepared.ClientCertificate,
-		serverTrust: prepared.ServerTrust,
+		auth: prepared.Auth, relay: "relay.example.test",
+		clientCertificate: prepared.ClientCertificate, serverTrust: prepared.ServerTrust,
 	}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -110,8 +110,9 @@ func TestAuthenticationConfigCopiesAndRejectsConflicts(t *testing.T) {
 	if _, err := PrepareAuthentication(Config{Auth: AuthMTLS, ClientCertificate: fresh}); err == nil {
 		t.Fatal("mismatched signer accepted")
 	}
-	if err := Deliver(context.Background(), Config{Auth: AuthMTLS, ClientCertificate: prepared.ClientCertificate},
-		nil, nil, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "resolver is required") {
+	if err := Deliver(context.Background(), Config{
+		Auth: AuthMTLS, Relay: "relay.example.test", ClientCertificate: prepared.ClientCertificate,
+	}, nil, nil, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "resolver is required") {
 		t.Fatalf("mTLS must not fall through into GSSAPI: %v", err)
 	}
 }
@@ -149,16 +150,5 @@ func TestTLSPEMLoadingAndPermissions(t *testing.T) {
 		if _, err := LoadServerCAs(caPath); err == nil {
 			t.Fatal("invalid root PEM accepted")
 		}
-	}
-}
-
-func TestReadBoundedReaderRejectsOversize(t *testing.T) {
-	got, err := readBoundedReader(strings.NewReader("12345"), 5, "test input")
-	if err != nil || string(got) != "12345" {
-		t.Fatalf("at limit: got=%q err=%v", got, err)
-	}
-	got, err = readBoundedReader(strings.NewReader("123456"), 5, "test input")
-	if err == nil || got != nil || !strings.Contains(err.Error(), "exceeds 5-byte limit") {
-		t.Fatalf("over limit: got=%q err=%v", got, err)
 	}
 }

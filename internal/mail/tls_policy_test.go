@@ -58,7 +58,7 @@ func TestPreparedServerTrustAllocationInvariants(t *testing.T) {
 				t.Fatalf("trust validity changed: %v", err)
 			}
 			if !tc.wantErr && tc.withCA {
-				if prepared == nil || len(prepared.certificates) != len(root) {
+				if prepared == nil || len(prepared.raw) != len(root) {
 					t.Fatal("validated nonempty trust did not allocate prepared certificates")
 				}
 			}
@@ -111,15 +111,15 @@ func TestPreparedServerTrustOwnershipAndInvalidation(t *testing.T) {
 			}
 			if prepared.ServerTrust.Mode == RootsReplace {
 				fresh, err := serverRoots(prepared.ServerTrust)
-				if err != nil || !prepared.preparedTrust.replaceRoots.Equal(fresh) {
+				if err != nil || !prepared.preparedTrust.trust.CertPool().Equal(fresh) {
 					t.Fatalf("prepared roots differ from current configured roots: %v", err)
 				}
 			}
 			for _, der := range source.ServerTrust.Certificates {
 				der[0] ^= 1
 			}
-			for _, cert := range source.preparedTrust.certificates {
-				if _, err := x509.ParseCertificate(cert.Raw); err != nil {
+			for _, der := range source.preparedTrust.raw {
+				if _, err := x509.ParseCertificate(der); err != nil {
 					t.Fatalf("returned trust mutation corrupted immutable parser bytes: %v", err)
 				}
 			}
@@ -176,7 +176,7 @@ func TestPreparedTLSVerificationRemainsOperationLocal(t *testing.T) {
 	evidence := make(map[*AuthenticationResult]bool)
 	for range 4 {
 		result := <-results
-		if result.err != nil || result.config.RootCAs != base.preparedTrust.replaceRoots ||
+		if result.err != nil || !result.config.RootCAs.Equal(base.preparedTrust.trust.CertPool()) ||
 			!result.evidence.ServerVerification.PolicyPassed || configs[result.config] || evidence[result.evidence] {
 			t.Fatalf("shared CA parsing lost operation-local TLS/evidence: %+v", result)
 		}
@@ -322,21 +322,31 @@ func TestServerVerificationNamedExceptions(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			roots := x509.NewCertPool()
-			if !tt.untrusted {
-				roots.AddCert(root)
-			}
 			host := "relay.example.test"
 			if tt.wrongName {
 				host = "wrong.example.test"
 			}
 			policy := ServerTrust{Mode: RootsReplace, ExpiredServerCertificateGrace: tt.grace, InsecureAllowUnverifiableIssuer: tt.issuer}
+			if !tt.untrusted {
+				policy.Certificates = [][]byte{root.Raw}
+			} else {
+				unrelated, _ := prerequisiteCertificate(t, &x509.Certificate{
+					SerialNumber: big.NewInt(99), Subject: pkix.Name{CommonName: "Other root"},
+					NotBefore: now.Add(-2 * time.Hour), NotAfter: now.Add(2 * time.Hour),
+					IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+				}, nil, nil)
+				policy.Certificates = [][]byte{unrelated.Raw}
+			}
+			_, prepared, prepErr := prepareServerTrust(policy, nil)
+			if prepErr != nil {
+				t.Fatal(prepErr)
+			}
 			originalEnd := leaf.NotAfter
-			result, err := verifyServerCertificate([]*x509.Certificate{leaf, root}, roots, policy, host, now.Add(tt.offset))
+			result, err := prepared.trust.VerifyPeer([]*x509.Certificate{leaf, root}, host, now.Add(tt.offset))
 			if (err == nil) != tt.wantOK {
 				t.Fatalf("verification=%+v error=%v wantOK=%v", result, err, tt.wantOK)
 			}
-			if tt.wantOK && (result.expiryUsed != tt.wantExpiry || result.issuerUsed != tt.wantIssuer) {
+			if tt.wantOK && (result.ExpiryExceptionUsed != tt.wantExpiry || result.IssuerExceptionUsed != tt.wantIssuer) {
 				t.Fatalf("exception evidence=%+v", result)
 			}
 			if !leaf.NotAfter.Equal(originalEnd) {
@@ -369,10 +379,6 @@ func TestServerCAPolicyAndRootModes(t *testing.T) {
 			t.Fatal("CA input alias")
 		}
 		policy.Certificates[0][0] ^= 1
-		roots, err := serverRoots(policy)
-		if err != nil {
-			t.Fatal(err)
-		}
 		for _, kind := range []CASelectorKind{CACertificateSHA256, CASPKISHA256} {
 			raw := root.Raw
 			if kind == CASPKISHA256 {
@@ -380,17 +386,30 @@ func TestServerCAPolicyAndRootModes(t *testing.T) {
 			}
 			allowed := CASelector{Kind: kind, Digest: sha256.Sum256(raw)}
 			policy.Allow = []CASelector{allowed}
-			result, err := verifyServerCertificate([]*x509.Certificate{leaf}, roots, policy, "relay.example.test", now)
-			if err != nil || len(result.chain) != 2 {
-				t.Fatalf("allowed CA failed: %v", err)
+			policy.Deny = nil
+			_, prepared, err := prepareServerTrust(policy, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := prepared.trust.VerifyPeer([]*x509.Certificate{leaf}, "relay.example.test", now)
+			if err != nil || !result.PolicyPassed || result.AnchorSHA256 == "" {
+				t.Fatalf("allowed CA failed: %+v %v", result, err)
 			}
 			policy.Deny = []CASelector{allowed}
-			if _, err := verifyServerCertificate([]*x509.Certificate{leaf}, roots, policy, "relay.example.test", now); err == nil {
+			_, prepared, err = prepareServerTrust(policy, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, denyErr := prepared.trust.VerifyPeer([]*x509.Certificate{leaf}, "relay.example.test", now); denyErr == nil {
 				t.Fatal("allow overrode deny")
 			}
 			policy.Deny = nil
 			policy.Allow[0].Digest[0] ^= 1
-			if _, err := verifyServerCertificate([]*x509.Certificate{leaf}, roots, policy, "relay.example.test", now); err == nil {
+			_, prepared, err = prepareServerTrust(policy, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, allowErr := prepared.trust.VerifyPeer([]*x509.Certificate{leaf}, "relay.example.test", now); allowErr == nil {
 				t.Fatal("unmatched allow-list accepted")
 			}
 		}

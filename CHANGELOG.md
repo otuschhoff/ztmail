@@ -5,6 +5,37 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-11
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/adbind/ad` from `v0.23.1` to `v0.29.1` and
+  adopt `ad/adtls` and `ad/adtest` StartTLS across TLS credential loading,
+  server trust-policy verification, handshake evidence, NIST SP 800-57
+  strength assessment, and LDAP race tests (~820 net lines removed):
+  - Delegate client-certificate loading, cloning, and validation to
+    `adtls.LoadClientCertificate`, `adtls.CloneClientCertificate`, and
+    `adtls.ValidateClientCertificate`, retiring `internal/mail/tls_key_unix.go`
+    and `internal/mail/tls_key_windows.go`.
+  - Delegate strict CA PEM bundle loading to `adtls.LoadCABundle` and retire
+    local `decodeServerCA`.
+  - Back `preparedServerTrust` and handshake verification with
+    `adtls.PrepareTrust`, `(*adtls.PreparedTrust).VerifyPeer`,
+    `adtls.TLSConfig` (`OnVerified`), `adtls.DescribeCertificate`, and
+    `adtls.ParseCASelector` / `(adtls.CASelector).Matches`.
+  - Delegate NIST SP 800-57 TLS strength estimation in
+    `internal/mail/tls_report.go` to `adtls.PublicKeyStrength`,
+    `adtls.SignatureStrength`, `adtls.KeyExchangeStrength`,
+    `adtls.CipherStrength`, and `adtls.AssessTLSStrength`.
+  - Use `adtest.Options{StartTLS: true}` in `internal/mail/ldap_race_test.go`
+    and retire the local BER StartTLS test bridge.
+  - Handle `kerberos.SourcePKINIT` in CLI credential-source reporting.
+
+### Fixed
+
+- Accept empty `hostinfo.PlatformDomain()` without error in macOS native smoke
+  checks (`cmd/ztmail/host_native_test.go`).
+
 ## [0.4.2] - 2026-12-10
 
 ### Changed

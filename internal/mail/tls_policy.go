@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"runtime"
 	"slices"
-	"strings"
 	"time"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 // AuthMode selects Kerberos, TLS-only client-certificate or SASL EXTERNAL authentication.
@@ -26,15 +25,15 @@ const (
 )
 
 // RootMode selects which root certificates participate in server verification.
-type RootMode string
+type RootMode = adtls.RootMode
 
 const (
 	// RootsSystem uses the platform's system roots without custom CA certificates.
-	RootsSystem RootMode = "system"
+	RootsSystem = adtls.RootsSystem
 	// RootsAppend augments system roots with configured CA certificates.
-	RootsAppend RootMode = "append"
+	RootsAppend = adtls.RootsAppend
 	// RootsReplace uses only configured CA certificates.
-	RootsReplace RootMode = "replace"
+	RootsReplace = adtls.RootsReplace
 )
 
 // CASelectorKind selects complete-certificate or public-key SHA-256 matching.
@@ -65,27 +64,72 @@ type ServerTrust struct {
 
 // ErrTLSFeatureUnavailable marks a trust-policy feature unsupported by the
 // current platform, such as expiry grace with native system/append roots.
-var ErrTLSFeatureUnavailable = errors.New("TLS feature unavailable on this platform")
+var ErrTLSFeatureUnavailable = adtls.ErrFeatureUnavailable
 
 // ParseCASelector parses a 32-byte hexadecimal SHA-256 digest, allowing colons.
 // Unknown selector kinds and invalid digest lengths or encoding are rejected.
 func ParseCASelector(kind CASelectorKind, value string) (CASelector, error) {
-	if kind != CACertificateSHA256 && kind != CASPKISHA256 {
+	var prefix string
+	switch kind {
+	case CACertificateSHA256:
+		prefix = string(adtls.CACertificateSHA256)
+	case CASPKISHA256:
+		prefix = string(adtls.CASPKISHA256)
+	default:
 		return CASelector{}, errors.New("invalid CA selector kind")
 	}
-	normalized := strings.ReplaceAll(value, ":", "")
-	raw, err := hex.DecodeString(normalized)
-	if err != nil || len(raw) != sha256.Size {
-		return CASelector{}, errors.New("CA selector requires a 32-byte SHA-256 digest in hexadecimal")
+	parsed, err := adtls.ParseCASelector(prefix + ":" + value)
+	if err != nil {
+		return CASelector{}, fmt.Errorf("CA selector requires a 32-byte SHA-256 digest in hexadecimal: %w", err)
 	}
-	var digest [sha256.Size]byte
-	copy(digest[:], raw)
-	return CASelector{Kind: kind, Digest: digest}, nil
+	return CASelector{Kind: kind, Digest: parsed.Digest}, nil
 }
 
 type preparedServerTrust struct {
-	certificates []*x509.Certificate
-	replaceRoots *x509.CertPool
+	mode            RootMode
+	raw             [][]byte
+	allow           []CASelector
+	deny            []CASelector
+	expiryGrace     time.Duration
+	allowUnverified bool
+	trust           *adtls.PreparedTrust
+}
+
+func toADSelectors(selectors []CASelector) ([]adtls.CASelector, error) {
+	if len(selectors) == 0 {
+		return nil, nil
+	}
+	out := make([]adtls.CASelector, len(selectors))
+	for i, s := range selectors {
+		switch s.Kind {
+		case CACertificateSHA256:
+			out[i] = adtls.CASelector{Kind: adtls.CACertificateSHA256, Digest: s.Digest}
+		case CASPKISHA256:
+			out[i] = adtls.CASelector{Kind: adtls.CASPKISHA256, Digest: s.Digest}
+		default:
+			return nil, errors.New("invalid CA selector kind")
+		}
+	}
+	return out, nil
+}
+
+func toADTrust(o ServerTrust) (adtls.ServerTrust, error) {
+	allow, err := toADSelectors(o.Allow)
+	if err != nil {
+		return adtls.ServerTrust{}, err
+	}
+	deny, err := toADSelectors(o.Deny)
+	if err != nil {
+		return adtls.ServerTrust{}, err
+	}
+	return adtls.ServerTrust{
+		Mode:                            o.Mode,
+		Certificates:                    o.Certificates,
+		Allow:                           allow,
+		Deny:                            deny,
+		ExpiredServerCertificateGrace:   o.ExpiredServerCertificateGrace,
+		InsecureAllowUnverifiableIssuer: o.InsecureAllowUnverifiableIssuer,
+	}, nil
 }
 
 func cloneServerTrust(o ServerTrust) (ServerTrust, error) {
@@ -100,260 +144,68 @@ func prepareServerTrust(o ServerTrust, previous *preparedServerTrust) (ServerTru
 			o.Mode = RootsAppend
 		}
 	}
-	if err := validateServerTrust(o); err != nil {
-		return ServerTrust{}, nil, err
+	owned := make([][]byte, len(o.Certificates))
+	for i, der := range o.Certificates {
+		owned[i] = bytes.Clone(der)
 	}
-	var err error
-	o.Certificates, previous, err = prepareTrustCertificates(o.Certificates, previous)
+	o.Certificates = owned
+	o.Allow, o.Deny = slices.Clone(o.Allow), slices.Clone(o.Deny)
+	if previous != nil && preparedTrustMatches(o, previous) {
+		return o, previous, nil
+	}
+	adTrust, err := toADTrust(o)
 	if err != nil {
 		return ServerTrust{}, nil, err
 	}
-	o.Allow, o.Deny = slices.Clone(o.Allow), slices.Clone(o.Deny)
-	for _, selector := range append(slices.Clone(o.Allow), o.Deny...) {
-		if selector.Kind != CACertificateSHA256 && selector.Kind != CASPKISHA256 {
-			return ServerTrust{}, nil, errors.New("invalid CA selector kind")
-		}
+	compiled, err := adtls.PrepareTrust(adTrust)
+	if err != nil {
+		return ServerTrust{}, nil, err //nolint:wrapcheck // Preserve adtls.ErrFeatureUnavailable and trust-validation diagnostics.
 	}
-	if o.Mode == RootsReplace && previous != nil && previous.replaceRoots == nil {
-		// Do not mutate previously shared material when changing root mode.
-		previous = &preparedServerTrust{certificates: previous.certificates, replaceRoots: x509.NewCertPool()}
-		for _, cert := range previous.certificates {
-			previous.replaceRoots.AddCert(cert)
-		}
+	rawCopy := make([][]byte, len(owned))
+	for i, der := range owned {
+		rawCopy[i] = bytes.Clone(der)
 	}
-	return o, previous, nil
+	return o, &preparedServerTrust{
+		mode:            o.Mode,
+		raw:             rawCopy,
+		allow:           slices.Clone(o.Allow),
+		deny:            slices.Clone(o.Deny),
+		expiryGrace:     o.ExpiredServerCertificateGrace,
+		allowUnverified: o.InsecureAllowUnverifiableIssuer,
+		trust:           compiled,
+	}, nil
 }
 
-func validateServerTrust(o ServerTrust) error {
-	switch o.Mode {
-	case RootsSystem:
-		if len(o.Certificates) != 0 {
-			return errors.New("system root mode cannot include custom CA certificates")
-		}
-	case RootsAppend, RootsReplace:
-		if len(o.Certificates) == 0 {
-			return errors.New("append/replace root mode requires CA certificates")
-		}
-	default:
-		return errors.New("TLS root mode must be system, append, or replace")
-	}
-	if o.ExpiredServerCertificateGrace < 0 {
-		return errors.New("server certificate expiry grace cannot be negative")
-	}
-	if o.ExpiredServerCertificateGrace > 0 && o.Mode != RootsReplace &&
-		(runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "ios") {
-		return fmt.Errorf(
-			"%w: expiry grace with native system/append roots; use PEM replace mode",
-			ErrTLSFeatureUnavailable,
-		)
-	}
-	return nil
-}
-
-func trustCertificatesMatch(original [][]byte, previous *preparedServerTrust) bool {
-	if previous == nil || len(previous.certificates) != len(original) {
+func preparedTrustMatches(o ServerTrust, previous *preparedServerTrust) bool {
+	if previous == nil || previous.trust == nil ||
+		previous.mode != o.Mode ||
+		previous.expiryGrace != o.ExpiredServerCertificateGrace ||
+		previous.allowUnverified != o.InsecureAllowUnverifiableIssuer ||
+		!slices.Equal(previous.allow, o.Allow) ||
+		!slices.Equal(previous.deny, o.Deny) ||
+		len(previous.raw) != len(o.Certificates) {
 		return false
 	}
-	for i, der := range original {
-		if !bytes.Equal(der, previous.certificates[i].Raw) {
+	for i, der := range o.Certificates {
+		if !bytes.Equal(der, previous.raw[i]) {
 			return false
 		}
 	}
 	return true
 }
 
-func prepareTrustCertificates(original [][]byte, previous *preparedServerTrust) ([][]byte, *preparedServerTrust, error) {
-	owned := make([][]byte, len(original))
-	reuse := trustCertificatesMatch(original, previous)
-	if reuse {
-		for i, der := range original {
-			owned[i] = bytes.Clone(der)
-		}
-		return owned, previous, nil
-	}
-	if len(original) == 0 {
-		return owned, nil, nil
-	}
-	prepared := &preparedServerTrust{certificates: make([]*x509.Certificate, len(original))}
-	for i, der := range original {
-		owned[i] = bytes.Clone(der)
-		// Cached parser data owns bytes independently of returned, mutable trust input.
-		cert, err := x509.ParseCertificate(bytes.Clone(der))
-		if err != nil {
-			return nil, nil, fmt.Errorf("TLS root certificate %d: %w", i+1, err)
-		}
-		if !cert.IsCA || !cert.BasicConstraintsValid ||
-			(cert.KeyUsage != 0 && cert.KeyUsage&x509.KeyUsageCertSign == 0) {
-			return nil, nil, fmt.Errorf("TLS root certificate %d is not a signing CA", i+1)
-		}
-		prepared.certificates[i] = cert
-	}
-	return owned, prepared, nil
-}
-
 func serverRoots(o ServerTrust) (*x509.CertPool, error) {
-	return preparedServerRoots(o, nil)
-}
-
-func preparedServerRoots(o ServerTrust, prepared *preparedServerTrust) (*x509.CertPool, error) {
-	if o.Mode == RootsReplace && prepared != nil && prepared.replaceRoots != nil {
-		return prepared.replaceRoots, nil
+	_, prepared, err := prepareServerTrust(o, nil)
+	if err != nil {
+		return nil, err
 	}
-	var roots *x509.CertPool
-	if o.Mode == RootsReplace {
-		roots = x509.NewCertPool()
-	} else {
-		var err error
-		roots, err = x509.SystemCertPool()
-		if err != nil {
-			return nil, fmt.Errorf("system TLS roots: %w", err)
-		}
-		if roots == nil {
-			return nil, errors.New("system TLS roots unavailable")
-		}
-	}
-	for i, der := range o.Certificates {
-		var cert *x509.Certificate
-		if prepared != nil {
-			cert = prepared.certificates[i]
-		} else {
-			var err error
-			cert, err = x509.ParseCertificate(der)
-			if err != nil {
-				return nil, fmt.Errorf("TLS CA certificate: %w", err)
-			}
-		}
-		roots.AddCert(cert)
-	}
-	return roots, nil
+	return prepared.trust.CertPool(), nil
 }
 
 func selectorMatches(selector CASelector, cert *x509.Certificate) bool {
-	raw := cert.Raw
+	kind := adtls.CACertificateSHA256
 	if selector.Kind == CASPKISHA256 {
-		raw = cert.RawSubjectPublicKeyInfo
+		kind = adtls.CASPKISHA256
 	}
-	return sha256.Sum256(raw) == selector.Digest
-}
-
-func acceptableServerChain(chains [][]*x509.Certificate, policy ServerTrust, now time.Time) ([]*x509.Certificate, error) {
-	for _, chain := range chains {
-		if len(chain) == 0 {
-			continue
-		}
-		anchor := chain[len(chain)-1]
-		if len(policy.Allow) > 0 &&
-			!slices.ContainsFunc(policy.Allow, func(s CASelector) bool { return selectorMatches(s, anchor) }) {
-			continue
-		}
-		if !serverChainDenied(chain, policy, now) {
-			return chain, nil
-		}
-	}
-	return nil, errors.New("no server certificate chain satisfies CA allow/deny and CA validity policy")
-}
-
-func serverChainDenied(chain []*x509.Certificate, policy ServerTrust, now time.Time) bool {
-	for i, cert := range chain {
-		if i == 0 && !cert.IsCA && len(chain) != 1 {
-			continue
-		}
-		if now.Before(cert.NotBefore) || now.After(cert.NotAfter) ||
-			slices.ContainsFunc(policy.Deny, func(s CASelector) bool { return selectorMatches(s, cert) }) {
-			return true
-		}
-	}
-	return false
-}
-
-type serverVerification struct {
-	chain      []*x509.Certificate
-	expiryUsed bool
-	issuerUsed bool
-}
-
-func verifyServerCertificate(peer []*x509.Certificate, roots *x509.CertPool, policy ServerTrust, host string, now time.Time) (serverVerification, error) {
-	if len(peer) == 0 {
-		return serverVerification{}, errors.New("server presented no certificate")
-	}
-	leaf := peer[0]
-	options := x509.VerifyOptions{
-		DNSName: host, Roots: roots, CurrentTime: now, Intermediates: x509.NewCertPool(),
-		KeyUsages:                 nil,
-		MaxConstraintComparisions: 0,
-		CertificatePolicies:       nil,
-	}
-	for _, cert := range peer[1:] {
-		options.Intermediates.AddCert(cert)
-	}
-	checked := leaf
-	usedExpiry := false
-	if now.After(leaf.NotAfter) && policy.ExpiredServerCertificateGrace > 0 {
-		if now.Sub(leaf.NotAfter) > policy.ExpiredServerCertificateGrace || leaf.IsCA {
-			return serverVerification{}, errors.New("server leaf expiry exceeds grace or leaf is a CA")
-		}
-		copyLeaf := *leaf
-		copyLeaf.NotAfter = now.Add(time.Nanosecond)
-		checked, usedExpiry = &copyLeaf, true
-	}
-	chains, err := checked.Verify(options)
-	if err == nil {
-		chain, policyErr := acceptableServerChain(chains, policy, now)
-		return serverVerification{
-			chain: chain, expiryUsed: usedExpiry,
-			issuerUsed: false,
-		}, policyErr
-	}
-	var authority x509.UnknownAuthorityError
-	if !policy.InsecureAllowUnverifiableIssuer || !errors.As(err, &authority) {
-		return serverVerification{}, err //nolint:wrapcheck // Preserve the verifier's original error identity and diagnostic text.
-	}
-	return verifySuppliedServerPath(peer, checked, options, policy, now, usedExpiry, err)
-}
-
-func verifySuppliedServerPath(peer []*x509.Certificate, checked *x509.Certificate, options x509.VerifyOptions, policy ServerTrust, now time.Time, usedExpiry bool, originalErr error) (serverVerification, error) {
-	for _, anchor := range peer {
-		selfSignedLeaf, usable := usableSuppliedAnchor(anchor, peer, now, usedExpiry)
-		if !usable {
-			continue
-		}
-		options.Roots = x509.NewCertPool()
-		if selfSignedLeaf {
-			options.Roots.AddCert(checked)
-		} else {
-			options.Roots.AddCert(anchor)
-		}
-		chains, candidateErr := checked.Verify(options)
-		if candidateErr != nil {
-			continue
-		}
-		chain, candidateErr := acceptableServerChain(chains, policy, now)
-		if candidateErr == nil {
-			return serverVerification{chain: chain, expiryUsed: usedExpiry, issuerUsed: true}, nil
-		}
-	}
-	return serverVerification{}, fmt.Errorf(
-		"issuer exception could not establish a valid policy-acceptable supplied path: %w",
-		originalErr,
-	)
-}
-
-func usableSuppliedAnchor(anchor *x509.Certificate, peer []*x509.Certificate, now time.Time, usedExpiry bool) (bool, bool) {
-	leaf := peer[0]
-	selfSignedLeaf := anchor == leaf && bytes.Equal(leaf.RawSubject, leaf.RawIssuer) &&
-		leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature) == nil
-	if !selfSignedLeaf &&
-		(!anchor.IsCA || !anchor.BasicConstraintsValid ||
-			(anchor.KeyUsage != 0 && anchor.KeyUsage&x509.KeyUsageCertSign == 0)) {
-		return selfSignedLeaf, false
-	}
-	if !selfSignedLeaf && slices.ContainsFunc(peer, func(parent *x509.Certificate) bool {
-		return parent != anchor && bytes.Equal(anchor.RawIssuer, parent.RawSubject)
-	}) {
-		return selfSignedLeaf, false
-	}
-	if (now.Before(anchor.NotBefore) || now.After(anchor.NotAfter)) && (!selfSignedLeaf || !usedExpiry) {
-		return selfSignedLeaf, false
-	}
-	return selfSignedLeaf, true
+	return (adtls.CASelector{Kind: kind, Digest: selector.Digest}).Matches(cert)
 }

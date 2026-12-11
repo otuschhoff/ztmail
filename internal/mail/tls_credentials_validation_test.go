@@ -8,10 +8,13 @@ import (
 	"crypto/rsa"
 	"crypto/tls"
 	"encoding/pem"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 type tlsValidationSigner struct {
@@ -31,7 +34,7 @@ func TestAuthenticationConfigRejectsTypedNilSigners(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			input := tlsBenchConfig(t, 1, 0)
 			input.ClientCertificate.PrivateKey = tt.key
-			if _, err := PrepareAuthentication(input); err == nil || !strings.Contains(err.Error(), "client private key") {
+			if _, err := PrepareAuthentication(input); !errors.Is(err, adtls.ErrClientCertificateInvalid) {
 				t.Fatalf("typed-nil signer must produce a configuration error: %v", err)
 			}
 		})
@@ -149,7 +152,7 @@ func TestLoadServerCAsRejectsMalformedEntries(t *testing.T) {
 				if err == nil || got != nil || !strings.Contains(err.Error(), "SMTP CA") {
 					t.Fatalf("malformed CA entry must fail without partial roots: roots=%d error=%v", len(got), err)
 				}
-				if tt.name == "der-error" && !strings.Contains(err.Error(), "SMTP CA certificate:") {
+				if tt.name == "der-error" && !strings.Contains(err.Error(), "parse X.509 certificate") {
 					t.Fatalf("DER parse error lost certificate context: %v", err)
 				}
 			})

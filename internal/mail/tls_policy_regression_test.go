@@ -43,23 +43,33 @@ func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 		DNSNames:     []string{"relay.example.test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}, intermediateA, intermediateKey)
-	roots := x509.NewCertPool()
-	roots.AddCert(a)
-	roots.AddCert(b)
 	certSelector := func(cert *x509.Certificate) CASelector {
 		return CASelector{Kind: CACertificateSHA256, Digest: sha256.Sum256(cert.Raw)}
 	}
 	peer := []*x509.Certificate{leaf, intermediateA, intermediateB, a, b}
-	policy := ServerTrust{Allow: []CASelector{certSelector(b)}, Deny: []CASelector{certSelector(a), certSelector(intermediateA)}}
-	result, err := verifyServerCertificate(peer, roots, policy, "relay.example.test", now)
-	if err != nil || len(result.chain) != 3 || !result.chain[2].Equal(b) || !result.chain[1].Equal(intermediateB) {
+	policy := ServerTrust{
+		Mode:         RootsReplace,
+		Certificates: [][]byte{a.Raw, b.Raw},
+		Allow:        []CASelector{certSelector(b)},
+		Deny:         []CASelector{certSelector(a), certSelector(intermediateA)},
+	}
+	_, prepared, err := prepareServerTrust(policy, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := prepared.trust.VerifyPeer(peer, "relay.example.test", now)
+	if err != nil || result.AnchorSHA256 != certificateInfo(b).SHA256 {
 		t.Fatalf("rejected alternate must not hide valid allowed path: %+v %v", result, err)
 	}
 	policy.Deny = append(policy.Deny, CASelector{Kind: CASPKISHA256, Digest: sha256.Sum256(intermediateA.RawSubjectPublicKeyInfo)})
-	if _, verifyErr := verifyServerCertificate(peer, roots, policy, "relay.example.test", now); verifyErr == nil {
+	_, prepared, err = prepareServerTrust(policy, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, verifyErr := prepared.trust.VerifyPeer(peer, "relay.example.test", now); verifyErr == nil {
 		t.Fatal("shared intermediate SPKI deny did not reject both paths")
 	}
-	if _, chainErr := acceptableServerChain(nil, policy, now); chainErr == nil {
+	if _, emptyErr := prepared.trust.VerifyPeer(nil, "relay.example.test", now); emptyErr == nil {
 		t.Fatal("missing chain evidence accepted")
 	}
 	template.SerialNumber, template.Subject = big.NewInt(6), b.Subject
@@ -71,14 +81,24 @@ func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	renewedRoots := x509.NewCertPool()
-	renewedRoots.AddCert(renewed)
-	policy = ServerTrust{Allow: []CASelector{{Kind: CASPKISHA256, Digest: sha256.Sum256(b.RawSubjectPublicKeyInfo)}}}
-	if _, err := verifyServerCertificate([]*x509.Certificate{leaf, intermediateB}, renewedRoots, policy, "relay.example.test", now); err != nil {
-		t.Fatalf("renewal under allowed same SPKI failed: %v", err)
+	policy = ServerTrust{
+		Mode:         RootsReplace,
+		Certificates: [][]byte{renewed.Raw},
+		Allow:        []CASelector{{Kind: CASPKISHA256, Digest: sha256.Sum256(b.RawSubjectPublicKeyInfo)}},
+	}
+	_, prepared, err = prepareServerTrust(policy, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, verifyErr := prepared.trust.VerifyPeer([]*x509.Certificate{leaf, intermediateB}, "relay.example.test", now); verifyErr != nil {
+		t.Fatalf("renewal under allowed same SPKI failed: %v", verifyErr)
 	}
 	policy.Allow = []CASelector{certSelector(b)}
-	if _, err := verifyServerCertificate([]*x509.Certificate{leaf, intermediateB}, renewedRoots, policy, "relay.example.test", now); err == nil {
+	_, prepared, err = prepareServerTrust(policy, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, verifyErr := prepared.trust.VerifyPeer([]*x509.Certificate{leaf, intermediateB}, "relay.example.test", now); verifyErr == nil {
 		t.Fatal("old certificate digest allowed a renewed certificate")
 	}
 }
@@ -105,6 +125,11 @@ func TestIssuerExceptionSuppliedPathAndPolicy(t *testing.T) {
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true,
 		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
 	}, nil, nil)
+	otherAnchor, _ := prerequisiteCertificate(t, &x509.Certificate{
+		SerialNumber: big.NewInt(99), Subject: pkix.Name{CommonName: "Other anchor"},
+		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true,
+		BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}, nil, nil)
 	for _, tt := range []struct {
 		name string
 		peer []*x509.Certificate
@@ -118,9 +143,15 @@ func TestIssuerExceptionSuppliedPathAndPolicy(t *testing.T) {
 		{"irrelevant-denied-peer", []*x509.Certificate{leaf, root, unrelated}, []CASelector{{Kind: CACertificateSHA256, Digest: sha256.Sum256(unrelated.Raw)}}, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := verifyServerCertificate(tt.peer, x509.NewCertPool(), ServerTrust{InsecureAllowUnverifiableIssuer: true, Deny: tt.deny},
-				"relay.example.test", now)
-			if (err == nil) != tt.ok || (tt.ok && !result.issuerUsed) {
+			_, prepared, prepErr := prepareServerTrust(ServerTrust{
+				Mode: RootsReplace, Certificates: [][]byte{otherAnchor.Raw},
+				InsecureAllowUnverifiableIssuer: true, Deny: tt.deny,
+			}, nil)
+			if prepErr != nil {
+				t.Fatal(prepErr)
+			}
+			result, err := prepared.trust.VerifyPeer(tt.peer, "relay.example.test", now)
+			if (err == nil) != tt.ok || (tt.ok && !result.IssuerExceptionUsed) {
 				t.Fatalf("supplied path/policy result=%+v err=%v", result, err)
 			}
 		})
@@ -131,8 +162,14 @@ func TestIssuerExceptionSuppliedPathAndPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyServerCertificate([]*x509.Certificate{invalid}, x509.NewCertPool(),
-		ServerTrust{InsecureAllowUnverifiableIssuer: true}, "relay.example.test", now); err == nil {
+	_, prepared, err := prepareServerTrust(ServerTrust{
+		Mode: RootsReplace, Certificates: [][]byte{otherAnchor.Raw},
+		InsecureAllowUnverifiableIssuer: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prepared.trust.VerifyPeer([]*x509.Certificate{invalid}, "relay.example.test", now); err == nil {
 		t.Fatal("forged self-signed leaf became its own unchecked anchor")
 	}
 }
@@ -173,8 +210,19 @@ func TestCAKeyUsageOptionalButRestrictiveUsageEnforced(t *testing.T) {
 			SerialNumber: big.NewInt(2), DNSNames: []string{"relay.example.test"},
 			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		}, root, key)
-		_, err = verifyServerCertificate([]*x509.Certificate{leaf, root}, x509.NewCertPool(),
-			ServerTrust{InsecureAllowUnverifiableIssuer: true}, "relay.example.test", time.Now())
+		otherAnchor, _ := prerequisiteCertificate(t, &x509.Certificate{
+			SerialNumber: big.NewInt(99), Subject: pkix.Name{CommonName: "Other anchor"},
+			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true,
+			BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+		}, nil, nil)
+		_, prepared, prepErr := prepareServerTrust(ServerTrust{
+			Mode: RootsReplace, Certificates: [][]byte{otherAnchor.Raw},
+			InsecureAllowUnverifiableIssuer: true,
+		}, nil)
+		if prepErr != nil {
+			t.Fatal(prepErr)
+		}
+		_, err = prepared.trust.VerifyPeer([]*x509.Certificate{leaf, root}, "relay.example.test", time.Now())
 		if (err == nil) != wantOK {
 			t.Fatalf("provisional CA key usage %v verification: %v", usage, err)
 		}

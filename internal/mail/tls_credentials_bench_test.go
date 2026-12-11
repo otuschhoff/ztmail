@@ -296,8 +296,8 @@ func TestBenchmarkTLSCredentialsFixtures(t *testing.T) {
 					t.Fatalf("prepared output aliases mutable fixture input: %v", expectedErr)
 				}
 
-				if bundle > 0 && (!reflect.DeepEqual(out.preparedTrust.certificates, expected.preparedTrust.certificates) ||
-					!out.preparedTrust.replaceRoots.Equal(expected.preparedTrust.replaceRoots)) {
+				if bundle > 0 && (!reflect.DeepEqual(out.preparedTrust.raw, expected.preparedTrust.raw) ||
+					!out.preparedTrust.trust.CertPool().Equal(expected.preparedTrust.trust.CertPool())) {
 					t.Fatal("prepared CA parser data aliases mutable fixture input")
 				}
 			})

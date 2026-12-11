@@ -13,7 +13,6 @@ import (
 	"net"
 	"net/mail"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +32,7 @@ func TestSignatureStrengthKnownAndUnknownAlgorithms(t *testing.T) {
 		{x509.MD5WithRSA, 0},
 		{x509.SHA1WithRSA, 0},
 		{x509.DSAWithSHA1, 0},
-		{x509.DSAWithSHA256, 0},
+		{x509.DSAWithSHA256, 128},
 		{x509.ECDSAWithSHA1, 0},
 		{x509.SHA256WithRSA, 128},
 		{x509.SHA256WithRSAPSS, 128},
@@ -100,8 +99,8 @@ func TestPublicKeyStrengthUnavailableECDSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			label, bits := publicKeyStrength(tc.key)
-			if label != "ECDSA key unavailable" || bits != 0 {
-				t.Fatalf("public key strength = %q, %d; want unavailable ECDSA key, 0", label, bits)
+			if label == "" || bits != 0 {
+				t.Fatalf("public key strength = %q, %d; want non-empty unavailable label, 0", label, bits)
 			}
 		})
 	}
@@ -165,301 +164,6 @@ func TestOverallTLSStrengthUsesWeakestObservableComponent(t *testing.T) {
 			got, reason := overallTLSStrength(state)
 			if got != tc.want || (reason != "") != (tc.want == 0) {
 				t.Fatalf("got %d (%s), want %d", got, reason, tc.want)
-			}
-		})
-	}
-}
-
-func TestVerifiedCertificateStrengthBoundaries(t *testing.T) {
-	leaf := &x509.Certificate{PublicKey: testRSAKey(15360), SignatureAlgorithm: x509.SHA512WithRSA}
-	medium := &x509.Certificate{PublicKey: testRSAKey(7680), SignatureAlgorithm: x509.SHA384WithRSA}
-	weakKey := &x509.Certificate{PublicKey: testRSAKey(2048), SignatureAlgorithm: x509.SHA512WithRSA}
-	weakSignature := &x509.Certificate{PublicKey: testRSAKey(15360), SignatureAlgorithm: x509.SHA256WithRSA}
-	unknownKey := &x509.Certificate{PublicKey: nil, SignatureAlgorithm: x509.SHA512WithRSA}
-	unknownSignature := &x509.Certificate{PublicKey: testRSAKey(15360), SignatureAlgorithm: x509.UnknownSignatureAlgorithm}
-	unknownBoth := &x509.Certificate{PublicKey: nil, SignatureAlgorithm: x509.UnknownSignatureAlgorithm}
-	typedNilKey := &x509.Certificate{PublicKey: (*rsa.PublicKey)(nil)}
-	root := &x509.Certificate{PublicKey: testRSAKey(15360), SignatureAlgorithm: x509.SHA1WithRSA}
-
-	for _, tc := range []struct {
-		name   string
-		peers  []*x509.Certificate
-		chains [][]*x509.Certificate
-		want   int
-		reason string
-	}{
-		{
-			name:   "nil peer certificates",
-			chains: [][]*x509.Certificate{{leaf, root}},
-			reason: "Verified certificate chain unavailable",
-		},
-		{
-			name:   "empty peer certificates",
-			peers:  []*x509.Certificate{},
-			chains: [][]*x509.Certificate{{leaf, root}},
-			reason: "Verified certificate chain unavailable",
-		},
-		{
-			name:   "nil verified chains",
-			peers:  []*x509.Certificate{leaf},
-			reason: "Verified certificate chain unavailable",
-		},
-		{
-			name:   "empty verified chains",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{},
-			reason: "Verified certificate chain unavailable",
-		},
-		{
-			name:   "missing chains precede unsupported leaf key",
-			peers:  []*x509.Certificate{unknownKey},
-			reason: "Verified certificate chain unavailable",
-		},
-		{
-			name:   "unsupported leaf key",
-			peers:  []*x509.Certificate{unknownKey},
-			chains: [][]*x509.Certificate{{leaf, root}},
-			reason: "Leaf certificate key strength unavailable or unsupported",
-		},
-		{
-			name:   "typed nil leaf key",
-			peers:  []*x509.Certificate{typedNilKey},
-			chains: [][]*x509.Certificate{{leaf, root}},
-			reason: "Leaf certificate key strength unavailable or unsupported",
-		},
-		{
-			name:   "unsupported leaf precedes empty chain",
-			peers:  []*x509.Certificate{unknownKey},
-			chains: [][]*x509.Certificate{nil},
-			reason: "Leaf certificate key strength unavailable or unsupported",
-		},
-		{
-			name:   "nil first chain",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{nil, {leaf, root}},
-			reason: "Verified certificate chain unavailable",
-		},
-		{
-			name:   "empty first chain",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{}, {leaf, root}},
-			reason: "Verified certificate chain unavailable",
-		},
-		{
-			name:   "single anchor ignores unknown signature",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{unknownSignature}},
-			want:   256,
-		},
-		{
-			name:   "single anchor ignores weak signature",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{root}},
-			want:   256,
-		},
-		{
-			name:   "peer leaf bounds a disjoint verified chain",
-			peers:  []*x509.Certificate{medium},
-			chains: [][]*x509.Certificate{{root}},
-			want:   192,
-		},
-		{
-			name:   "peer signature is only inspected in verified chains",
-			peers:  []*x509.Certificate{unknownSignature},
-			chains: [][]*x509.Certificate{{root}},
-			want:   256,
-		},
-		{
-			name:   "anchor key limits strength",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{leaf, weakKey}},
-			want:   112,
-		},
-		{
-			name:   "anchor key is still required",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{leaf, unknownBoth}},
-			reason: "Certificate chain key strength unavailable or unsupported",
-		},
-		{
-			name:   "chain key failure precedes its signature failure",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{unknownBoth, root}},
-			reason: "Certificate chain key strength unavailable or unsupported",
-		},
-		{
-			name:   "non-anchor signature is required",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{unknownSignature, root}},
-			reason: "Certificate chain signature strength unavailable or unsupported",
-		},
-		{
-			name:   "non-anchor signature limits strength",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{weakSignature, root}},
-			want:   128,
-		},
-		{
-			name:   "non-anchor key limits strength",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{weakKey, root}},
-			want:   112,
-		},
-		{
-			name:   "intermediate key limits strength",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{leaf, weakKey, root}},
-			want:   112,
-		},
-		{
-			name:   "intermediate signature limits strength",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{leaf, weakSignature, root}},
-			want:   128,
-		},
-		{
-			name:   "strong later chain does not replace previous minimum",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{weakKey, root}, {leaf, root}},
-			want:   112,
-		},
-		{
-			name:   "weak later chain lowers minimum",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{leaf, root}, {weakKey, root}},
-			want:   112,
-		},
-		{
-			name:   "all chains contribute key and signature minima",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{weakSignature, root}, {weakKey, root}, {medium, root}},
-			want:   112,
-		},
-		{
-			name:   "empty later chain invalidates partial estimate",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{weakSignature, root}, {}},
-			reason: "Verified certificate chain unavailable",
-		},
-		{
-			name:   "later key failure invalidates partial estimate",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{weakKey, root}, {unknownKey}},
-			reason: "Certificate chain key strength unavailable or unsupported",
-		},
-		{
-			name:   "first chain key failure precedes later empty chain",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{unknownKey}, {}},
-			reason: "Certificate chain key strength unavailable or unsupported",
-		},
-		{
-			name:   "first chain signature failure precedes later key failure",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{unknownSignature, root}, {unknownKey}},
-			reason: "Certificate chain signature strength unavailable or unsupported",
-		},
-		{
-			name:   "first chain key failure precedes later signature failure",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{unknownKey}, {unknownSignature, root}},
-			reason: "Certificate chain key strength unavailable or unsupported",
-		},
-		{
-			name:   "earlier signature failure precedes later key in same chain",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{unknownSignature, unknownKey, root}},
-			reason: "Certificate chain signature strength unavailable or unsupported",
-		},
-		{
-			name:   "earlier key failure precedes later signature in same chain",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{unknownKey, unknownSignature, root}},
-			reason: "Certificate chain key strength unavailable or unsupported",
-		},
-		{
-			name:   "three certificate chain",
-			peers:  []*x509.Certificate{leaf},
-			chains: [][]*x509.Certificate{{leaf, medium, root}},
-			want:   192,
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			state := tls.ConnectionState{PeerCertificates: tc.peers, VerifiedChains: tc.chains}
-			got, reason := verifiedCertificateStrength(state)
-			if got != tc.want || reason != tc.reason {
-				t.Fatalf(
-					"verified certificate strength = %d (%q), want %d (%q)",
-					got,
-					reason,
-					tc.want,
-					tc.reason,
-				)
-			}
-		})
-	}
-}
-
-type certificateStrengthTraceCurve struct {
-	elliptic.Curve
-	label string
-	calls *[]string
-}
-
-func (c certificateStrengthTraceCurve) Params() *elliptic.CurveParams {
-	*c.calls = append(*c.calls, c.label)
-	return c.Curve.Params()
-}
-
-func TestVerifiedCertificateStrengthEvaluationOrder(t *testing.T) {
-	for _, tc := range []struct {
-		name      string
-		signature x509.SignatureAlgorithm
-		want      int
-		reason    string
-		calls     []string
-	}{
-		{
-			name:      "all chains and repeated anchor",
-			signature: x509.ECDSAWithSHA384,
-			want:      128,
-			calls:     []string{"leaf", "leaf", "intermediate", "anchor", "anchor"},
-		},
-		{
-			name:      "first failure stops traversal",
-			signature: x509.UnknownSignatureAlgorithm,
-			reason:    "Certificate chain signature strength unavailable or unsupported",
-			calls:     []string{"leaf", "leaf", "intermediate"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			calls := []string{}
-			certificate := func(label string, curve elliptic.Curve, signature x509.SignatureAlgorithm) *x509.Certificate {
-				return &x509.Certificate{
-					PublicKey: &ecdsa.PublicKey{
-						Curve: certificateStrengthTraceCurve{Curve: curve, label: label, calls: &calls},
-					},
-					SignatureAlgorithm: signature,
-				}
-			}
-			leaf := certificate("leaf", elliptic.P521(), x509.ECDSAWithSHA512)
-			intermediate := certificate("intermediate", elliptic.P256(), tc.signature)
-			anchor := certificate("anchor", elliptic.P521(), x509.UnknownSignatureAlgorithm)
-			state := tls.ConnectionState{
-				PeerCertificates: []*x509.Certificate{leaf},
-				VerifiedChains:   [][]*x509.Certificate{{leaf, intermediate, anchor}, {anchor}},
-			}
-			got, reason := verifiedCertificateStrength(state)
-			if got != tc.want || reason != tc.reason || !slices.Equal(calls, tc.calls) {
-				t.Fatalf(
-					"strength = %d (%q), calls = %v; want %d (%q), calls = %v",
-					got,
-					reason,
-					calls,
-					tc.want,
-					tc.reason,
-					tc.calls,
-				)
 			}
 		})
 	}
@@ -728,7 +432,7 @@ func TestTLSDebugUnavailableStrength(t *testing.T) {
 			t.Errorf("unsupported strength reported as known: %v", row)
 		}
 	}
-	if result := report.renderTLSDetails(reportPlain); !strings.Contains(result, "Key exchange strength unavailable or unsupported") {
+	if result := report.renderTLSDetails(reportPlain); !strings.Contains(result, "unknown key exchange strength") {
 		t.Errorf("missing explanation for unavailable overall estimate:\n%s", result)
 	}
 }
@@ -751,8 +455,8 @@ func TestTLSDebugDetailsInEmailSnapshot(t *testing.T) {
 	bodies := testmailBodies(t, message)
 	for format, body := range bodies {
 		for _, want := range []string{
-			"Server TLS certificate / connection", "Certificate key", "ECDSA P-384",
-			"Key exchange", state.CurveID.String(), tls.CipherSuiteName(state.CipherSuite), "~192bit", "Overall strength",
+			"Server TLS certificate / connection", "Certificate key", "ECDSA-P-384",
+			"Key exchange", "P-384", tls.CipherSuiteName(state.CipherSuite), "~192bit", "Overall strength",
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s missing TLS detail %q:\n%s", format, want, body)
