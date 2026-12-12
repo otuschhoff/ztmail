@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jedib0t/go-pretty/v6/table"
 	"golang.org/x/term"
 
 	"github.com/otuschhoff/adbind/ad/addns"
@@ -20,6 +19,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/observe"
+	"github.com/otuschhoff/tblx"
 )
 
 // TestReport collects authentication, transport and discovery observations for
@@ -45,8 +45,8 @@ type TestReport struct {
 	traceEnds         []time.Time
 	testMail          bool
 	inventory         []discovery.InventoryEvent
-	tlsDetails        []table.Row
-	tlsCrypto         []table.Row
+	tlsDetails        []tblx.Row
+	tlsCrypto         []tblx.Row
 	tlsValidity       []certificateValidity
 	tlsStrength       int
 	tlsStrengthReason string
@@ -427,7 +427,7 @@ func (r *TestReport) snapshotLocked(at time.Time) *TestReport {
 	return snapshot
 }
 
-func cloneReportRows(rows []table.Row) []table.Row {
+func cloneReportRows(rows []tblx.Row) []tblx.Row {
 	// TLS row cells are immutable scalars; both slice levels need independent ownership.
 	rows = slices.Clone(rows)
 	for i, row := range rows {
@@ -438,7 +438,7 @@ func cloneReportRows(rows []table.Row) []table.Row {
 
 func (r *TestReport) summaryTable() reportTable {
 	t := reportTable{
-		configs:        []table.ColumnConfig{softWrappedReportColumn(reportDetailColumn, reportDetailWidth)},
+		configs:        []reportColumnConfig{softWrappedReportColumn(reportDetailColumn, reportDetailWidth)},
 		header:         nil,
 		rows:           nil,
 		currentDateUTC: "",
@@ -460,7 +460,7 @@ func (r *TestReport) summaryTable() reportTable {
 	}
 	elapsed := r.snapshotTime().Sub(r.started)
 	for _, key := range keys {
-		t.rows = append(t.rows, table.Row{key, r.summaryValue(key, gssapi, elapsed)})
+		t.rows = append(t.rows, tblx.Row{key, r.summaryValue(key, gssapi, elapsed)})
 	}
 	return t
 }
@@ -572,7 +572,7 @@ func (r *TestReport) renderTables(format reportFormat, tables reportTables) stri
 
 func (r *TestReport) issuesTable() reportTable {
 	t := reportTable{
-		header: table.Row{"Check", "Result / details"}, configs: []table.ColumnConfig{
+		header: tblx.Row{"Check", "Result / details"}, configs: []reportColumnConfig{
 			softWrappedReportColumn(1, reportLabelWidth),
 			softWrappedReportColumn(reportDetailColumn, reportDetailWidth),
 		},
@@ -585,7 +585,7 @@ func (r *TestReport) issuesTable() reportTable {
 			continue
 		}
 		label := "[" + row.status + "] " + row.step
-		t.rows = append(t.rows, table.Row{label, row.detail})
+		t.rows = append(t.rows, tblx.Row{label, row.detail})
 	}
 	return t
 }

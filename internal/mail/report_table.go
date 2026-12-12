@@ -8,9 +8,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"github.com/jedib0t/go-pretty/v6/table"
-	"github.com/jedib0t/go-pretty/v6/text"
+	"github.com/otuschhoff/tblx"
+	"github.com/otuschhoff/tblx/cli"
 )
 
 type reportFormat int
@@ -21,10 +22,20 @@ const (
 	reportHTML
 )
 
+type reportColumnConfig struct {
+	number      int
+	name        string
+	align       tblx.Align
+	alignHeader tblx.Align
+	widthMin    int
+	widthMax    int
+	softWrap    bool
+}
+
 type reportTable struct {
-	header         table.Row
-	rows           []table.Row
-	configs        []table.ColumnConfig
+	header         tblx.Row
+	rows           []tblx.Row
+	configs        []reportColumnConfig
 	currentDateUTC string
 }
 
@@ -51,7 +62,11 @@ const (
 	reportValidityStart    = "Start (UTC)"
 	reportValidityEnd      = "End (UTC)"
 	reportUnavailable      = "Unavailable"
+	reportErrorColor       = "#b91c1c"
 	reportWarningColor     = "#a16207"
+	reportSuccessColor     = "#15803d"
+	reportInfoColor        = "#0891b2"
+	reportMutedColor       = "#6b7280"
 	reportProtocolDNS      = "dns"
 	reportProtocolKerberos = "kerberos"
 	reportStatusFailed     = "FAIL"
@@ -65,21 +80,19 @@ const (
 	reportDay          = 24 * time.Hour
 )
 
-func reportColumn(number, width int) table.ColumnConfig {
-	var config table.ColumnConfig
-	config.Number, config.WidthMax = number, width
-	return config
+func reportColumn(number, width int) reportColumnConfig {
+	return reportColumnConfig{number: number, widthMax: width}
 }
 
-func softWrappedReportColumn(number, width int) table.ColumnConfig {
+func softWrappedReportColumn(number, width int) reportColumnConfig {
 	config := reportColumn(number, width)
-	config.WidthMaxEnforcer = text.WrapSoft
+	config.softWrap = true
 	return config
 }
 
-func rightAlignedReportColumn(number int) table.ColumnConfig {
+func rightAlignedReportColumn(number int) reportColumnConfig {
 	config := reportColumn(number, 0)
-	config.Align, config.AlignHeader = text.AlignRight, text.AlignRight
+	config.align, config.alignHeader = tblx.AlignRight, tblx.AlignRight
 	return config
 }
 
@@ -95,12 +108,12 @@ func (t reportTable) render(format reportFormat, color bool, domain string) stri
 	return t.renderMarkup(&formatter, numeric)
 }
 
-func (t reportTable) columnIndex(config table.ColumnConfig) int {
-	if config.Number != 0 {
-		return config.Number - 1
+func (t reportTable) columnIndex(config reportColumnConfig) int {
+	if config.number != 0 {
+		return config.number - 1
 	}
 	for i, name := range t.header {
-		if config.Name == fmt.Sprint(name) {
+		if config.name == fmt.Sprint(name) {
 			return i
 		}
 	}
@@ -110,7 +123,7 @@ func (t reportTable) columnIndex(config table.ColumnConfig) int {
 func (t reportTable) alignedNumericColumns() []bool {
 	numeric := t.numericColumns()
 	for _, config := range t.configs {
-		if config.Align != text.AlignRight {
+		if config.align != tblx.AlignRight {
 			continue
 		}
 		column := t.columnIndex(config)
@@ -121,52 +134,155 @@ func (t reportTable) alignedNumericColumns() []bool {
 	return numeric
 }
 
-func (t reportTable) terminalColumnConfigs(numeric []bool) []table.ColumnConfig {
-	configs := append([]table.ColumnConfig(nil), t.configs...)
-	for column, right := range numeric {
+func (t reportTable) terminalColumns(numeric []bool) []tblx.Column {
+	if len(numeric) == 0 {
+		return nil
+	}
+	columns := make([]tblx.Column, len(numeric))
+	for i := range columns {
+		if i < len(t.header) {
+			columns[i].Header = fmt.Sprint(t.header[i])
+		}
+	}
+	for _, config := range t.configs {
+		if idx := t.columnIndex(config); idx >= 0 && idx < len(columns) {
+			applyColumnConfig(&columns[idx], config)
+		}
+	}
+	for i, right := range numeric {
 		if !right {
 			continue
 		}
-		index := -1
-		for i, config := range configs {
-			matchesNumber := config.Number == column+1
-			matchesName := config.Number == 0 && column < len(t.header) && config.Name == fmt.Sprint(t.header[column])
-			if matchesNumber || matchesName {
-				index = i
-				break
+		columns[i].Align = tblx.AlignRight
+		columns[i].CLI.AlignHeader = tblx.AlignRight
+	}
+	return columns
+}
+
+func applyColumnConfig(column *tblx.Column, config reportColumnConfig) {
+	if config.align != tblx.AlignAuto {
+		column.Align = config.align
+	}
+	if config.alignHeader != tblx.AlignAuto {
+		column.CLI.AlignHeader = config.alignHeader
+	}
+	if config.widthMin > 0 {
+		column.CLI.WidthMin = config.widthMin
+	}
+	if config.widthMax > 0 {
+		column.CLI.WidthMax = config.widthMax
+	}
+}
+
+func (t reportTable) softWrapWidths(count int) []int {
+	var widths []int
+	for _, config := range t.configs {
+		if !config.softWrap || config.widthMax <= 0 {
+			continue
+		}
+		if idx := t.columnIndex(config); idx >= 0 && idx < count {
+			if widths == nil {
+				widths = make([]int, count)
+			}
+			widths[idx] = config.widthMax
+		}
+	}
+	return widths
+}
+
+func softWrapText(value string, width int) string {
+	if width <= 0 || value == "" {
+		return value
+	}
+	if !strings.Contains(value, "\n") && utf8.RuneCountInString(tblx.StripANSI(value)) <= width {
+		return value
+	}
+	var out strings.Builder
+	out.Grow(len(value))
+	firstLine := true
+	activeSGR := ""
+	for line := range strings.SplitSeq(value, "\n") {
+		if !firstLine {
+			writeWrappedNewline(&out, activeSGR)
+		}
+		firstLine = false
+		activeSGR = writeSoftWrappedLine(&out, line, width, activeSGR)
+	}
+	return out.String()
+}
+
+func writeWrappedNewline(out *strings.Builder, activeSGR string) {
+	if activeSGR != "" {
+		out.WriteString(tblx.ANSIReset)
+	}
+	out.WriteByte('\n')
+	if activeSGR != "" {
+		out.WriteString(activeSGR)
+	}
+}
+
+func updateActiveSGR(active, token string) string {
+	if !strings.Contains(token, "\x1b[") {
+		return active
+	}
+	for _, seq := range tblx.ANSIPattern.FindAllString(token, -1) {
+		if seq == tblx.ANSIReset || seq == "\x1b[m" {
+			active = ""
+		} else {
+			active += seq
+		}
+	}
+	return active
+}
+
+func writeSoftWrappedLine(out *strings.Builder, line string, width int, activeSGR string) string {
+	if utf8.RuneCountInString(tblx.StripANSI(line)) <= width {
+		out.WriteString(line)
+		return updateActiveSGR(activeSGR, line)
+	}
+	words := strings.Fields(line)
+	lineLen := 0
+	for i, word := range words {
+		wordLen := utf8.RuneCountInString(tblx.StripANSI(word))
+		if i > 0 {
+			if lineLen+1+wordLen > width {
+				writeWrappedNewline(out, activeSGR)
+				lineLen = 0
+			} else {
+				out.WriteByte(' ')
+				lineLen++
 			}
 		}
-		if index < 0 {
-			var config table.ColumnConfig
-			config.Number = column + 1
-			configs = append(configs, config)
-			index = len(configs) - 1
-		}
-		configs[index].Align, configs[index].AlignHeader = text.AlignRight, text.AlignRight
+		out.WriteString(word)
+		lineLen += wordLen
+		activeSGR = updateActiveSGR(activeSGR, word)
 	}
-	return configs
+	return activeSGR
 }
 
 func (t reportTable) renderTerminal(formatter *reportFormatter, numeric []bool) string {
-	writer := table.NewWriter()
-	style := table.StyleRounded
-	if formatter.color {
-		style.Color.Border = text.Colors{text.FgHiBlack}
-		style.Color.Separator = text.Colors{text.FgHiBlack}
-	}
-	writer.SetStyle(style)
-	writer.SetColumnConfigs(t.terminalColumnConfigs(numeric))
-	if t.header != nil {
-		writer.AppendHeader(t.header)
-	}
-	for _, row := range t.rows {
-		cells := make(table.Row, len(row))
+	columns := t.terminalColumns(numeric)
+	wrapWidths := t.softWrapWidths(len(columns))
+	rows := make([]tblx.Row, len(t.rows))
+	for i, row := range t.rows {
+		cells := make(tblx.Row, len(row))
 		for j, cell := range row {
-			cells[j] = formatter.formatReportCell(fmt.Sprint(cell), t.cellKey(row, j))
+			formatted := formatter.formatReportCell(fmt.Sprint(cell), t.cellKey(row, j))
+			if j < len(wrapWidths) && wrapWidths[j] > 0 {
+				formatted = softWrapText(formatted, wrapWidths[j])
+			}
+			cells[j] = formatted
 		}
-		writer.AppendRow(cells)
+		rows[i] = cells
 	}
-	return writer.Render()
+	model := tblx.Table{
+		Columns: columns,
+		Rows:    rows,
+		CLI: tblx.CLITableHints{
+			HideHeader: t.header == nil,
+		},
+	}
+	return cli.Render(model, cli.Options{Style: tblx.StyleRounded, Color: formatter.color})
 }
 
 func (t reportTable) renderPlain() string {
@@ -280,7 +396,7 @@ func columnAlignment(numeric []bool, column int) string {
 	return "left"
 }
 
-func (t reportTable) cellKey(row table.Row, column int) string {
+func (t reportTable) cellKey(row tblx.Row, column int) string {
 	if t.header == nil && column == 0 {
 		return reportProperty
 	}
@@ -293,7 +409,7 @@ func (t reportTable) cellKey(row table.Row, column int) string {
 	return ""
 }
 
-func (t reportTable) validityCellKey(row table.Row, column int, key string) string {
+func (t reportTable) validityCellKey(row tblx.Row, column int, key string) string {
 	if (key == reportValidityStart || key == reportValidityEnd) && len(t.currentDateUTC) == 10 {
 		value := fmt.Sprint(row[column])
 		if strings.HasPrefix(value, t.currentDateUTC) {
@@ -351,17 +467,17 @@ func (f *reportFormatter) styleBaseCell(value, key string, technical bool) strin
 	return f.formatDomain(value)
 }
 
-func applyCellColor(styled, shade string, ansi text.Color, ok bool, format reportFormat) string {
+func applyCellColor(styled, shade, ansi string, ok bool, format reportFormat) string {
 	if ok {
 		if format == reportHTML {
 			return `<strong style="color:` + shade + `">OK</strong>` + strings.TrimPrefix(styled, "OK")
 		}
-		return text.Bold.EscapeSeq() + ansi.EscapeSeq() + "OK" + text.Reset.EscapeSeq() + strings.TrimPrefix(styled, "OK")
+		return tblx.ANSIBold + ansi + "OK" + tblx.ANSIReset + strings.TrimPrefix(styled, "OK")
 	}
 	if format == reportHTML {
 		return `<span style="color:` + shade + `">` + styled + "</span>"
 	}
-	return ansi.EscapeSeq() + styled + text.Reset.EscapeSeq()
+	return ansi + styled + tblx.ANSIReset
 }
 
 func formatSpecialReportCell(value, key string, format reportFormat) (string, bool) {
@@ -377,9 +493,9 @@ func formatSpecialReportCell(value, key string, format reportFormat) (string, bo
 	if dimLength > 0 && len(value) >= 10 {
 		date, rest := value[:dimLength], value[dimLength:]
 		if format == reportHTML {
-			return `<span style="color:#6b7280">` + html.EscapeString(date) + "</span>" + html.EscapeString(rest), true
+			return `<span style="color:` + reportMutedColor + `">` + html.EscapeString(date) + "</span>" + html.EscapeString(rest), true
 		}
-		return text.FgHiBlack.EscapeSeq() + date + text.Reset.EscapeSeq() + rest, true
+		return tblx.Grey(date) + rest, true
 	}
 	if key == reportCredentialSource {
 		if cell, formatted := formatCredentialSourceCell(value, format); formatted {
@@ -388,9 +504,9 @@ func formatSpecialReportCell(value, key string, format reportFormat) (string, bo
 	}
 	if value == "-" {
 		if format == reportHTML {
-			return `<span style="color:#6b7280">-</span>`, true
+			return `<span style="color:` + reportMutedColor + `">-</span>`, true
 		}
-		return text.FgHiBlack.EscapeSeq() + "-" + text.Reset.EscapeSeq(), true
+		return tblx.Grey("-"), true
 	}
 	return "", false
 }
@@ -400,44 +516,44 @@ func formatCredentialSourceCell(value string, format reportFormat) (string, bool
 	if found && strings.HasSuffix(path, ")") && fileBackedCredentialSource(source) {
 		path = "(" + path
 		if format == reportHTML {
-			return html.EscapeString(source) + ` <span style="color:#6b7280">` + html.EscapeString(path) + "</span>", true
+			return html.EscapeString(source) + ` <span style="color:` + reportMutedColor + `">` + html.EscapeString(path) + "</span>", true
 		}
-		return source + " " + text.FgHiBlack.EscapeSeq() + path + text.Reset.EscapeSeq(), true
+		return source + " " + tblx.Grey(path), true
 	}
 	return "", false
 }
 
-func reportCellStyle(value, key string) (string, text.Color, bool) {
+func reportCellStyle(value, key string) (string, string, bool) {
 	if key == "Authentication" || key == "Transport security" {
 		return securityStatusCellStyle(value)
 	}
 	switch {
 	case key == reportCredentialSource && strings.EqualFold(value, "password"):
-		return reportWarningColor, text.FgYellow, false
+		return reportWarningColor, tblx.ANSIYellow, false
 	case key == "Age" && value == "new":
-		return "#6b7280", text.FgHiBlack, false
+		return reportMutedColor, tblx.ANSIGrey, false
 	case strings.HasPrefix(value, "[FAIL] "):
-		return "#b91c1c", text.FgRed, false
+		return reportErrorColor, tblx.ANSIRed, false
 	case strings.HasPrefix(value, "[WARN] ") || strings.HasPrefix(value, "[SKIP] "):
-		return reportWarningColor, text.FgYellow, false
+		return reportWarningColor, tblx.ANSIYellow, false
 	case strings.HasPrefix(value, "[INFO] "):
-		return "#0891b2", text.FgCyan, false
+		return reportInfoColor, tblx.ANSICyan, false
 	default:
-		return "", text.FgCyan, false
+		return "", tblx.ANSICyan, false
 	}
 }
 
-func securityStatusCellStyle(value string) (string, text.Color, bool) {
+func securityStatusCellStyle(value string) (string, string, bool) {
 	switch {
 	case strings.Contains(value, "FAILED"):
-		return "#b91c1c", text.FgRed, false
+		return reportErrorColor, tblx.ANSIRed, false
 	case strings.HasPrefix(value, "WARNING:") || strings.Contains(value, "not independently confirmed") ||
 		strings.Contains(value, "not confirmed") || strings.Contains(value, "not presented"):
-		return reportWarningColor, text.FgYellow, false
+		return reportWarningColor, tblx.ANSIYellow, false
 	case strings.HasPrefix(value, "OK") || strings.Contains(value, "verified"):
-		return "#15803d", text.FgGreen, strings.HasPrefix(value, "OK")
+		return reportSuccessColor, tblx.ANSIGreen, strings.HasPrefix(value, "OK")
 	default:
-		return "#0891b2", text.FgCyan, false
+		return reportInfoColor, tblx.ANSICyan, false
 	}
 }
 
@@ -562,9 +678,9 @@ func (f *reportFormatter) formatDomain(value string) string {
 		result.WriteString(escape(value[last:match[0]]))
 		part := escape(value[match[0]:match[1]])
 		if format == reportHTML {
-			result.WriteString(`<span style="color:#6b7280">` + part + "</span>")
+			result.WriteString(`<span style="color:` + reportMutedColor + `">` + part + "</span>")
 		} else {
-			result.WriteString(text.FgHiBlack.EscapeSeq() + part + text.Reset.EscapeSeq())
+			result.WriteString(tblx.Grey(part))
 		}
 		last = match[1]
 	}

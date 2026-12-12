@@ -26,7 +26,7 @@ that produces no output token still requires an empty SMTP continuation; it
 must not terminate AUTH early. A final `535` is reported as an authentication
 failure, not as a QUIT failure.
 
-The report is written to stderr as a rounded go-pretty key/value table:
+The report is written to stderr as a rounded `tblx` key/value table:
 Hostname, Target relay (including port), AD domain, User, Mail (from),
 Cred source, Authentication method, SPN, Transport security,
 Authentication, and Total runtime. The method is currently `GSSAPI`; User,

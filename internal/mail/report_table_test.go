@@ -6,8 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jedib0t/go-pretty/v6/table"
-	"github.com/jedib0t/go-pretty/v6/text"
+	"github.com/otuschhoff/tblx"
 )
 
 const (
@@ -16,24 +15,37 @@ const (
 )
 
 func TestReportColumnInitializationPreservesStyles(t *testing.T) {
-	var expected table.ColumnConfig
-	expected.Number, expected.WidthMax = 2, 76
+	expected := reportColumnConfig{number: 2, widthMax: 76}
 	if got := reportColumn(2, 76); !reflect.DeepEqual(got, expected) {
 		t.Fatalf("default column changed: %#v", got)
 	}
 	wrapped := softWrappedReportColumn(2, 76)
-	if wrapped.WidthMaxEnforcer == nil {
+	if !wrapped.softWrap {
 		t.Fatal("soft wrapping is missing")
 	}
-	if got := wrapped.WidthMaxEnforcer("one two three", 5); got != "one  \ntwo  \nthree" {
+	if got := softWrapText("one two three", 5); got != "one\ntwo\nthree" {
 		t.Fatalf("soft wrapping changed: %q", got)
 	}
-	wrapped.WidthMaxEnforcer = nil
+	colored := tblx.ANSIRed + "one two three" + tblx.ANSIReset
+	wantColored := tblx.ANSIRed + "one" + tblx.ANSIReset + "\n" +
+		tblx.ANSIRed + "two" + tblx.ANSIReset + "\n" +
+		tblx.ANSIRed + "three" + tblx.ANSIReset
+	if got := softWrapText(colored, 5); got != wantColored {
+		t.Fatalf("colored soft wrapping = %q, want %q", got, wantColored)
+	}
+	multi := tblx.ANSIYellow + "alpha\nbeta" + tblx.ANSIReset
+	wantMulti := tblx.ANSIYellow + "alpha" + tblx.ANSIReset + "\n" + tblx.ANSIYellow + "beta" + tblx.ANSIReset
+	if got := softWrapText(multi, 20); got != wantMulti {
+		t.Fatalf("multiline ANSI soft wrapping = %q, want %q", got, wantMulti)
+	}
+	if got := softWrapText("short", 20); got != "short" {
+		t.Fatalf("short fast path changed: %q", got)
+	}
+	wrapped.softWrap = false
 	if !reflect.DeepEqual(wrapped, expected) {
 		t.Fatalf("soft wrapping changed unrelated defaults: %#v", wrapped)
 	}
-	expected.WidthMax = 0
-	expected.Align, expected.AlignHeader = text.AlignRight, text.AlignRight
+	expected = reportColumnConfig{number: 2, align: tblx.AlignRight, alignHeader: tblx.AlignRight}
 	if got := rightAlignedReportColumn(2); !reflect.DeepEqual(got, expected) {
 		t.Fatalf("right alignment changed unrelated defaults: %#v", got)
 	}
@@ -78,10 +90,9 @@ func TestEmptyReportTableDoesNotCompileDomain(_ *testing.T) {
 
 func TestReportTableIgnoresMissingNamedColumn(t *testing.T) {
 	var report reportTable
-	report.header = table.Row{"Label", "Content"}
-	report.rows = []table.Row{{"ordinary", tableFixtureValue}}
-	var missing table.ColumnConfig
-	missing.Name, missing.Align = "not a column", text.AlignRight
+	report.header = tblx.Row{"Label", "Content"}
+	report.rows = []tblx.Row{{"ordinary", tableFixtureValue}}
+	missing := reportColumnConfig{name: "not a column", align: tblx.AlignRight}
 	for _, mode := range []struct {
 		name   string
 		format reportFormat
@@ -94,7 +105,7 @@ func TestReportTableIgnoresMissingNamedColumn(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			report.configs = nil
 			want := report.render(mode.format, false, "")
-			report.configs = []table.ColumnConfig{missing}
+			report.configs = []reportColumnConfig{missing}
 			if got := report.render(mode.format, false, ""); got != want {
 				t.Fatalf("missing column changed rendering: %q, want %q", got, want)
 			}
@@ -104,7 +115,7 @@ func TestReportTableIgnoresMissingNamedColumn(t *testing.T) {
 
 func TestReportTableUnknownFormatRetainsUnwrappedRows(t *testing.T) {
 	var report reportTable
-	report.rows = []table.Row{{tableFixtureLabel, tableFixtureValue}}
+	report.rows = []tblx.Row{{tableFixtureLabel, tableFixtureValue}}
 	want := `<tr><th scope="row" style="text-align:left;vertical-align:top;padding:8px;` +
 		`border:1px solid #d1d5db;white-space:pre-wrap">label</th>` +
 		`<td style="text-align:left;vertical-align:top;padding:8px;` +
@@ -115,7 +126,7 @@ func TestReportTableUnknownFormatRetainsUnwrappedRows(t *testing.T) {
 }
 
 func TestReportTableBorderStyles(t *testing.T) {
-	report := reportTable{header: table.Row{"Key", "Value"}, rows: []table.Row{
+	report := reportTable{header: tblx.Row{"Key", "Value"}, rows: []tblx.Row{
 		{"Authentication", "OK"}, {"Hostname", "worker.corp.example"},
 	}}
 	for _, enabled := range []bool{false, true} {
@@ -139,84 +150,84 @@ func TestReportCellStylePrecedence(t *testing.T) {
 	const muted = "#6b7280"
 	for _, tt := range []struct {
 		name, key, value, shade string
-		ansi                    text.Color
+		ansi                    string
 		bold, monospace         bool
 	}{
 		{
 			name: "failure before warning and success", key: "Authentication", value: "OK FAILED WARNING: verified",
-			shade: failed, ansi: text.FgRed,
+			shade: failed, ansi: tblx.ANSIRed,
 		},
 		{
 			name: "failure escaping", key: "Transport security", value: "FAILED: <rejected&>",
-			shade: failed, ansi: text.FgRed,
+			shade: failed, ansi: tblx.ANSIRed,
 		},
 		{
 			name: "unconfirmed before OK", key: "Authentication", value: "OK (not confirmed)",
-			shade: warning, ansi: text.FgYellow,
+			shade: warning, ansi: tblx.ANSIYellow,
 		},
 		{
 			name: "warning before verified", key: "Transport security", value: "WARNING: verified",
-			shade: warning, ansi: text.FgYellow,
+			shade: warning, ansi: tblx.ANSIYellow,
 		},
 		{
 			name: "independent confirmation", key: "Authentication", value: "verified; not independently confirmed",
-			shade: warning, ansi: text.FgYellow,
+			shade: warning, ansi: tblx.ANSIYellow,
 		},
 		{
 			name: "presentation before OK", key: "Authentication", value: "OK (not presented)",
-			shade: warning, ansi: text.FgYellow,
+			shade: warning, ansi: tblx.ANSIYellow,
 		},
-		{name: "verified without bold", key: "Transport security", value: "verified", shade: success, ansi: text.FgGreen},
-		{name: "bold OK", key: "Authentication", value: "OK", shade: success, ansi: text.FgGreen, bold: true},
-		{name: "OK prefix retained", key: "Transport security", value: "OKAY", shade: success, ansi: text.FgGreen, bold: true},
-		{name: "unknown authentication", key: "Authentication", value: "pending", shade: info, ansi: text.FgCyan},
+		{name: "verified without bold", key: "Transport security", value: "verified", shade: success, ansi: tblx.ANSIGreen},
+		{name: "bold OK", key: "Authentication", value: "OK", shade: success, ansi: tblx.ANSIGreen, bold: true},
+		{name: "OK prefix retained", key: "Transport security", value: "OKAY", shade: success, ansi: tblx.ANSIGreen, bold: true},
+		{name: "unknown authentication", key: "Authentication", value: "pending", shade: info, ansi: tblx.ANSICyan},
 		{
 			name: "failure match remains case-sensitive", key: "Authentication", value: "failed: rejected",
-			shade: info, ansi: text.FgCyan,
+			shade: info, ansi: tblx.ANSICyan,
 		},
 		{
 			name: "verification match remains case-sensitive", key: "Authentication", value: "VERIFIED",
-			shade: info, ansi: text.FgCyan,
+			shade: info, ansi: tblx.ANSICyan,
 		},
 		{
 			name: "authentication before failure prefix", key: "Authentication", value: "[FAIL] rejected",
-			shade: info, ansi: text.FgCyan,
+			shade: info, ansi: tblx.ANSICyan,
 		},
 		{
 			name: "authentication before warning prefix", key: "Authentication", value: "[WARN] check",
-			shade: info, ansi: text.FgCyan,
+			shade: info, ansi: tblx.ANSICyan,
 		},
 		{
 			name: "password warning", key: reportCredentialSource, value: "password",
-			shade: warning, ansi: text.FgYellow, monospace: true,
+			shade: warning, ansi: tblx.ANSIYellow, monospace: true,
 		},
 		{
 			name: "password match is case-insensitive", key: reportCredentialSource, value: "PaSsWoRd",
-			shade: warning, ansi: text.FgYellow, monospace: true,
+			shade: warning, ansi: tblx.ANSIYellow, monospace: true,
 		},
-		{name: "new age", key: "Age", value: "new", shade: muted, ansi: text.FgHiBlack},
+		{name: "new age", key: "Age", value: "new", shade: muted, ansi: tblx.ANSIGrey},
 		{name: "age remains case-sensitive", key: "Age", value: "NEW"},
-		{name: "failure prefix", key: reportProperty, value: "[FAIL] rejected", shade: failed, ansi: text.FgRed},
-		{name: "warning prefix", key: reportProperty, value: "[WARN] check", shade: warning, ansi: text.FgYellow},
-		{name: "skip prefix", key: reportProperty, value: "[SKIP] check", shade: warning, ansi: text.FgYellow},
-		{name: "info prefix", key: reportProperty, value: "[INFO] note", shade: info, ansi: text.FgCyan},
+		{name: "failure prefix", key: reportProperty, value: "[FAIL] rejected", shade: failed, ansi: tblx.ANSIRed},
+		{name: "warning prefix", key: reportProperty, value: "[WARN] check", shade: warning, ansi: tblx.ANSIYellow},
+		{name: "skip prefix", key: reportProperty, value: "[SKIP] check", shade: warning, ansi: tblx.ANSIYellow},
+		{name: "info prefix", key: reportProperty, value: "[INFO] note", shade: info, ansi: tblx.ANSICyan},
 		{name: "ordinary value", key: reportProperty, value: "ordinary"},
 		{name: "unrecognized status", key: reportProperty, value: "[OK] accepted"},
 		{
 			name: "deferred technical wrapping", key: "Subject", value: "[FAIL] rejected",
-			shade: failed, ansi: text.FgRed, monospace: true,
+			shade: failed, ansi: tblx.ANSIRed, monospace: true,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			htmlValue, ansiValue := htmlpkg.EscapeString(tt.value), tt.value
 			if tt.shade != "" {
 				htmlValue = `<span style="color:` + tt.shade + `">` + htmlValue + "</span>"
-				ansiValue = tt.ansi.EscapeSeq() + tt.value + text.Reset.EscapeSeq()
+				ansiValue = tt.ansi + tt.value + tblx.ANSIReset
 			}
 			if tt.bold {
 				htmlValue = `<strong style="color:` + tt.shade + `">OK</strong>` +
 					htmlpkg.EscapeString(strings.TrimPrefix(tt.value, "OK"))
-				ansiValue = text.Bold.EscapeSeq() + tt.ansi.EscapeSeq() + "OK" + text.Reset.EscapeSeq() +
+				ansiValue = tblx.ANSIBold + tt.ansi + "OK" + tblx.ANSIReset +
 					strings.TrimPrefix(tt.value, "OK")
 			}
 			if tt.monospace {
@@ -391,7 +402,7 @@ func TestTechnicalHTMLCellsAndEmbeddedNames(t *testing.T) {
 		!strings.Contains(got, htmlMonospace("TLS1.3")) || strings.Contains(got, "<smtp>") {
 		t.Fatalf("CN, TLS escaping or green OK lost: %s", got)
 	}
-	report := reportTable{header: table.Row{"Property", "Cryptography"}, rows: []table.Row{{"Cipher suite", "TLS_AES_128_GCM_SHA256"}}}
+	report := reportTable{header: tblx.Row{"Property", "Cryptography"}, rows: []tblx.Row{{"Cipher suite", "TLS_AES_128_GCM_SHA256"}}}
 	if !strings.Contains(report.render(reportHTML, false, ""), htmlMonospace("TLS_AES_128_GCM_SHA256")) {
 		t.Fatal("technical property metadata was not propagated by table rendering")
 	}
@@ -400,62 +411,62 @@ func TestTechnicalHTMLCellsAndEmbeddedNames(t *testing.T) {
 func TestNumericColumnClassificationBoundaries(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
-		header table.Row
-		rows   []table.Row
+		header tblx.Row
+		rows   []tblx.Row
 		want   []bool
 	}{
 		{name: "empty table returns a nonnil slice", want: []bool{}},
-		{name: "empty header returns a nonnil slice", header: table.Row{}, want: []bool{}},
-		{name: "header without observations", header: table.Row{"Count", "Value"}, want: []bool{false, false}},
+		{name: "empty header returns a nonnil slice", header: tblx.Row{}, want: []bool{}},
+		{name: "header without observations", header: tblx.Row{"Count", "Value"}, want: []bool{false, false}},
 		{
-			name: "rows wider than header", header: table.Row{"Count"},
-			rows: []table.Row{{"1", "label", "2ms"}}, want: []bool{true, false, true},
+			name: "rows wider than header", header: tblx.Row{"Count"},
+			rows: []tblx.Row{{"1", "label", "2ms"}}, want: []bool{true, false, true},
 		},
 		{
-			name: "header wider than rows", header: table.Row{"Count", "Missing"},
-			rows: []table.Row{{"1"}}, want: []bool{true, false},
+			name: "header wider than rows", header: tblx.Row{"Count", "Missing"},
+			rows: []tblx.Row{{"1"}}, want: []bool{true, false},
 		},
-		{name: "strict majority", rows: []table.Row{{"1"}, {"label"}, {"2"}}, want: []bool{true}},
-		{name: "tie stays textual", rows: []table.Row{{"1"}, {"label"}}, want: []bool{false}},
-		{name: "missing cells count as labels", rows: []table.Row{{"1"}, {}}, want: []bool{false}},
-		{name: "neutral cells do not vote", rows: []table.Row{{"1"}, {""}, {" - "}, {"  "}}, want: []bool{true}},
-		{name: "only neutral cells", rows: []table.Row{{""}, {"-"}, {" "}}, want: []bool{false}},
+		{name: "strict majority", rows: []tblx.Row{{"1"}, {"label"}, {"2"}}, want: []bool{true}},
+		{name: "tie stays textual", rows: []tblx.Row{{"1"}, {"label"}}, want: []bool{false}},
+		{name: "missing cells count as labels", rows: []tblx.Row{{"1"}, {}}, want: []bool{false}},
+		{name: "neutral cells do not vote", rows: []tblx.Row{{"1"}, {""}, {" - "}, {"  "}}, want: []bool{true}},
+		{name: "only neutral cells", rows: []tblx.Row{{""}, {"-"}, {" "}}, want: []bool{false}},
 		{
-			name: "missing differs from neutral", header: table.Row{"Neutral", "Missing"},
-			rows: []table.Row{{"1", "1"}, {""}}, want: []bool{true, false},
+			name: "missing differs from neutral", header: tblx.Row{"Neutral", "Missing"},
+			rows: []tblx.Row{{"1", "1"}, {""}}, want: []bool{true, false},
 		},
 		{
-			name: "finite number syntax", rows: []table.Row{{"42", "-3.5", "+1e3", "0x1p+2", " 12 "}},
+			name: "finite number syntax", rows: []tblx.Row{{"42", "-3.5", "+1e3", "0x1p+2", " 12 "}},
 			want: []bool{true, true, true, true, true},
 		},
-		{name: "non-string values", rows: []table.Row{{17, true, nil}}, want: []bool{true, false, false}},
+		{name: "non-string values", rows: []tblx.Row{{17, true, nil}}, want: []bool{true, false, false}},
 		{
-			name: "strength syntax", rows: []table.Row{{"~128bit", "256bit", "~128", "~", "128BIT"}},
+			name: "strength syntax", rows: []tblx.Row{{"~128bit", "256bit", "~128", "~", "128BIT"}},
 			want: []bool{true, true, true, false, false},
 		},
 		{
-			name: "nonfinite and overflow", rows: []table.Row{{"NaN", "Inf", "+Inf", "-Inf", "1e309"}},
+			name: "nonfinite and overflow", rows: []tblx.Row{{"NaN", "Inf", "+Inf", "-Inf", "1e309"}},
 			want: []bool{false, false, false, false, false},
 		},
 		{
-			name: "Go durations", rows: []table.Row{{"1h2m", "-500us", "+30.0s", "0"}},
+			name: "Go durations", rows: []tblx.Row{{"1h2m", "-500us", "+30.0s", "0"}},
 			want: []bool{true, true, true, true},
 		},
 		{
-			name: "human durations", rows: []table.Row{{"1 day", "+69 days", "+<1 minute", "Starts in 2 hours"}},
+			name: "human durations", rows: []tblx.Row{{"1 day", "+69 days", "+<1 minute", "Starts in 2 hours"}},
 			want: []bool{true, true, true, true},
 		},
 		{
 			name: "relative normalization order",
-			rows: []table.Row{{"Expired 1 minute ago", "Expired 10.0ms ago", "Starts in Expired 1 day ago", "1 day ago"}},
+			rows: []tblx.Row{{"Expired 1 minute ago", "Expired 10.0ms ago", "Starts in Expired 1 day ago", "1 day ago"}},
 			want: []bool{true, true, true, true},
 		},
 		{
-			name: "malformed units stay textual", rows: []table.Row{{"1 fortnight", "~1s", "1msbit", "1  day", "1 day junk"}},
+			name: "malformed units stay textual", rows: []tblx.Row{{"1 fortnight", "~1s", "1msbit", "1  day", "1 day junk"}},
 			want: []bool{false, false, false, false, false},
 		},
 		{
-			name: "unavailable stays textual", rows: []table.Row{{"Unavailable", "Not reached", "metadata"}},
+			name: "unavailable stays textual", rows: []tblx.Row{{"Unavailable", "Not reached", "metadata"}},
 			want: []bool{false, false, false},
 		},
 	} {
@@ -471,77 +482,77 @@ func TestNumericColumnClassificationBoundaries(t *testing.T) {
 func TestReportCellKeyBoundaries(t *testing.T) {
 	for _, tt := range []struct {
 		name, date, want string
-		header, row      table.Row
+		header, row      tblx.Row
 		column           int
 	}{
 		{name: "nil header property", want: reportProperty},
-		{name: "empty header is not nil", header: table.Row{}},
-		{name: "nil header value uses row label", row: table.Row{"Subject"}, column: 1, want: "Subject"},
-		{name: "empty header has no label fallback", header: table.Row{}, column: 1},
+		{name: "empty header is not nil", header: tblx.Row{}},
+		{name: "nil header value uses row label", row: tblx.Row{"Subject"}, column: 1, want: "Subject"},
+		{name: "empty header has no label fallback", header: tblx.Row{}, column: 1},
 		{
-			name: "property header uses row label", header: table.Row{reportProperty, "Value"},
-			row: table.Row{"Authentication", "OK"}, column: 1, want: "Authentication",
+			name: "property header uses row label", header: tblx.Row{reportProperty, "Value"},
+			row: tblx.Row{"Authentication", "OK"}, column: 1, want: "Authentication",
 		},
 		{
-			name: "property fallback precedes column bounds", header: table.Row{reportProperty},
-			row: table.Row{"Subject"}, column: 1, want: "Subject",
+			name: "property fallback precedes column bounds", header: tblx.Row{reportProperty},
+			row: tblx.Row{"Subject"}, column: 1, want: "Subject",
 		},
 		{
-			name: "ordinary header uses column label", header: table.Row{"Name", "Value"},
-			row: table.Row{"Subject", "value"}, column: 1, want: "Value",
+			name: "ordinary header uses column label", header: tblx.Row{"Name", "Value"},
+			row: tblx.Row{"Subject", "value"}, column: 1, want: "Value",
 		},
-		{name: "non-string header", header: table.Row{42}, want: "42"},
-		{name: "column beyond header", header: table.Row{"Name"}, column: 2},
+		{name: "non-string header", header: tblx.Row{42}, want: "42"},
+		{name: "column beyond header", header: tblx.Row{"Name"}, column: 2},
 		{name: "nil header beyond property pair", column: 2},
 		{
-			name: "same day wins over month and year", header: table.Row{reportValidityStart},
-			row: table.Row{"2034-06-15 13:00"}, date: "2034-06-15", want: currentDayDateKey,
+			name: "same day wins over month and year", header: tblx.Row{reportValidityStart},
+			row: tblx.Row{"2034-06-15 13:00"}, date: "2034-06-15", want: currentDayDateKey,
 		},
 		{
-			name: "end date also uses calendar keys", header: table.Row{reportValidityEnd},
-			row: table.Row{"2034-06-15"}, date: "2034-06-15", want: currentDayDateKey,
+			name: "end date also uses calendar keys", header: tblx.Row{reportValidityEnd},
+			row: tblx.Row{"2034-06-15"}, date: "2034-06-15", want: currentDayDateKey,
 		},
 		{
-			name: "same month wins over year", header: table.Row{reportValidityStart},
-			row: table.Row{"2034-06-16"}, date: "2034-06-15", want: currentMonthDateKey,
+			name: "same month wins over year", header: tblx.Row{reportValidityStart},
+			row: tblx.Row{"2034-06-16"}, date: "2034-06-15", want: currentMonthDateKey,
 		},
 		{
-			name: "same year", header: table.Row{reportValidityEnd},
-			row: table.Row{"2034-01-01"}, date: "2034-06-15", want: currentYearDateKey,
+			name: "same year", header: tblx.Row{reportValidityEnd},
+			row: tblx.Row{"2034-01-01"}, date: "2034-06-15", want: currentYearDateKey,
 		},
 		{
-			name: "other year retains validity header", header: table.Row{reportValidityStart},
-			row: table.Row{"2033-06-15"}, date: "2034-06-15", want: reportValidityStart,
+			name: "other year retains validity header", header: tblx.Row{reportValidityStart},
+			row: tblx.Row{"2033-06-15"}, date: "2034-06-15", want: reportValidityStart,
 		},
 		{
-			name: "unavailable retains validity header", header: table.Row{reportValidityStart},
-			row: table.Row{"Unavailable"}, date: "2034-06-15", want: reportValidityStart,
+			name: "unavailable retains validity header", header: tblx.Row{reportValidityStart},
+			row: tblx.Row{"Unavailable"}, date: "2034-06-15", want: reportValidityStart,
 		},
 		{
-			name: "empty value retains validity header", header: table.Row{reportValidityEnd},
-			row: table.Row{""}, date: "2034-06-15", want: reportValidityEnd,
+			name: "empty value retains validity header", header: tblx.Row{reportValidityEnd},
+			row: tblx.Row{""}, date: "2034-06-15", want: reportValidityEnd,
 		},
 		{
-			name: "partial month prefix remains a prefix match", header: table.Row{reportValidityStart},
-			row: table.Row{"2034-06-"}, date: "2034-06-15", want: currentMonthDateKey,
+			name: "partial month prefix remains a prefix match", header: tblx.Row{reportValidityStart},
+			row: tblx.Row{"2034-06-"}, date: "2034-06-15", want: currentMonthDateKey,
 		},
 		{
-			name: "partial year prefix remains a prefix match", header: table.Row{reportValidityStart},
-			row: table.Row{"2034-"}, date: "2034-06-15", want: currentYearDateKey,
+			name: "partial year prefix remains a prefix match", header: tblx.Row{reportValidityStart},
+			row: tblx.Row{"2034-"}, date: "2034-06-15", want: currentYearDateKey,
 		},
 		{
-			name: "short reference does not read row", header: table.Row{reportValidityStart},
+			name: "short reference does not read row", header: tblx.Row{reportValidityStart},
 			date: "2034-06-1", want: reportValidityStart,
 		},
 		{
-			name: "long reference does not read row", header: table.Row{reportValidityEnd},
+			name: "long reference does not read row", header: tblx.Row{reportValidityEnd},
 			date: "2034-06-150", want: reportValidityEnd,
 		},
-		{name: "missing reference does not read row", header: table.Row{reportValidityStart}, want: reportValidityStart},
-		{name: "ordinary key does not read row", header: table.Row{"Name"}, date: "2034-06-15", want: "Name"},
+		{name: "missing reference does not read row", header: tblx.Row{reportValidityStart}, want: reportValidityStart},
+		{name: "ordinary key does not read row", header: tblx.Row{"Name"}, date: "2034-06-15", want: "Name"},
 		{
-			name: "property fallback precedes validity header", header: table.Row{reportProperty, reportValidityEnd},
-			row: table.Row{reportUser, "2034-06-15"}, column: 1, date: "2034-06-15", want: reportUser,
+			name: "property fallback precedes validity header", header: tblx.Row{reportProperty, reportValidityEnd},
+			row: tblx.Row{reportUser, "2034-06-15"}, column: 1, date: "2034-06-15", want: reportUser,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -555,13 +566,13 @@ func TestReportCellKeyBoundaries(t *testing.T) {
 
 func TestNumericColumnAlignment(t *testing.T) {
 	report := reportTable{
-		header: table.Row{"Name", "Replies", "Response", "Mixed", "Missing"},
-		rows: []table.Row{
+		header: tblx.Row{"Name", "Replies", "Response", "Mixed", "Missing"},
+		rows: []tblx.Row{
 			{"one", "2", "7ms", "5", "-"},
 			{"two", "-", "-", "label", "-"},
 			{"three", "12", "100ms", "6", "-"},
 		},
-		configs: []table.ColumnConfig{{Number: 2, WidthMin: 8}},
+		configs: []reportColumnConfig{{number: 2, widthMin: 8}},
 	}
 	if got, want := report.numericColumns(), []bool{false, true, true, true, false}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("numeric columns=%v, want %v", got, want)
@@ -581,7 +592,7 @@ func TestNumericColumnAlignment(t *testing.T) {
 	if !strings.Contains(terminal, "│        2 │") || !strings.Contains(terminal, "│      7ms │") {
 		t.Fatalf("numeric cells not right aligned / width config lost:\n%s", terminal)
 	}
-	if report.configs[0].Align != 0 {
+	if report.configs[0].align != 0 {
 		t.Fatal("rendering mutated caller's column configs")
 	}
 }
@@ -602,9 +613,9 @@ func TestNumericColumnMajorityAndUnits(t *testing.T) {
 		{"non-finite", []string{"NaN", "Inf", "-Inf"}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			report := reportTable{header: table.Row{"Value"}}
+			report := reportTable{header: tblx.Row{"Value"}}
 			for _, value := range test.values {
-				report.rows = append(report.rows, table.Row{value})
+				report.rows = append(report.rows, tblx.Row{value})
 			}
 			if got := report.numericColumns()[0]; got != test.want {
 				t.Errorf("got right-aligned=%v, want %v", got, test.want)
@@ -615,19 +626,19 @@ func TestNumericColumnMajorityAndUnits(t *testing.T) {
 
 func TestExplicitSecurityColumnAlignmentInTerminalAndHTML(t *testing.T) {
 	report := reportTable{
-		header: table.Row{"NIST strength", "Age", "Remaining", "Details"},
-		rows: []table.Row{
+		header: tblx.Row{"NIST strength", "Age", "Remaining", "Details"},
+		rows: []tblx.Row{
 			{"~128bit", "1 day", "+69 days", "metadata"},
 			{"Unavailable", "Unavailable", "Unavailable", "metadata"},
 			{"Unavailable", "Unavailable", "Unavailable", "metadata"},
 		},
-		configs: []table.ColumnConfig{
-			{Name: "NIST strength", WidthMin: 20, Align: text.AlignRight, AlignHeader: text.AlignRight},
-			{Number: 2, WidthMin: 20, Align: text.AlignRight, AlignHeader: text.AlignRight},
-			{Number: 3, WidthMin: 20, Align: text.AlignRight, AlignHeader: text.AlignRight},
+		configs: []reportColumnConfig{
+			{name: "NIST strength", widthMin: 20, align: tblx.AlignRight, alignHeader: tblx.AlignRight},
+			{number: 2, widthMin: 20, align: tblx.AlignRight, alignHeader: tblx.AlignRight},
+			{number: 3, widthMin: 20, align: tblx.AlignRight, alignHeader: tblx.AlignRight},
 		},
 	}
-	original := append([]table.ColumnConfig(nil), report.configs...)
+	original := append([]reportColumnConfig(nil), report.configs...)
 	html := report.render(reportHTML, false, "")
 	for _, label := range []string{"NIST strength", "Age", "Remaining"} {
 		want := `text-align:right;padding:8px;border:1px solid #d1d5db;background:#f3f4f6">` + label

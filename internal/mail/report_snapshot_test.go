@@ -10,11 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jedib0t/go-pretty/v6/table"
-
 	"github.com/otuschhoff/adbind/ad/discovery"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/observe"
+	"github.com/otuschhoff/tblx"
 )
 
 func TestReportTablesRemainReusableAcrossFormats(t *testing.T) {
@@ -47,8 +46,8 @@ func TestReportSnapshotOwnsAllRenderingState(t *testing.T) {
 	report := testMessageBenchmarkFixture(10, true)
 	report.color, report.testMail, report.passwordPrompted = true, true, true
 	report.promptDuration = time.Millisecond
-	report.tlsDetails = []table.Row{{"Subject", "original subject"}}
-	report.tlsCrypto = []table.Row{{"Certificate key", "Ed25519", "~128bit"}}
+	report.tlsDetails = []tblx.Row{{"Subject", "original subject"}}
+	report.tlsCrypto = []tblx.Row{{"Certificate key", "Ed25519", "~128bit"}}
 	report.tlsValidity = []certificateValidity{{"certificate", fixtureEpoch, fixtureEpoch.Add(time.Hour)}}
 	report.tlsStrength, report.tlsStrengthReason = 128, "original reason"
 	report.authentication.ClientCertificate = &CertificateInfo{Subject: "original client", PublicKey: "Ed25519", ClassicalKeyStrength: 128}
@@ -142,7 +141,7 @@ func TestReportObserversProgressAfterSnapshotCapture(t *testing.T) {
 		t.Run(map[bool]string{false: "testmail", true: "terminal"}[final], func(t *testing.T) {
 			report := testMessageBenchmarkFixture(10, true)
 			gate := &snapshotRenderGate{entered: make(chan struct{}), resume: make(chan struct{})}
-			report.tlsDetails = []table.Row{{"Status", gate}}
+			report.tlsDetails = []tblx.Row{{"Status", gate}}
 			var workers sync.WaitGroup
 			t.Cleanup(func() { gate.unblock(); workers.Wait() })
 			type result struct {
@@ -199,7 +198,7 @@ func TestTestMessageRetainsOutputFailureDuringRendering(t *testing.T) {
 	writer := &callbackReportWriter{report: report, fail: true}
 	report.output = writer
 	gate := &snapshotRenderGate{entered: make(chan struct{}), resume: make(chan struct{})}
-	report.tlsDetails = []table.Row{{"Status", gate}}
+	report.tlsDetails = []tblx.Row{{"Status", gate}}
 	var workers sync.WaitGroup
 	t.Cleanup(func() { gate.unblock(); workers.Wait() })
 	result := make(chan error, 1)

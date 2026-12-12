@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jedib0t/go-pretty/v6/text"
+	"github.com/otuschhoff/tblx"
 )
 
 func TestCredentialPathFormattingAndReportOrder(t *testing.T) {
@@ -49,7 +49,7 @@ func TestPasswordCredentialSourceYellow(t *testing.T) {
 			got := formatReportCell(value, "Cred source", reportTerminal, color, "")
 			want := value
 			if color {
-				want = text.FgYellow.EscapeSeq() + value + text.Reset.EscapeSeq()
+				want = tblx.Yellow(value)
 			}
 			if got != want {
 				t.Errorf("color=%t password source=%q, want %q", color, got, want)
@@ -99,7 +99,7 @@ func TestCredentialPathColor(t *testing.T) {
 			got := formatReportCell(value, "Cred source", reportTerminal, color, "corp.example")
 			want := value
 			if color {
-				want = source + " " + text.FgHiBlack.EscapeSeq() + "(" + path + ")" + text.Reset.EscapeSeq()
+				want = source + " " + tblx.Grey("("+path+")")
 			}
 			if got != want {
 				t.Errorf("source=%s color=%v: got %q, want %q", source, color, got, want)

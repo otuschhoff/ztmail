@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/jedib0t/go-pretty/v6/table"
+	"github.com/otuschhoff/tblx"
 )
 
 func (r *TestReport) certificateAuthentication() bool {
@@ -24,7 +24,7 @@ func (r *TestReport) authenticationTable() reportTable {
 			trust += "; leaf expiry waived"
 		}
 	}
-	rows := []table.Row{
+	rows := []tblx.Row{
 		{reportAuthMethod, string(auth.Method)},
 		{"TLS established", strconv.FormatBool(auth.TLSEstablished)},
 		{"Client certificate requested", strconv.FormatBool(auth.ClientCertificateRequested)},
@@ -49,20 +49,20 @@ func (r *TestReport) authenticationTable() reportTable {
 	if cert := auth.ClientCertificate; cert != nil {
 		rows = append(
 			rows,
-			table.Row{"Client certificate subject", cert.Subject},
-			table.Row{"Client certificate issuer", cert.Issuer},
-			table.Row{"Client certificate SHA256", cert.SHA256},
-			table.Row{reportClientKey, cert.PublicKey},
-			table.Row{"Client certificate signature", cert.SignatureAlgorithm},
-			table.Row{
+			tblx.Row{"Client certificate subject", cert.Subject},
+			tblx.Row{"Client certificate issuer", cert.Issuer},
+			tblx.Row{"Client certificate SHA256", cert.SHA256},
+			tblx.Row{reportClientKey, cert.PublicKey},
+			tblx.Row{"Client certificate signature", cert.SignatureAlgorithm},
+			tblx.Row{
 				"Client certificate provenance",
 				"Local configured leaf metadata; not proof of relay-side certificate verification or identity mapping",
 			},
 		)
 	}
 	return reportTable{
-		header: table.Row{reportProperty, "Details"}, rows: rows,
-		configs:        []table.ColumnConfig{reportColumn(reportDetailColumn, reportDetailWidth)},
+		header: tblx.Row{reportProperty, "Details"}, rows: rows,
+		configs:        []reportColumnConfig{reportColumn(reportDetailColumn, reportDetailWidth)},
 		currentDateUTC: "",
 	}
 }

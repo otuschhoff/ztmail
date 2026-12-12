@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jedib0t/go-pretty/v6/table"
+	"github.com/otuschhoff/tblx"
 )
 
 func domainBenchmarkFixture(fragments int) string {
@@ -57,7 +57,7 @@ func BenchmarkReportTableRender(b *testing.B) {
 		for _, mode := range domainBenchmarkFormats {
 			b.Run(fmt.Sprintf("%s/fragments=%d", mode.name, fragments), func(b *testing.B) {
 				value := domainBenchmarkFixture(fragments)
-				report := reportTable{header: table.Row{"Step", "Replies"}, rows: []table.Row{{value, "12"}}}
+				report := reportTable{header: tblx.Row{"Step", "Replies"}, rows: []tblx.Row{{value, "12"}}}
 				b.ReportAllocs()
 				for b.Loop() {
 					result := report.render(mode.format, mode.color, "corp.example")
@@ -98,7 +98,7 @@ func TestBenchmarkDomainFixture(t *testing.T) {
 			}
 			for _, mode := range domainBenchmarkFormats {
 				t.Run(mode.name, func(t *testing.T) {
-					report := reportTable{header: table.Row{"Step", "Replies"}, rows: []table.Row{{value, "12"}}}
+					report := reportTable{header: tblx.Row{"Step", "Replies"}, rows: []tblx.Row{{value, "12"}}}
 					result := report.render(mode.format, mode.color, "corp.example")
 					if !strings.Contains(strings.ToLower(result), "step") || !strings.Contains(result, "12") {
 						t.Fatal("table lost headers or numeric cell")

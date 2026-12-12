@@ -5,6 +5,23 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-12
+
+### Changed
+
+- Migrate diagnostic report table rendering and ANSI cell styling from direct
+  `github.com/jedib0t/go-pretty/v6` imports to `github.com/otuschhoff/tblx`
+  `v0.4.0`:
+  - Replace `table.NewWriter()` rendering and `go-pretty/v6/text` color helpers
+    in `internal/mail/report_table.go` with `tblx.Table`, `tblx.Row`,
+    `tblx.Column`, `tblx/cli.Render`, and `tblx` SGR constants/helpers.
+  - Add ANSI-aware word-boundary soft wrapping (`softWrapText`) that preserves
+    active SGR styling across wrapped continuation lines with a zero-allocation
+    fast path for non-wrapping cells.
+  - Migrate all report builders, test fixtures, and `docs/diagnostics.md` away
+    from direct `go-pretty` usage and remove `github.com/jedib0t/go-pretty/v6`
+    from direct dependencies in `go.mod`.
+
 ## [0.5.3] - 2026-12-12
 
 ### Changed

@@ -7,9 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jedib0t/go-pretty/v6/table"
-
 	"github.com/otuschhoff/adbind/ad/adtls"
+	"github.com/otuschhoff/tblx"
 )
 
 func overallTLSStrength(state tls.ConnectionState) (int, string) {
@@ -48,14 +47,14 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 		return
 	}
 	now := time.Now()
-	rows := []table.Row{
+	rows := []tblx.Row{
 		{"TLS version", tls.VersionName(state.Version)},
 	}
-	cryptoRows := []table.Row{
+	cryptoRows := []tblx.Row{
 		{"Cipher suite", tls.CipherSuiteName(state.CipherSuite), equivalentStrength(adtls.CipherStrength(state.CipherSuite))},
 	}
 	exchange, bits := adtls.KeyExchangeStrength(state)
-	cryptoRows = append(cryptoRows, table.Row{"Key exchange", exchange, equivalentStrength(bits)})
+	cryptoRows = append(cryptoRows, tblx.Row{"Key exchange", exchange, equivalentStrength(bits)})
 	if len(state.PeerCertificates) > 0 {
 		cert := state.PeerCertificates[0]
 		key, bits := adtls.PublicKeyStrength(cert.PublicKey)
@@ -64,22 +63,22 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 			names = append(names, address.String())
 		}
 		rows = append(rows,
-			table.Row{"Subject", cert.Subject.String()},
-			table.Row{"Issuer", cert.Issuer.String()},
-			table.Row{"Subject alternative names", strings.Join(names, ", ")},
+			tblx.Row{"Subject", cert.Subject.String()},
+			tblx.Row{"Issuer", cert.Issuer.String()},
+			tblx.Row{"Subject alternative names", strings.Join(names, ", ")},
 		)
 		cryptoRows = append(cryptoRows,
-			table.Row{"Certificate key", key, equivalentStrength(bits)},
-			table.Row{"Certificate signature", cert.SignatureAlgorithm.String(), "-"},
+			tblx.Row{"Certificate key", key, equivalentStrength(bits)},
+			tblx.Row{"Certificate signature", cert.SignatureAlgorithm.String(), "-"},
 		)
 	} else {
-		rows = append(rows, table.Row{"Certificate", reportUnavailable})
+		rows = append(rows, tblx.Row{"Certificate", reportUnavailable})
 	}
 	assessment := adtls.AssessTLSStrength(state)
 	chain := verifiedChainBits(state, assessment)
 	cryptoRows = append(
 		cryptoRows,
-		table.Row{
+		tblx.Row{
 			"Verified certificate chain",
 			"Weakest verified certificate key/signature",
 			equivalentStrength(chain),
@@ -88,10 +87,10 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 	overall, reason := overallTLSStrength(state)
 	cryptoRows = append(
 		cryptoRows,
-		table.Row{"TLS overall strength", "Weakest observable TLS component", equivalentStrength(overall)},
+		tblx.Row{"TLS overall strength", "Weakest observable TLS component", equivalentStrength(overall)},
 	)
 	if reason != "" {
-		cryptoRows = append(cryptoRows, table.Row{"TLS estimate limitation", reason, "-"})
+		cryptoRows = append(cryptoRows, tblx.Row{"TLS estimate limitation", reason, "-"})
 	}
 	validity := tlsCertificateValidity(state)
 	r.mu.Lock()
@@ -139,11 +138,11 @@ func (r *TestReport) tlsDetailsTable() reportTable {
 		if status == "" {
 			status = "TLS not established / unavailable"
 		}
-		rows = []table.Row{{"Status", status}}
+		rows = []tblx.Row{{"Status", status}}
 	}
 	return reportTable{
-		header: table.Row{reportProperty, "Details"},
-		rows:   rows, configs: []table.ColumnConfig{
+		header: tblx.Row{reportProperty, "Details"},
+		rows:   rows, configs: []reportColumnConfig{
 			reportColumn(reportDetailColumn, reportDetailWidth),
 		},
 

@@ -4,9 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jedib0t/go-pretty/v6/table"
-
 	"github.com/otuschhoff/adbind/ad/kerberos"
+	"github.com/otuschhoff/tblx"
 )
 
 type certificateValidity struct {
@@ -92,9 +91,9 @@ func hasSSPIContext(metadata kerberos.TicketMetadata) bool {
 }
 
 func (r *TestReport) cryptoTable() reportTable {
-	rows := append([]table.Row(nil), r.tlsCrypto...)
+	rows := append([]tblx.Row(nil), r.tlsCrypto...)
 	if len(rows) == 0 {
-		rows = append(rows, table.Row{"TLS cryptography", "TLS not established / unavailable", reportUnavailable})
+		rows = append(rows, tblx.Row{"TLS cryptography", "TLS not established / unavailable", reportUnavailable})
 	}
 	if r.certificateAuthentication() {
 		return r.certificateCryptoTable(rows)
@@ -103,14 +102,14 @@ func (r *TestReport) cryptoTable() reportTable {
 	ticketBits, ticketRating := enctypeStrength(metadata.TicketEncryption)
 	sessionBits, sessionRating := enctypeStrength(metadata.SessionKey)
 	rows = append(rows,
-		table.Row{reportTicketEncryption, enctypeDetails(metadata.TicketEncryption), ticketRating},
-		table.Row{reportSessionKey, enctypeDetails(metadata.SessionKey), sessionRating},
+		tblx.Row{reportTicketEncryption, enctypeDetails(metadata.TicketEncryption), ticketRating},
+		tblx.Row{reportSessionKey, enctypeDetails(metadata.SessionKey), sessionRating},
 	)
 	ticketStrength := 0
 	if ticketBits > 0 && sessionBits > 0 {
 		ticketStrength = min(ticketBits, sessionBits)
 	}
-	rows = append(rows, table.Row{
+	rows = append(rows, tblx.Row{
 		"Kerberos ticket strength",
 		metadataValue(
 			metadata.Service,
@@ -120,7 +119,7 @@ func (r *TestReport) cryptoTable() reportTable {
 		equivalentStrength(ticketStrength),
 	})
 	if hasSSPIContext(metadata) {
-		rows = append(rows, table.Row{
+		rows = append(rows, tblx.Row{
 			"SSPI context protection",
 			fmt.Sprintf(
 				"%s; Windows ALG_ID=%s; encoded key=%s",
@@ -139,7 +138,7 @@ func (r *TestReport) cryptoTable() reportTable {
 	}
 	rows = append(
 		rows,
-		table.Row{
+		tblx.Row{
 			"Overall strength",
 			"Weakest supported TLS and Kerberos encryption-key component",
 			equivalentStrength(overall),
@@ -153,11 +152,11 @@ func (r *TestReport) cryptoTable() reportTable {
 				reason = "TLS strength unavailable"
 			}
 		}
-		rows = append(rows, table.Row{"Overall estimate limitation", reason, "-"})
+		rows = append(rows, tblx.Row{"Overall estimate limitation", reason, "-"})
 	}
 	return reportTable{
-		header: table.Row{reportProperty, "Cryptography", "NIST strength"}, rows: rows,
-		configs: []table.ColumnConfig{
+		header: tblx.Row{reportProperty, "Cryptography", "NIST strength"}, rows: rows,
+		configs: []reportColumnConfig{
 			reportColumn(reportDetailColumn, reportDetailWidth),
 			rightAlignedReportColumn(reportRatingColumn),
 		},
@@ -165,7 +164,7 @@ func (r *TestReport) cryptoTable() reportTable {
 	}
 }
 
-func (r *TestReport) certificateCryptoTable(rows []table.Row) reportTable {
+func (r *TestReport) certificateCryptoTable(rows []tblx.Row) reportTable {
 	rating, key, strength := reportUnavailable, "Not presented / unavailable", 0
 	if cert := r.authentication.ClientCertificate; cert != nil {
 		key, strength = cert.PublicKey+" (local configured metadata)", cert.ClassicalKeyStrength
@@ -177,10 +176,10 @@ func (r *TestReport) certificateCryptoTable(rows []table.Row) reportTable {
 	}
 	rows = append(
 		rows,
-		table.Row{reportClientKey, key, rating},
-		table.Row{reportTicketEncryption, "Not applicable (certificate authentication)", "-"},
-		table.Row{reportSessionKey, "Not applicable (certificate authentication)", "-"},
-		table.Row{
+		tblx.Row{reportClientKey, key, rating},
+		tblx.Row{reportTicketEncryption, "Not applicable (certificate authentication)", "-"},
+		tblx.Row{reportSessionKey, "Not applicable (certificate authentication)", "-"},
+		tblx.Row{
 			"Overall strength",
 			"Weakest observable TLS / local client key; not relay authorization",
 			equivalentStrength(overall),
@@ -189,7 +188,7 @@ func (r *TestReport) certificateCryptoTable(rows []table.Row) reportTable {
 	if overall == 0 {
 		rows = append(
 			rows,
-			table.Row{
+			tblx.Row{
 				"Overall estimate limitation",
 				"Client presentation or strictly verified TLS strength unavailable; no trust/authorization estimate",
 				"-",
@@ -197,8 +196,8 @@ func (r *TestReport) certificateCryptoTable(rows []table.Row) reportTable {
 		)
 	}
 	return reportTable{
-		header: table.Row{reportProperty, "Cryptography", "NIST strength"}, rows: rows,
-		configs: []table.ColumnConfig{
+		header: tblx.Row{reportProperty, "Cryptography", "NIST strength"}, rows: rows,
+		configs: []reportColumnConfig{
 			reportColumn(reportDetailColumn, reportDetailWidth),
 			rightAlignedReportColumn(reportRatingColumn),
 		},
@@ -210,13 +209,13 @@ func (r *TestReport) renderCryptoTable(format reportFormat, t reportTable) strin
 	if format == reportPlain {
 		t.header = nil
 		rows := t.rows
-		t.rows = make([]table.Row, len(rows))
+		t.rows = make([]tblx.Row, len(rows))
 		for i, row := range rows {
 			detail := fmt.Sprint(row[1])
 			if row[2] != "-" {
 				detail += " (" + fmt.Sprint(row[2]) + ")"
 			}
-			t.rows[i] = table.Row{row[0], detail}
+			t.rows[i] = tblx.Row{row[0], detail}
 		}
 	}
 	return reportNote(format, "Cryptography (TLS / Kerberos)") + "\n" +
@@ -261,9 +260,9 @@ func validityTime(field kerberos.MetadataField[time.Time], now time.Time) string
 func (r *TestReport) validityTable() reportTable {
 	now := r.snapshotTime()
 	t := reportTable{
-		header:         table.Row{"Object", reportValidityStart, reportValidityEnd, "Age", "Remaining", "Start source"},
+		header:         tblx.Row{"Object", reportValidityStart, reportValidityEnd, "Age", "Remaining", "Start source"},
 		currentDateUTC: now.UTC().Format("2006-01-02"),
-		configs: []table.ColumnConfig{
+		configs: []reportColumnConfig{
 			rightAlignedReportColumn(reportAgeColumn),
 			rightAlignedReportColumn(reportExpiryColumn),
 		},
@@ -312,7 +311,7 @@ func (r *TestReport) appendAuthValidityRows(t *reportTable, now time.Time) {
 			}
 			t.rows = append(t.rows, validityReportRow("Client certificate (local configured leaf)", start, end, now))
 		}
-		t.rows = append(t.rows, table.Row{
+		t.rows = append(t.rows, tblx.Row{
 			"Kerberos SMTP service ticket",
 			"Not applicable",
 			"Not applicable",
@@ -338,7 +337,7 @@ func (r *TestReport) appendAuthValidityRows(t *reportTable, now time.Time) {
 	}
 }
 
-func validityReportRow(label string, start, end kerberos.MetadataField[time.Time], now time.Time) table.Row {
+func validityReportRow(label string, start, end kerberos.MetadataField[time.Time], now time.Time) tblx.Row {
 	startTime := validityTime(start, now)
 	age, remaining, source := startTime, validityTime(end, now), "-"
 	if start.Available && !start.Value.IsZero() {
@@ -357,7 +356,7 @@ func validityReportRow(label string, start, end kerberos.MetadataField[time.Time
 			remaining = "Expired " + relativeValidityDuration(now.Sub(end.Value)) + " ago"
 		}
 	}
-	return table.Row{label, startTime, validityTime(end, now), age, remaining, source}
+	return tblx.Row{label, startTime, validityTime(end, now), age, remaining, source}
 }
 
 func (r *TestReport) renderValidity(format reportFormat) string {

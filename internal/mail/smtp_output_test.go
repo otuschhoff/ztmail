@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jedib0t/go-pretty/v6/table"
+	"github.com/otuschhoff/tblx"
 )
 
 type outputFailureWriter struct {
@@ -149,7 +149,7 @@ func TestSMTPOutputFailureDuringTestmailRendering(t *testing.T) {
 	writer := outputFailureWriter{match: "After snapshot capture", cause: cause}
 	report := NewTestReport(writer, true)
 	report.EnableDebug()
-	report.tlsDetails = []table.Row{{"Status", gate}}
+	report.tlsDetails = []tblx.Row{{"Status", gate}}
 	backend := &fakeBackend{security: &fakeSecurity{offer: []byte{1, 0, 0, 0}}, address: netip.MustParseAddr("127.0.0.1")}
 	o := options{
 		relay: "relay.example.test", hello: "host.example.test", port: smtpTCPPort(t, listener),

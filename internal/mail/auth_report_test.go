@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jedib0t/go-pretty/v6/table"
+	"github.com/otuschhoff/tblx"
 )
 
 func TestAuthenticationTrustWordingMatrix(t *testing.T) {
@@ -66,11 +66,11 @@ func TestAuthenticationTrustWordingMatrix(t *testing.T) {
 							report.authentication = auth
 							got := report.authenticationTable()
 							want := reportTable{
-								header: table.Row{"Property", "Details"},
-								configs: []table.ColumnConfig{
+								header: tblx.Row{"Property", "Details"},
+								configs: []reportColumnConfig{
 									reportColumn(reportDetailColumn, reportDetailWidth),
 								},
-								rows: []table.Row{
+								rows: []tblx.Row{
 									{"Authentication method", string(method)},
 									{"TLS established", "true"},
 									{"Client certificate requested", "true"},

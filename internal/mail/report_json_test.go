@@ -13,10 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jedib0t/go-pretty/v6/table"
-
 	"github.com/otuschhoff/adbind/ad/discovery"
 	"github.com/otuschhoff/adbind/ad/observe"
+	"github.com/otuschhoff/tblx"
 )
 
 func TestJSONReportTableBoundaries(t *testing.T) {
@@ -32,48 +31,48 @@ func TestJSONReportTableBoundaries(t *testing.T) {
 			columns: []string{"Key", "Value"}, rows: [][]string{},
 		},
 		{
-			name: "explicit empty rows", source: reportTable{rows: []table.Row{}},
+			name: "explicit empty rows", source: reportTable{rows: []tblx.Row{}},
 			columns: []string{"Key", "Value"}, rows: [][]string{},
 		},
 		{
-			name: "explicit empty header", source: reportTable{header: table.Row{}},
+			name: "explicit empty header", source: reportTable{header: tblx.Row{}},
 			columns: []string{}, rows: [][]string{},
 		},
 		{
-			name: "header without rows", source: reportTable{header: table.Row{"Property", "Result"}},
+			name: "header without rows", source: reportTable{header: tblx.Row{"Property", "Result"}},
 			columns: []string{"Property", "Result"}, rows: [][]string{},
 		},
 		{
 			name: "nil and empty row cells",
-			source: reportTable{header: table.Row{"value"}, rows: []table.Row{
+			source: reportTable{header: tblx.Row{"value"}, rows: []tblx.Row{
 				nil, {},
 			}},
 			columns: []string{"value"}, rows: [][]string{{}, {}},
 		},
 		{
 			name: "ragged rows retain widths",
-			source: reportTable{header: table.Row{"first", "second"}, rows: []table.Row{
+			source: reportTable{header: tblx.Row{"first", "second"}, rows: []tblx.Row{
 				{"one"}, {"two", "three", "extra"}, {},
 			}},
 			columns: []string{"first", "second"}, rows: [][]string{{"one"}, {"two", "three", "extra"}, {}},
 		},
 		{
 			name: "mixed header types",
-			source: reportTable{header: table.Row{
+			source: reportTable{header: tblx.Row{
 				"label", int64(17), true, nil, time.Second, netip.MustParseAddr("192.0.2.1"),
 			}},
 			columns: []string{"label", "17", "true", "<nil>", "1s", "192.0.2.1"}, rows: [][]string{},
 		},
 		{
 			name: "mixed cell types",
-			source: reportTable{header: table.Row{"values"}, rows: []table.Row{
+			source: reportTable{header: tblx.Row{"values"}, rows: []tblx.Row{
 				{nil, true, 17, 1.25, time.Second, []int{1, 2}},
 			}},
 			columns: []string{"values"}, rows: [][]string{{"<nil>", "true", "17", "1.25", "1s", "[1 2]"}},
 		},
 		{
 			name: "raw unicode and escaped text",
-			source: reportTable{header: table.Row{"<&>\"header"}, rows: []table.Row{
+			source: reportTable{header: tblx.Row{"<&>\"header"}, rows: []tblx.Row{
 				{"<script>&\"'\n\tJörg@corp.example", "FILE:/tmp/user<&>.ccache"},
 			}},
 			columns:      []string{"<&>\"header"},
@@ -82,7 +81,7 @@ func TestJSONReportTableBoundaries(t *testing.T) {
 		},
 		{
 			name: "invalid utf8 follows json normalization",
-			source: reportTable{header: table.Row{string([]byte{0xff})}, rows: []table.Row{
+			source: reportTable{header: tblx.Row{string([]byte{0xff})}, rows: []tblx.Row{
 				{string([]byte{'a', 0xff, 'b'})},
 			}},
 			columns: []string{"\ufffd"}, rows: [][]string{{"a\ufffdb"}},
@@ -130,8 +129,8 @@ func TestJSONReportTableStringificationOrder(t *testing.T) {
 		return jsonReportCell{value: value, calls: &calls}
 	}
 	source := reportTable{
-		header: table.Row{cell("first header"), cell("second header")},
-		rows: []table.Row{
+		header: tblx.Row{cell("first header"), cell("second header")},
+		rows: []tblx.Row{
 			{cell("first row first cell"), cell("first row second cell")},
 			{cell("second row first cell"), cell("second row second cell")},
 		},

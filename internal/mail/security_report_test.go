@@ -9,9 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jedib0t/go-pretty/v6/table"
-
 	"github.com/otuschhoff/adbind/ad/kerberos"
+	"github.com/otuschhoff/tblx"
 )
 
 const (
@@ -56,7 +55,7 @@ func testTicketMetadata(now time.Time) kerberos.TicketMetadata {
 	}
 }
 
-func securityTableRow(t *testing.T, source reportTable, label string) table.Row {
+func securityTableRow(t *testing.T, source reportTable, label string) tblx.Row {
 	t.Helper()
 	for _, row := range source.rows {
 		if row[0] == label {
@@ -75,7 +74,7 @@ func TestCertificateCryptoTableBoundaries(t *testing.T) {
 		certificate *CertificateInfo
 		presented   bool
 		tlsStrength int
-		tlsRows     []table.Row
+		tlsRows     []tblx.Row
 		key         string
 		rating      string
 		overall     string
@@ -115,7 +114,7 @@ func TestCertificateCryptoTableBoundaries(t *testing.T) {
 		},
 		{
 			name: "existing tls rows retain order", certificate: key128, presented: true, tlsStrength: 192,
-			tlsRows: []table.Row{
+			tlsRows: []tblx.Row{
 				{"TLS cipher", "first detail", "~256bit"},
 				{"TLS certificate key", "second detail", "~192bit"},
 			},
@@ -132,26 +131,26 @@ func TestCertificateCryptoTableBoundaries(t *testing.T) {
 					}
 					report.tlsStrength, report.tlsCrypto = tt.tlsStrength, tt.tlsRows
 					report.ticketMetadata = testTicketMetadata(fixtureEpoch)
-					rows := []table.Row{{"TLS cryptography", "TLS not established / unavailable", "Unavailable"}}
+					rows := []tblx.Row{{"TLS cryptography", "TLS not established / unavailable", "Unavailable"}}
 					if len(tt.tlsRows) > 0 {
-						rows = append([]table.Row(nil), tt.tlsRows...)
+						rows = append([]tblx.Row(nil), tt.tlsRows...)
 					}
 					rows = append(rows,
-						table.Row{"Client certificate key", tt.key, tt.rating},
-						table.Row{"Kerberos ticket encryption", "Not applicable (certificate authentication)", "-"},
-						table.Row{"Kerberos ticket session key", "Not applicable (certificate authentication)", "-"},
-						table.Row{"Overall strength", "Weakest observable TLS / local client key; not relay authorization", tt.overall},
+						tblx.Row{"Client certificate key", tt.key, tt.rating},
+						tblx.Row{"Kerberos ticket encryption", "Not applicable (certificate authentication)", "-"},
+						tblx.Row{"Kerberos ticket session key", "Not applicable (certificate authentication)", "-"},
+						tblx.Row{"Overall strength", "Weakest observable TLS / local client key; not relay authorization", tt.overall},
 					)
 					if tt.overall == "Unavailable" {
-						rows = append(rows, table.Row{
+						rows = append(rows, tblx.Row{
 							"Overall estimate limitation",
 							"Client presentation or strictly verified TLS strength unavailable; no trust/authorization estimate",
 							"-",
 						})
 					}
 					want := reportTable{
-						header: table.Row{"Property", "Cryptography", "NIST strength"}, rows: rows,
-						configs: []table.ColumnConfig{
+						header: tblx.Row{"Property", "Cryptography", "NIST strength"}, rows: rows,
+						configs: []reportColumnConfig{
 							reportColumn(reportDetailColumn, reportDetailWidth),
 							rightAlignedReportColumn(reportRatingColumn),
 						},
@@ -183,7 +182,7 @@ func TestKerberosCryptoLimitationBoundaries(t *testing.T) {
 			report := NewTestReport(io.Discard, false)
 			report.tlsStrength, report.tlsStrengthReason = tt.tlsStrength, tt.tlsReason
 			source := report.cryptoTable()
-			if got := securityTableRow(t, source, "Overall estimate limitation"); !reflect.DeepEqual(got, table.Row{
+			if got := securityTableRow(t, source, "Overall estimate limitation"); !reflect.DeepEqual(got, tblx.Row{
 				"Overall estimate limitation", tt.want, "-",
 			}) {
 				t.Fatalf("limitation precedence: got %v, want %q", got, tt.want)
@@ -197,15 +196,15 @@ func TestKerberosCryptoLimitationBoundaries(t *testing.T) {
 
 func TestValidityTableConstructionBoundaries(t *testing.T) {
 	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
-	tlsUnavailable := table.Row{
+	tlsUnavailable := tblx.Row{
 		"TLS certificate", "Unavailable (context_not_established)", "Unavailable (context_not_established)",
 		"Unavailable (context_not_established)", "Unavailable (context_not_established)", "-",
 	}
-	ticketUnavailable := table.Row{
+	ticketUnavailable := tblx.Row{
 		"Kerberos SMTP service ticket", "Unavailable (not_provided)", "Unavailable (not_provided)",
 		"Unavailable (not_provided)", "Unavailable (not_provided)", "-",
 	}
-	ticketInapplicable := table.Row{
+	ticketInapplicable := tblx.Row{
 		"Kerberos SMTP service ticket", "Not applicable", "Not applicable", "-", "-", "certificate authentication",
 	}
 	tests := []struct {
@@ -214,20 +213,20 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 		certificate  *CertificateInfo
 		certificates []certificateValidity
 		metadata     kerberos.TicketMetadata
-		rows         []table.Row
+		rows         []tblx.Row
 	}{
 		{
-			name: "no certificates or ticket", rows: []table.Row{tlsUnavailable, ticketUnavailable},
+			name: "no certificates or ticket", rows: []tblx.Row{tlsUnavailable, ticketUnavailable},
 		},
 		{
 			name: "certificate mode without local leaf", method: AuthMTLS,
-			metadata: testTicketMetadata(now), rows: []table.Row{tlsUnavailable, ticketInapplicable},
+			metadata: testTicketMetadata(now), rows: []tblx.Row{tlsUnavailable, ticketInapplicable},
 		},
 		{
 			name: "external mode local leaf without presentation", method: AuthMTLSExternal,
 			certificate: &CertificateInfo{NotBefore: now.Add(-10 * time.Minute), NotAfter: now.Add(time.Hour)},
 			metadata:    testTicketMetadata(now),
-			rows: []table.Row{
+			rows: []tblx.Row{
 				tlsUnavailable,
 				{
 					"Client certificate (local configured leaf)", "2026-11-03 11:50", "2026-11-03 13:00",
@@ -238,7 +237,7 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 		},
 		{
 			name: "zero local leaf timestamps", method: AuthMTLS, certificate: &CertificateInfo{},
-			rows: []table.Row{
+			rows: []tblx.Row{
 				tlsUnavailable,
 				{
 					"Client certificate (local configured leaf)", "Unavailable (not_provided)", "Unavailable (not_provided)",
@@ -253,7 +252,7 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 				{label: "expired", start: now.Add(-2 * time.Hour), end: now.Add(-time.Hour)},
 				{label: "future", start: now.Add(time.Hour), end: now.Add(2 * time.Hour)},
 			},
-			rows: []table.Row{
+			rows: []tblx.Row{
 				{"expired", "2026-11-03 10:00", "2026-11-03 11:00", "2 hours", "Expired 1 hour ago", "tls_certificate"},
 				{"future", "2026-11-03 13:00", "2026-11-03 14:00", "Starts in 1 hour", "+2 hours", "tls_certificate"},
 				ticketUnavailable,
@@ -267,7 +266,7 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 				},
 				EndTime: kerberos.MetadataField[time.Time]{Value: now.Add(time.Hour), Reason: kerberos.MetadataNotRetained},
 			},
-			rows: []table.Row{
+			rows: []tblx.Row{
 				tlsUnavailable,
 				{
 					"Kerberos SMTP service ticket", "Unavailable (os_managed_ticket_unavailable)", "Unavailable (not_retained)",
@@ -281,7 +280,7 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 				ValidFrom: kerberos.MetadataField[time.Time]{Available: true},
 				EndTime:   kerberos.MetadataField[time.Time]{Available: true},
 			},
-			rows: []table.Row{
+			rows: []tblx.Row{
 				tlsUnavailable,
 				{
 					"Kerberos SMTP service ticket", "Unavailable (invalid timestamp)", "Unavailable (invalid timestamp)",
@@ -296,7 +295,7 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 				ValidFrom: testMetadataField(now.Add(time.Nanosecond), kerberos.MetadataAuthTime),
 				EndTime:   testMetadataField(now, kerberos.MetadataTicket),
 			},
-			rows: []table.Row{
+			rows: []tblx.Row{
 				tlsUnavailable,
 				{
 					"Kerberos SMTP service ticket (smtp/explicit)", "2026-11-03 12:00", "2026-11-03 12:00",
@@ -310,7 +309,7 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 				ValidFrom: testMetadataField(now, kerberos.MetadataTicket),
 				EndTime:   testMetadataField(now.Add(time.Nanosecond), kerberos.MetadataTicket),
 			},
-			rows: []table.Row{
+			rows: []tblx.Row{
 				tlsUnavailable,
 				{"Kerberos SMTP service ticket", "now", "2026-11-03 12:00", "new", "+0.0ms", string(kerberos.MetadataTicket)},
 			},
@@ -321,7 +320,7 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 				ValidFrom: testMetadataField(now.Add(-5*time.Second), kerberos.MetadataNormalizedStart),
 				EndTime:   testMetadataField(now.Add(-time.Nanosecond), kerberos.MetadataTicket),
 			},
-			rows: []table.Row{
+			rows: []tblx.Row{
 				tlsUnavailable,
 				{
 					"Kerberos SMTP service ticket", "2026-11-03 11:59", "2026-11-03 11:59",
@@ -335,7 +334,7 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 				ValidFrom: testMetadataField(now.Add(-48*time.Hour), kerberos.MetadataTicket),
 				EndTime:   testMetadataField(now.Add(48*time.Hour+time.Nanosecond), kerberos.MetadataTicket),
 			},
-			rows: []table.Row{
+			rows: []tblx.Row{
 				tlsUnavailable,
 				{"Kerberos SMTP service ticket", "2026-11-01 12:00", "2026-11-05", "2 days", "+2 days", string(kerberos.MetadataTicket)},
 			},
@@ -346,7 +345,7 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 				ValidFrom: testMetadataField(now.Add(-time.Hour), kerberos.MetadataSSPIContext),
 				Expires:   testMetadataField(now.Add(3*time.Hour), kerberos.MetadataSSPIContext),
 			}},
-			rows: []table.Row{
+			rows: []tblx.Row{
 				tlsUnavailable, ticketUnavailable,
 				{
 					"SSPI security context (not ticket validity)", "2026-11-03 11:00", "2026-11-03 15:00",
@@ -362,9 +361,9 @@ func TestValidityTableConstructionBoundaries(t *testing.T) {
 			report.authentication = AuthenticationResult{Method: tt.method, ClientCertificate: tt.certificate}
 			report.tlsValidity, report.ticketMetadata = tt.certificates, tt.metadata
 			want := reportTable{
-				header:         table.Row{"Object", "Start (UTC)", "End (UTC)", "Age", "Remaining", "Start source"},
+				header:         tblx.Row{"Object", "Start (UTC)", "End (UTC)", "Age", "Remaining", "Start source"},
 				currentDateUTC: "2026-11-03", rows: tt.rows,
-				configs: []table.ColumnConfig{
+				configs: []reportColumnConfig{
 					rightAlignedReportColumn(reportAgeColumn),
 					rightAlignedReportColumn(reportExpiryColumn),
 				},
@@ -399,12 +398,12 @@ func TestSecurityTablesSplitAndWeakestComponent(t *testing.T) {
 	for _, source := range []reportTable{crypto, report.validityTable()} {
 		html := source.render(reportHTML, false, "")
 		for _, config := range source.configs {
-			if config.Align == 0 || config.Number == 0 {
+			if config.align == 0 || config.number == 0 {
 				continue
 			}
-			label, labelOK := source.header[config.Number-1].(string)
+			label, labelOK := source.header[config.number-1].(string)
 			if !labelOK {
-				t.Fatalf("security column label has type %T, want string", source.header[config.Number-1])
+				t.Fatalf("security column label has type %T, want string", source.header[config.number-1])
 			}
 			want := `text-align:right;padding:8px;border:1px solid #d1d5db;background:#f3f4f6">` + label
 			if !strings.Contains(html, want) {

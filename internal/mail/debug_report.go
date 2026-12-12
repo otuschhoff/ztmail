@@ -11,10 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jedib0t/go-pretty/v6/table"
-
 	"github.com/otuschhoff/adbind/ad/discovery"
 	"github.com/otuschhoff/adbind/ad/observe"
+	"github.com/otuschhoff/tblx"
 )
 
 const noDCResponseLatencies = "No completed DC response latencies observed."
@@ -127,7 +126,7 @@ func (r *TestReport) MarkPasswordPrompted() {
 
 func (r *TestReport) dcObservationTable() reportTable {
 	dcs := reportTable{
-		header: table.Row{
+		header: tblx.Row{
 			"Discovered DC / service",
 			"Protocol",
 			"Observed reachability",
@@ -238,7 +237,7 @@ func (r *TestReport) observedDNSEndpoints(seen map[string]discovery.Endpoint, ke
 	return dnsEndpoints
 }
 
-func dcObservationRowLess(leftRow, rightRow table.Row) bool {
+func dcObservationRowLess(leftRow, rightRow tblx.Row) bool {
 	left, right := fmt.Sprint(leftRow[0]), fmt.Sprint(rightRow[0])
 	leftHost, leftPort, _ := net.SplitHostPort(left)
 	rightHost, rightPort, _ := net.SplitHostPort(right)
@@ -261,7 +260,7 @@ func dcObservationRowLess(leftRow, rightRow table.Row) bool {
 
 func (r *TestReport) stepTimingsTable() reportTable {
 	timings := reportTable{
-		header:         table.Row{"Step", "Kind", "Scope / parent", "Duration", "Outcome"},
+		header:         tblx.Row{"Step", "Kind", "Scope / parent", "Duration", "Outcome"},
 		rows:           nil,
 		configs:        nil,
 		currentDateUTC: "",
@@ -269,7 +268,7 @@ func (r *TestReport) stepTimingsTable() reportTable {
 	for _, event := range r.traces {
 		timings.rows = append(
 			timings.rows,
-			table.Row{
+			tblx.Row{
 				event.Operation, event.Kind, fmt.Sprintf("%d / %d", event.ID, event.ParentID),
 				formatDuration(event.Duration), event.Outcome,
 			},
@@ -333,7 +332,7 @@ func matchesDCEndpoint(event observe.TraceEvent, endpoint discovery.Endpoint) bo
 	return false
 }
 
-func (r *TestReport) dcObservationRow(key, protocol string, endpoint discovery.Endpoint) table.Row {
+func (r *TestReport) dcObservationRow(key, protocol string, endpoint discovery.Endpoint) tblx.Row {
 	var total time.Duration
 	replies, failed := 0, 0
 	for _, event := range r.traces {
@@ -355,7 +354,7 @@ func (r *TestReport) dcObservationRow(key, protocol string, endpoint discovery.E
 	if failed > 0 {
 		status += fmt.Sprintf("; %d failed attempts", failed)
 	}
-	return table.Row{key, protocol, status, formatDuration(total / time.Duration(replies)), strconv.Itoa(replies)}
+	return tblx.Row{key, protocol, status, formatDuration(total / time.Duration(replies)), strconv.Itoa(replies)}
 }
 
 const (
@@ -522,7 +521,7 @@ func runtimePointDurations(points []runtimePoint) [runtimeOther + 1]time.Duratio
 func (r *TestReport) runtimeBreakdownTable() reportTable {
 	durations := r.runtimeDurations()
 	t := reportTable{
-		header:         table.Row{"Runtime breakdown", "Elapsed"},
+		header:         tblx.Row{"Runtime breakdown", "Elapsed"},
 		rows:           nil,
 		configs:        nil,
 		currentDateUTC: "",
@@ -551,7 +550,7 @@ func (r *TestReport) runtimeBreakdownTable() reportTable {
 		if durations[category] < 100*time.Microsecond {
 			continue
 		}
-		t.rows = append(t.rows, table.Row{labels[category], formatDuration(durations[category])})
+		t.rows = append(t.rows, tblx.Row{labels[category], formatDuration(durations[category])})
 	}
 	return t
 }
