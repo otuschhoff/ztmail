@@ -2,12 +2,10 @@ package mail
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/otuschhoff/adbind/ad/adtls"
 )
@@ -37,30 +35,21 @@ const (
 )
 
 // CASelectorKind selects complete-certificate or public-key SHA-256 matching.
-type CASelectorKind string
+type CASelectorKind = adtls.CASelectorKind
 
 const (
 	// CACertificateSHA256 matches the complete DER-encoded CA certificate.
-	CACertificateSHA256 CASelectorKind = "certificate-sha256"
+	CACertificateSHA256 = adtls.CACertificateSHA256
 	// CASPKISHA256 matches the CA certificate's SubjectPublicKeyInfo.
-	CASPKISHA256 CASelectorKind = "spki-sha256"
+	CASPKISHA256 = adtls.CASPKISHA256
 )
 
 // CASelector identifies a CA by a certificate or public-key SHA-256 digest.
-type CASelector struct {
-	Kind   CASelectorKind
-	Digest [sha256.Size]byte
-}
+type CASelector = adtls.CASelector
 
 // ServerTrust configures root sources, CA allow/deny restrictions and explicit
 // verification exceptions. Deny rules and normal hostname checks remain enforced.
-type ServerTrust struct {
-	Mode                            RootMode
-	Certificates                    [][]byte
-	Allow, Deny                     []CASelector
-	ExpiredServerCertificateGrace   time.Duration
-	InsecureAllowUnverifiableIssuer bool
-}
+type ServerTrust = adtls.ServerTrust
 
 // ErrTLSFeatureUnavailable marks a trust-policy feature unsupported by the
 // current platform, such as expiry grace with native system/append roots.
@@ -69,92 +58,14 @@ var ErrTLSFeatureUnavailable = adtls.ErrFeatureUnavailable
 // ParseCASelector parses a 32-byte hexadecimal SHA-256 digest, allowing colons.
 // Unknown selector kinds and invalid digest lengths or encoding are rejected.
 func ParseCASelector(kind CASelectorKind, value string) (CASelector, error) {
-	var prefix string
-	switch kind {
-	case CACertificateSHA256:
-		prefix = string(adtls.CACertificateSHA256)
-	case CASPKISHA256:
-		prefix = string(adtls.CASPKISHA256)
-	default:
+	if kind != CACertificateSHA256 && kind != CASPKISHA256 {
 		return CASelector{}, errors.New("invalid CA selector kind")
 	}
-	parsed, err := adtls.ParseCASelector(prefix + ":" + value)
+	parsed, err := adtls.ParseCASelector(string(kind) + ":" + value)
 	if err != nil {
 		return CASelector{}, fmt.Errorf("CA selector requires a 32-byte SHA-256 digest in hexadecimal: %w", err)
 	}
-	return CASelector{Kind: kind, Digest: parsed.Digest}, nil
-}
-
-// ParseCASelectorLists parses four string lists of hex SHA-256 digests into
-// validated allow and deny CA selector slices.
-func ParseCASelectorLists(allowCert, denyCert, allowSPKI, denySPKI []string) ([]CASelector, []CASelector, error) {
-	allow, deny, err := adtls.ParseCASelectorLists(allowCert, denyCert, allowSPKI, denySPKI)
-	if err != nil {
-		return nil, nil, err //nolint:wrapcheck // Preserve adtls selector-validation diagnostics.
-	}
-	return fromADSelectors(allow), fromADSelectors(deny), nil
-}
-
-func fromADSelectors(selectors []adtls.CASelector) []CASelector {
-	if len(selectors) == 0 {
-		return nil
-	}
-	out := make([]CASelector, len(selectors))
-	for i, s := range selectors {
-		kind := CACertificateSHA256
-		if s.Kind == adtls.CASPKISHA256 {
-			kind = CASPKISHA256
-		}
-		out[i] = CASelector{Kind: kind, Digest: s.Digest}
-	}
-	return out
-}
-
-type preparedServerTrust struct {
-	mode            RootMode
-	certDigests     [][sha256.Size]byte
-	allow           []CASelector
-	deny            []CASelector
-	expiryGrace     time.Duration
-	allowUnverified bool
-	trust           *adtls.PreparedTrust
-}
-
-func toADSelectors(selectors []CASelector) ([]adtls.CASelector, error) {
-	if len(selectors) == 0 {
-		return nil, nil
-	}
-	out := make([]adtls.CASelector, len(selectors))
-	for i, s := range selectors {
-		switch s.Kind {
-		case CACertificateSHA256:
-			out[i] = adtls.CASelector{Kind: adtls.CACertificateSHA256, Digest: s.Digest}
-		case CASPKISHA256:
-			out[i] = adtls.CASelector{Kind: adtls.CASPKISHA256, Digest: s.Digest}
-		default:
-			return nil, errors.New("invalid CA selector kind")
-		}
-	}
-	return out, nil
-}
-
-func toADTrust(o ServerTrust) (adtls.ServerTrust, error) {
-	allow, err := toADSelectors(o.Allow)
-	if err != nil {
-		return adtls.ServerTrust{}, err
-	}
-	deny, err := toADSelectors(o.Deny)
-	if err != nil {
-		return adtls.ServerTrust{}, err
-	}
-	return adtls.ServerTrust{
-		Mode:                            o.Mode,
-		Certificates:                    o.Certificates,
-		Allow:                           allow,
-		Deny:                            deny,
-		ExpiredServerCertificateGrace:   o.ExpiredServerCertificateGrace,
-		InsecureAllowUnverifiableIssuer: o.InsecureAllowUnverifiableIssuer,
-	}, nil
+	return parsed, nil
 }
 
 func cloneServerTrust(o ServerTrust) (ServerTrust, error) {
@@ -162,75 +73,50 @@ func cloneServerTrust(o ServerTrust) (ServerTrust, error) {
 	return trust, err
 }
 
-func prepareServerTrust(o ServerTrust, previous *preparedServerTrust) (ServerTrust, *preparedServerTrust, error) {
+func normalizeServerTrustMode(o ServerTrust) ServerTrust {
 	if o.Mode == "" {
 		o.Mode = RootsSystem
 		if len(o.Certificates) > 0 {
 			o.Mode = RootsAppend
 		}
 	}
-	owned := make([][]byte, len(o.Certificates))
-	for i, der := range o.Certificates {
-		owned[i] = bytes.Clone(der)
+	return o
+}
+
+func resolvePreparedTrust(o ServerTrust, previous *adtls.PreparedTrust) (*adtls.PreparedTrust, error) {
+	o = normalizeServerTrustMode(o)
+	if previous != nil && previous.Matches(o) {
+		return previous, nil
+	}
+	compiled, err := adtls.PrepareTrust(o)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // Preserve adtls.ErrFeatureUnavailable and trust-validation diagnostics.
+	}
+	return compiled, nil
+}
+
+func prepareServerTrust(o ServerTrust, previous *adtls.PreparedTrust) (ServerTrust, *adtls.PreparedTrust, error) {
+	o = normalizeServerTrustMode(o)
+	var owned [][]byte
+	if len(o.Certificates) > 0 {
+		owned = make([][]byte, len(o.Certificates))
+		for i, der := range o.Certificates {
+			owned[i] = bytes.Clone(der)
+		}
 	}
 	o.Certificates = owned
 	o.Allow, o.Deny = slices.Clone(o.Allow), slices.Clone(o.Deny)
-	if previous != nil && preparedTrustMatches(o, previous) {
-		return o, previous, nil
-	}
-	adTrust, err := toADTrust(o)
+	compiled, err := resolvePreparedTrust(o, previous)
 	if err != nil {
 		return ServerTrust{}, nil, err
 	}
-	compiled, err := adtls.PrepareTrust(adTrust)
-	if err != nil {
-		return ServerTrust{}, nil, err //nolint:wrapcheck // Preserve adtls.ErrFeatureUnavailable and trust-validation diagnostics.
-	}
-	digests := make([][sha256.Size]byte, len(owned))
-	for i, der := range owned {
-		digests[i] = sha256.Sum256(der)
-	}
-	return o, &preparedServerTrust{
-		mode:            o.Mode,
-		certDigests:     digests,
-		allow:           slices.Clone(o.Allow),
-		deny:            slices.Clone(o.Deny),
-		expiryGrace:     o.ExpiredServerCertificateGrace,
-		allowUnverified: o.InsecureAllowUnverifiableIssuer,
-		trust:           compiled,
-	}, nil
-}
-
-func preparedTrustMatches(o ServerTrust, previous *preparedServerTrust) bool {
-	if previous == nil || previous.trust == nil ||
-		previous.mode != o.Mode ||
-		previous.expiryGrace != o.ExpiredServerCertificateGrace ||
-		previous.allowUnverified != o.InsecureAllowUnverifiableIssuer ||
-		!slices.Equal(previous.allow, o.Allow) ||
-		!slices.Equal(previous.deny, o.Deny) ||
-		len(previous.certDigests) != len(o.Certificates) {
-		return false
-	}
-	for i, der := range o.Certificates {
-		if sha256.Sum256(der) != previous.certDigests[i] {
-			return false
-		}
-	}
-	return true
+	return o, compiled, nil
 }
 
 func serverRoots(o ServerTrust) (*x509.CertPool, error) {
-	_, prepared, err := prepareServerTrust(o, nil)
+	prepared, err := resolvePreparedTrust(o, nil)
 	if err != nil {
 		return nil, err
 	}
-	return prepared.trust.CertPool(), nil
-}
-
-func selectorMatches(selector CASelector, cert *x509.Certificate) bool {
-	kind := adtls.CACertificateSHA256
-	if selector.Kind == CASPKISHA256 {
-		kind = adtls.CASPKISHA256
-	}
-	return (adtls.CASelector{Kind: kind, Digest: selector.Digest}).Matches(cert)
+	return prepared.CertPool(), nil
 }

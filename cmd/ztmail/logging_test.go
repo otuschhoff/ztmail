@@ -110,7 +110,10 @@ func TestCommandLoggingIsolation(t *testing.T) {
 			attempt := h.deps.attemptAD
 			h.deps.attemptAD = func(ctx context.Context, o operationOptions, settings adclient.ADOptions) (*adSession, error) {
 				if (o.logger != nil) != enabled || settings.Hooks.Logger != o.logger ||
-					settings.Credentials.Hooks.Logger != o.logger || settings.Discovery.Hooks.Logger != o.logger {
+					(settings.Credentials.Hooks.Logger != nil) != enabled ||
+					(settings.Discovery.Hooks.Logger != nil) != enabled ||
+					settings.Credentials.Hooks.Component() != "kerberos" ||
+					settings.Discovery.Hooks.Component() != "discovery" {
 					t.Error("logger was not propagated to the SDK hooks")
 				}
 				settings.Hooks.Completed(ctx, "fixture", time.Now(), h.sourceErr)

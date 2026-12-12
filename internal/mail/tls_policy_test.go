@@ -12,7 +12,6 @@ import (
 	"io"
 	"math/big"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -54,12 +53,12 @@ func TestPreparedServerTrustAllocationInvariants(t *testing.T) {
 			if tc.withCA {
 				trust.Certificates = root
 			}
-			_, prepared, err := prepareServerTrust(trust, nil)
+			owned, prepared, err := prepareServerTrust(trust, nil)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("trust validity changed: %v", err)
 			}
 			if !tc.wantErr && tc.withCA {
-				if prepared == nil || len(prepared.certDigests) != len(root) {
+				if prepared == nil || !prepared.Matches(owned) {
 					t.Fatal("validated nonempty trust did not allocate prepared certificates")
 				}
 			}
@@ -112,16 +111,15 @@ func TestPreparedServerTrustOwnershipAndInvalidation(t *testing.T) {
 			}
 			if prepared.ServerTrust.Mode == RootsReplace {
 				fresh, err := serverRoots(prepared.ServerTrust)
-				if err != nil || !prepared.preparedTrust.trust.CertPool().Equal(fresh) {
+				if err != nil || !prepared.preparedTrust.CertPool().Equal(fresh) {
 					t.Fatalf("prepared roots differ from current configured roots: %v", err)
 				}
 			}
-			originalDigests := slices.Clone(source.preparedTrust.certDigests)
 			for _, der := range source.ServerTrust.Certificates {
 				der[0] ^= 1
 			}
-			if !slices.Equal(source.preparedTrust.certDigests, originalDigests) {
-				t.Fatal("returned trust mutation corrupted immutable certificate digests")
+			if source.preparedTrust.Matches(source.ServerTrust) {
+				t.Fatal("returned trust mutation did not invalidate prepared trust match")
 			}
 			if _, err := PrepareAuthentication(source); err == nil {
 				t.Fatal("mutated returned DER bypassed validation through retained parser data")
@@ -176,7 +174,7 @@ func TestPreparedTLSVerificationRemainsOperationLocal(t *testing.T) {
 	evidence := make(map[*AuthenticationResult]bool)
 	for range 4 {
 		result := <-results
-		if result.err != nil || !result.config.RootCAs.Equal(base.preparedTrust.trust.CertPool()) ||
+		if result.err != nil || !result.config.RootCAs.Equal(base.preparedTrust.CertPool()) ||
 			!result.evidence.ServerVerification.PolicyPassed || configs[result.config] || evidence[result.evidence] {
 			t.Fatalf("shared CA parsing lost operation-local TLS/evidence: %+v", result)
 		}
@@ -342,7 +340,7 @@ func TestServerVerificationNamedExceptions(t *testing.T) {
 				t.Fatal(prepErr)
 			}
 			originalEnd := leaf.NotAfter
-			result, err := prepared.trust.VerifyPeer([]*x509.Certificate{leaf, root}, host, now.Add(tt.offset))
+			result, err := prepared.VerifyPeer([]*x509.Certificate{leaf, root}, host, now.Add(tt.offset))
 			if (err == nil) != tt.wantOK {
 				t.Fatalf("verification=%+v error=%v wantOK=%v", result, err, tt.wantOK)
 			}
@@ -391,7 +389,7 @@ func TestServerCAPolicyAndRootModes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := prepared.trust.VerifyPeer([]*x509.Certificate{leaf}, "relay.example.test", now)
+			result, err := prepared.VerifyPeer([]*x509.Certificate{leaf}, "relay.example.test", now)
 			if err != nil || !result.PolicyPassed || result.AnchorSHA256 == "" {
 				t.Fatalf("allowed CA failed: %+v %v", result, err)
 			}
@@ -400,7 +398,7 @@ func TestServerCAPolicyAndRootModes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, denyErr := prepared.trust.VerifyPeer([]*x509.Certificate{leaf}, "relay.example.test", now); denyErr == nil {
+			if _, denyErr := prepared.VerifyPeer([]*x509.Certificate{leaf}, "relay.example.test", now); denyErr == nil {
 				t.Fatal("allow overrode deny")
 			}
 			policy.Deny = nil
@@ -409,7 +407,7 @@ func TestServerCAPolicyAndRootModes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, allowErr := prepared.trust.VerifyPeer([]*x509.Certificate{leaf}, "relay.example.test", now); allowErr == nil {
+			if _, allowErr := prepared.VerifyPeer([]*x509.Certificate{leaf}, "relay.example.test", now); allowErr == nil {
 				t.Fatal("unmatched allow-list accepted")
 			}
 		}

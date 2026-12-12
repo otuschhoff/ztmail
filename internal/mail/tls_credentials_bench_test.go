@@ -282,8 +282,8 @@ func TestBenchmarkTLSCredentialsFixtures(t *testing.T) {
 					}
 					for i, der := range out.ServerTrust.Certificates {
 						ca, err := x509.ParseCertificate(der)
-						if err != nil || !selectorMatches(out.ServerTrust.Allow[i], ca) ||
-							selectorMatches(out.ServerTrust.Deny[i], ca) {
+						if err != nil || !out.ServerTrust.Allow[i].Matches(ca) ||
+							out.ServerTrust.Deny[i].Matches(ca) {
 							t.Fatalf("CA selector fixture: %v", err)
 						}
 						input.ServerTrust.Certificates[i][0] ^= 1
@@ -298,8 +298,8 @@ func TestBenchmarkTLSCredentialsFixtures(t *testing.T) {
 					t.Fatalf("prepared output aliases mutable fixture input: %v", expectedErr)
 				}
 
-				if bundle > 0 && (!reflect.DeepEqual(out.preparedTrust.certDigests, expected.preparedTrust.certDigests) ||
-					!out.preparedTrust.trust.CertPool().Equal(expected.preparedTrust.trust.CertPool())) {
+				if bundle > 0 && (!out.preparedTrust.Matches(expected.ServerTrust) ||
+					!out.preparedTrust.CertPool().Equal(expected.preparedTrust.CertPool())) {
 					t.Fatal("prepared CA parser data aliases mutable fixture input")
 				}
 			})

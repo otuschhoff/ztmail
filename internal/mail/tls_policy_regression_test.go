@@ -59,8 +59,8 @@ func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := prepared.trust.VerifyPeer(peer, "relay.example.test", now)
-	if err != nil || result.AnchorSHA256 != certificateInfo(b).SHA256 {
+	result, err := prepared.VerifyPeer(peer, "relay.example.test", now)
+	if err != nil || result.AnchorSHA256 != adtls.DescribeCertificate(b).SHA256 {
 		t.Fatalf("rejected alternate must not hide valid allowed path: %+v %v", result, err)
 	}
 	policy.Deny = append(policy.Deny, CASelector{Kind: CASPKISHA256, Digest: sha256.Sum256(intermediateA.RawSubjectPublicKeyInfo)})
@@ -68,10 +68,10 @@ func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, verifyErr := prepared.trust.VerifyPeer(peer, "relay.example.test", now); verifyErr == nil {
+	if _, verifyErr := prepared.VerifyPeer(peer, "relay.example.test", now); verifyErr == nil {
 		t.Fatal("shared intermediate SPKI deny did not reject both paths")
 	}
-	if _, emptyErr := prepared.trust.VerifyPeer(nil, "relay.example.test", now); emptyErr == nil {
+	if _, emptyErr := prepared.VerifyPeer(nil, "relay.example.test", now); emptyErr == nil {
 		t.Fatal("missing chain evidence accepted")
 	}
 	template.SerialNumber, template.Subject = big.NewInt(6), b.Subject
@@ -92,7 +92,7 @@ func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, verifyErr := prepared.trust.VerifyPeer([]*x509.Certificate{leaf, intermediateB}, "relay.example.test", now); verifyErr != nil {
+	if _, verifyErr := prepared.VerifyPeer([]*x509.Certificate{leaf, intermediateB}, "relay.example.test", now); verifyErr != nil {
 		t.Fatalf("renewal under allowed same SPKI failed: %v", verifyErr)
 	}
 	policy.Allow = []CASelector{certSelector(b)}
@@ -100,7 +100,7 @@ func TestCAPolicyAlternatePathsAndRenewal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, verifyErr := prepared.trust.VerifyPeer([]*x509.Certificate{leaf, intermediateB}, "relay.example.test", now); verifyErr == nil {
+	if _, verifyErr := prepared.VerifyPeer([]*x509.Certificate{leaf, intermediateB}, "relay.example.test", now); verifyErr == nil {
 		t.Fatal("old certificate digest allowed a renewed certificate")
 	}
 }
@@ -152,7 +152,7 @@ func TestIssuerExceptionSuppliedPathAndPolicy(t *testing.T) {
 			if prepErr != nil {
 				t.Fatal(prepErr)
 			}
-			result, err := prepared.trust.VerifyPeer(tt.peer, "relay.example.test", now)
+			result, err := prepared.VerifyPeer(tt.peer, "relay.example.test", now)
 			if (err == nil) != tt.ok || (tt.ok && !result.IssuerExceptionUsed) {
 				t.Fatalf("supplied path/policy result=%+v err=%v", result, err)
 			}
@@ -171,7 +171,7 @@ func TestIssuerExceptionSuppliedPathAndPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := prepared.trust.VerifyPeer([]*x509.Certificate{invalid}, "relay.example.test", now); err == nil {
+	if _, err := prepared.VerifyPeer([]*x509.Certificate{invalid}, "relay.example.test", now); err == nil {
 		t.Fatal("forged self-signed leaf became its own unchecked anchor")
 	}
 }
@@ -224,7 +224,7 @@ func TestCAKeyUsageOptionalButRestrictiveUsageEnforced(t *testing.T) {
 		if prepErr != nil {
 			t.Fatal(prepErr)
 		}
-		_, err = prepared.trust.VerifyPeer([]*x509.Certificate{leaf, root}, "relay.example.test", time.Now())
+		_, err = prepared.VerifyPeer([]*x509.Certificate{leaf, root}, "relay.example.test", time.Now())
 		if (err == nil) != wantOK {
 			t.Fatalf("provisional CA key usage %v verification: %v", usage, err)
 		}

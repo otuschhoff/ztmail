@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net"
 	"time"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 const (
@@ -32,7 +34,7 @@ type Config struct {
 	ClientCertificate                *tls.Certificate
 	ServerTrust                      ServerTrust
 	Authentication                   func(AuthenticationResult)
-	preparedTrust                    *preparedServerTrust
+	preparedTrust                    *adtls.PreparedTrust
 }
 
 // WithPreparedTrust reuses owned CA parsing, never verification or signer decisions.
@@ -55,7 +57,7 @@ type options struct {
 	clientCertificate                *tls.Certificate
 	serverTrust                      ServerTrust
 	authentication                   func(AuthenticationResult)
-	preparedTrust                    *preparedServerTrust
+	preparedTrust                    *adtls.PreparedTrust
 	dial                             func(context.Context, string, string) (net.Conn, error)
 }
 

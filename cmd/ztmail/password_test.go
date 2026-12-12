@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os/user"
 	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
@@ -68,14 +70,14 @@ func TestPasswordPromptPrincipalSelection(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			terminal := &fakePasswordTerminal{input: strings.NewReader(tt.input), passwords: tt.passwords}
-			req := prompt.PasswordRequest{
+			principal, password, err := adcli.PromptPasswordCredentials(context.Background(), adcli.PasswordPromptConfig{
 				Realm:                 "EXAMPLE.COM",
-				DefaultUsername:       tt.defaultUser,
-				ExpectedPrincipal:     tt.expected,
+				Principal:             tt.expected,
 				SuppressPersistNotice: true,
 				Notice:                passwordPromptNotice,
-			}
-			principal, password, err := readPasswordCredentials(context.Background(), terminal, req, nil)
+				OpenTerminal:          func() (prompt.Terminal, error) { return terminal, nil },
+				CurrentUser:           func() (*user.User, error) { return &user.User{Username: tt.defaultUser}, nil },
+			})
 			defer clear(password)
 			if err != nil || principal != tt.want || string(password) != "synthetic-secret" {
 				t.Fatalf("principal=%q err=%v", principal, err)
@@ -109,14 +111,14 @@ func TestPasswordPromptErrors(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			terminal := &fakePasswordTerminal{input: strings.NewReader(tt.line), passwords: tt.passwords, passwordErr: tt.err}
-			req := prompt.PasswordRequest{
+			_, password, err := adcli.PromptPasswordCredentials(context.Background(), adcli.PasswordPromptConfig{
 				Realm:                 "EXAMPLE.COM",
-				DefaultUsername:       "alice",
-				ExpectedPrincipal:     tt.expected,
+				Principal:             tt.expected,
 				SuppressPersistNotice: true,
 				Notice:                passwordPromptNotice,
-			}
-			_, password, err := readPasswordCredentials(context.Background(), terminal, req, nil)
+				OpenTerminal:          func() (prompt.Terminal, error) { return terminal, nil },
+				CurrentUser:           func() (*user.User, error) { return &user.User{Username: "alice"}, nil },
+			})
 			if err == nil || password != nil {
 				t.Fatal("invalid prompt input accepted")
 			}
@@ -133,8 +135,13 @@ func TestPasswordPromptErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	terminal := &fakePasswordTerminal{input: strings.NewReader("\n"), password: []byte("synthetic")}
-	req := prompt.PasswordRequest{Realm: "EXAMPLE.COM", DefaultUsername: "alice", SuppressPersistNotice: true, Notice: passwordPromptNotice}
-	if _, _, err := readPasswordCredentials(ctx, terminal, req, nil); !errors.Is(err, context.Canceled) ||
+	if _, _, err := adcli.PromptPasswordCredentials(ctx, adcli.PasswordPromptConfig{
+		Realm:                 "EXAMPLE.COM",
+		SuppressPersistNotice: true,
+		Notice:                passwordPromptNotice,
+		OpenTerminal:          func() (prompt.Terminal, error) { return terminal, nil },
+		CurrentUser:           func() (*user.User, error) { return &user.User{Username: "alice"}, nil },
+	}); !errors.Is(err, context.Canceled) ||
 		terminal.principalReads != 0 || terminal.passwordReads != 0 {
 		t.Fatal("canceled context performed prompt work")
 	}
@@ -163,14 +170,14 @@ func TestPasswordPromptExecutionRuntimeReporting(t *testing.T) {
 			if test.canceled {
 				cancel()
 			}
-			req := prompt.PasswordRequest{
+			_, password, err := adcli.PromptPasswordCredentials(ctx, adcli.PasswordPromptConfig{
 				Realm:                 "EXAMPLE.COM",
-				DefaultUsername:       "alice",
 				SuppressPersistNotice: true,
 				Notice:                passwordPromptNotice,
 				OnPasswordPrompt:      report.MarkPasswordPrompted,
-			}
-			_, password, err := readPasswordCredentials(ctx, terminal, req, report)
+				OpenTerminal:          func() (prompt.Terminal, error) { return terminal, nil },
+				CurrentUser:           func() (*user.User, error) { return &user.User{Username: "alice"}, nil },
+			})
 			clear(password)
 			report.Finish(&err)
 			if strings.Contains(output.String(), "Execution runtime") != (terminal.passwordReads > 0) {
@@ -186,8 +193,13 @@ func TestPasswordPromptExecutionRuntimeReporting(t *testing.T) {
 func TestPasswordPromptWriteAndCancellationErrors(t *testing.T) {
 	writeErr := errors.New("terminal output failed")
 	terminal := &fakePasswordTerminal{input: strings.NewReader("\n"), writeErr: writeErr}
-	req := prompt.PasswordRequest{Realm: "EXAMPLE.COM", DefaultUsername: "alice", SuppressPersistNotice: true, Notice: passwordPromptNotice}
-	if _, _, err := readPasswordCredentials(context.Background(), terminal, req, nil); !errors.Is(err, writeErr) {
+	if _, _, err := adcli.PromptPasswordCredentials(context.Background(), adcli.PasswordPromptConfig{
+		Realm:                 "EXAMPLE.COM",
+		SuppressPersistNotice: true,
+		Notice:                passwordPromptNotice,
+		OpenTerminal:          func() (prompt.Terminal, error) { return terminal, nil },
+		CurrentUser:           func() (*user.User, error) { return &user.User{Username: "alice"}, nil },
+	}); !errors.Is(err, writeErr) {
 		t.Fatalf("lost terminal output error: %v", err)
 	}
 	if terminal.passwordReads != 0 || terminal.principalReads != 0 {
@@ -196,7 +208,13 @@ func TestPasswordPromptWriteAndCancellationErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	terminal = &fakePasswordTerminal{input: strings.NewReader(""), password: []byte("synthetic"), onPasswordRead: cancel}
-	_, password, err := readPasswordCredentials(ctx, terminal, req, nil)
+	_, password, err := adcli.PromptPasswordCredentials(ctx, adcli.PasswordPromptConfig{
+		Realm:                 "EXAMPLE.COM",
+		SuppressPersistNotice: true,
+		Notice:                passwordPromptNotice,
+		OpenTerminal:          func() (prompt.Terminal, error) { return terminal, nil },
+		CurrentUser:           func() (*user.User, error) { return &user.User{Username: "alice"}, nil },
+	})
 	if !errors.Is(err, context.Canceled) || password != nil || !bytes.Equal(terminal.password, make([]byte, len(terminal.password))) {
 		t.Fatal("password retained after cancellation")
 	}

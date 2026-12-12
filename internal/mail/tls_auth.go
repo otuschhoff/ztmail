@@ -2,7 +2,6 @@ package mail
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"net/textproto"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/otuschhoff/adbind/ad/adtls"
 )
@@ -22,33 +20,11 @@ const (
 
 // CertificateInfo records certificate metadata and estimated classical key
 // strength; those attributes alone do not prove peer trust or authentication.
-type CertificateInfo struct {
-	Subject              string    `json:"subject"`
-	Issuer               string    `json:"issuer"`
-	SHA256               string    `json:"sha256"`
-	NotBefore            time.Time `json:"not_before"`
-	NotAfter             time.Time `json:"not_after"`
-	PublicKeyAlgorithm   string    `json:"public_key_algorithm"`
-	SignatureAlgorithm   string    `json:"signature_algorithm"`
-	PublicKey            string    `json:"public_key"`
-	ClassicalKeyStrength int       `json:"classical_key_strength_bits"`
-}
+type CertificateInfo = adtls.CertificateInfo
 
 // ServerVerificationInfo distinguishes issuer trust from acceptance under
 // configured TLS policy, including which explicit exceptions were actually used.
-type ServerVerificationInfo struct {
-	RootMode                  RootMode      `json:"root_mode"`
-	AnchorSHA256              string        `json:"anchor_sha256"`
-	Trusted                   bool          `json:"trusted_issuer"`
-	PolicyPassed              bool          `json:"policy_passed"`
-	AllowConfigured           bool          `json:"ca_allow_configured"`
-	DenyConfigured            bool          `json:"ca_deny_configured"`
-	ExpiryGrace               time.Duration `json:"expiry_grace_nanoseconds"`
-	ExpiredLeafAge            time.Duration `json:"expired_leaf_age_nanoseconds"`
-	IssuerExceptionConfigured bool          `json:"issuer_exception_configured"`
-	ExpiryExceptionUsed       bool          `json:"expiry_exception_used"`
-	IssuerExceptionUsed       bool          `json:"issuer_exception_used"`
-}
+type ServerVerificationInfo = adtls.ServerVerificationInfo
 
 // AuthenticationResult separates TLS, client-certificate and SMTP AUTH evidence.
 // Local certificate metadata and authentication success do not prove delivery.
@@ -60,10 +36,6 @@ type AuthenticationResult struct {
 	SMTPAuthConfirmed          bool                   `json:"smtp_auth_confirmed"`
 	ClientCertificate          *CertificateInfo       `json:"client_certificate,omitempty"`
 	ServerVerification         ServerVerificationInfo `json:"server_verification"`
-}
-
-func certificateInfo(cert *x509.Certificate) *CertificateInfo {
-	return certificateInfoFromAD(adtls.DescribeCertificate(cert))
 }
 
 func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationResult, error) {
@@ -82,7 +54,7 @@ func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationRe
 	evidence.ServerVerification.IssuerExceptionConfigured = o.serverTrust.InsecureAllowUnverifiableIssuer
 	evidence.ServerVerification.AllowConfigured = len(o.serverTrust.Allow) > 0
 	evidence.ServerVerification.DenyConfigured = len(o.serverTrust.Deny) > 0
-	_, prepared, err := prepareServerTrust(o.serverTrust, o.preparedTrust)
+	prepared, err := resolvePreparedTrust(o.serverTrust, o.preparedTrust)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -102,7 +74,7 @@ func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationRe
 	if method != AuthGSSAPI {
 		clientCert = o.clientCertificate
 	}
-	config, sdkEvidence, err := adtls.TLSConfig(o.relay, prepared.trust, clientCert, adtls.ConfigOptions{
+	config, sdkEvidence, err := adtls.TLSConfig(o.relay, prepared, clientCert, adtls.ConfigOptions{
 		OnVerified: func(state tls.ConnectionState, info adtls.ServerVerificationInfo) error {
 			return recordVerifiedServer(state, info, o, log, evidence)
 		},
@@ -111,7 +83,7 @@ func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationRe
 		return nil, nil, err //nolint:wrapcheck // Preserve adtls TLS configuration and client-certificate validation diagnostics.
 	}
 	if clientInfo := sdkEvidence.ClientCertificate(); clientInfo != nil {
-		evidence.ClientCertificate = certificateInfoFromAD(clientInfo)
+		evidence.ClientCertificate = clientInfo
 	}
 	if origGetter := config.GetClientCertificate; origGetter != nil {
 		config.GetClientCertificate = func(req *tls.CertificateRequestInfo) (*tls.Certificate, error) {
@@ -124,23 +96,6 @@ func authenticationTLS(o options, log io.Writer) (*tls.Config, *AuthenticationRe
 	return config, evidence, nil
 }
 
-func certificateInfoFromAD(info *adtls.CertificateInfo) *CertificateInfo {
-	if info == nil {
-		return nil
-	}
-	return &CertificateInfo{
-		Subject:              info.Subject,
-		Issuer:               info.Issuer,
-		SHA256:               info.SHA256,
-		NotBefore:            info.NotBefore,
-		NotAfter:             info.NotAfter,
-		PublicKeyAlgorithm:   info.PublicKeyAlgorithm,
-		SignatureAlgorithm:   info.SignatureAlgorithm,
-		PublicKey:            info.PublicKey,
-		ClassicalKeyStrength: info.ClassicalKeyStrength,
-	}
-}
-
 func recordVerifiedServer(
 	state tls.ConnectionState,
 	info adtls.ServerVerificationInfo,
@@ -148,13 +103,14 @@ func recordVerifiedServer(
 	log io.Writer,
 	evidence *AuthenticationResult,
 ) error {
-	evidence.ServerVerification.AnchorSHA256 = info.AnchorSHA256
-	evidence.ServerVerification.PolicyPassed = info.PolicyPassed
-	evidence.ServerVerification.Trusted = info.Trusted
-	evidence.ServerVerification.ExpiryExceptionUsed = info.ExpiryExceptionUsed
-	evidence.ServerVerification.ExpiredLeafAge = info.ExpiredLeafAge
-	evidence.ServerVerification.IssuerExceptionUsed = info.IssuerExceptionUsed
+	evidence.ServerVerification = info
 	if info.ExpiryExceptionUsed || info.IssuerExceptionUsed {
+		serverSHA256 := "<none>"
+		if len(state.PeerCertificates) > 0 {
+			if certInfo := adtls.DescribeCertificate(state.PeerCertificates[0]); certInfo != nil {
+				serverSHA256 = certInfo.SHA256
+			}
+		}
 		detail := fmt.Sprintf(
 			"server verification relaxed: expired leaf=%t; expiry age=%s; grace limit=%s; "+
 				"untrusted issuer=%t; server SHA256=%s",
@@ -162,7 +118,7 @@ func recordVerifiedServer(
 			evidence.ServerVerification.ExpiredLeafAge,
 			o.serverTrust.ExpiredServerCertificateGrace,
 			info.IssuerExceptionUsed,
-			certificateInfo(state.PeerCertificates[0]).SHA256,
+			serverSHA256,
 		)
 		authenticationWarning(o, log, "Server TLS verification exception", detail)
 	}

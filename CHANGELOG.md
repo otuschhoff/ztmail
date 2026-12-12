@@ -5,6 +5,30 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-12
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/adbind/ad` from `v0.30.1` to `v0.30.3` and
+  adopt the new `ad/adcli`, `ad/adclient`, `ad/adtls`, `ad/kerberos`, and
+  `ad/kerberos/keytab` helpers (~220 net lines removed):
+  - Replace local password-prompt orchestration (`passwordPromptRequest`,
+    `promptPrincipal`, `readPasswordCredentials`) with
+    `adcli.PromptPasswordCredentials`, forwarding structured `Logger` and
+    `Observe` hooks and gating `OnPasswordPrompt` on non-nil reports.
+  - Remove the local leaf-hook workaround in `adOptionsForCredentials` (now
+    handled directly by `adcli.ClientConfig.Build`), delegate `diagnoseDNS` to
+    `(*adclient.Client).DiagnoseDNS`, `stopCredentialFallback` to
+    `adcli.IsFatalFallbackError`, `reportCredentialSource` to
+    `(kerberos.Options).SourcePath`, and keytab inspection in `openADSource` to
+    `keytab.InspectAccountPrincipals`.
+  - Type-alias `mail.CASelectorKind`, `mail.CASelector`, `mail.ServerTrust`,
+    `mail.CertificateInfo`, and `mail.ServerVerificationInfo` directly to
+    `adtls.*`, replace local `preparedServerTrust`/`preparedTrustMatches` and
+    conversion glue with `*adtls.PreparedTrust` and `(*adtls.PreparedTrust).Matches`,
+    avoid per-dial CA/selector cloning on cached trust hits, and retire
+    `mail.ParseCASelectorLists` and `certificateInfo`.
+
 ## [0.5.2] - 2026-12-11
 
 ### Changed

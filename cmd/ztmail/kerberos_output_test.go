@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
@@ -179,13 +180,13 @@ func TestPasswordPromptShortWritesStopAndClearSecrets(t *testing.T) {
 			terminal := &shortPasswordTerminal{fakePasswordTerminal: &fakePasswordTerminal{
 				input: strings.NewReader(""), password: secret,
 			}, failAt: step.nth}
-			req := prompt.PasswordRequest{
+			_, password, err := adcli.PromptPasswordCredentials(t.Context(), adcli.PasswordPromptConfig{
 				Realm:                 "CORP.EXAMPLE",
-				ExpectedPrincipal:     "alice@CORP.EXAMPLE",
+				Principal:             "alice@CORP.EXAMPLE",
 				SuppressPersistNotice: true,
 				Notice:                passwordPromptNotice,
-			}
-			_, password, err := readPasswordCredentials(t.Context(), terminal, req, nil)
+				OpenTerminal:          func() (prompt.Terminal, error) { return terminal, nil },
+			})
 			if !errors.Is(err, io.ErrShortWrite) || password != nil {
 				t.Fatalf("short prompt write ignored: err=%v password-returned=%t", err, password != nil)
 			}

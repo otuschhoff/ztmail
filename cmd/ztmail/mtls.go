@@ -121,7 +121,7 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 }
 
 func loadTrustSelectors(o operationOptions) (mail.ServerTrust, error) {
-	allow, deny, err := mail.ParseCASelectorLists(o.caAllowCert, o.caDenyCert, o.caAllowSPKI, o.caDenySPKI)
+	allow, deny, err := adtls.ParseCASelectorLists(o.caAllowCert, o.caDenyCert, o.caAllowSPKI, o.caDenySPKI)
 	if err != nil {
 		return o.tlsTrust, err //nolint:wrapcheck // Preserve selector-validation text and identity at the CLI boundary.
 	}

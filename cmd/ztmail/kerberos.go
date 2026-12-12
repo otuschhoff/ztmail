@@ -9,7 +9,6 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/adclient"
-	"github.com/otuschhoff/adbind/ad/addns"
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/keytab"
@@ -104,14 +103,6 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 	if err != nil {
 		return adclient.ADOptions{}, err //nolint:wrapcheck // Preserve adcli bootstrap, trust, and AD options diagnostics.
 	}
-	// adclient.NewAD forwards Exchange and Trace from top-level Hooks to owned
-	// leaves; keep leaf hooks limited to Observe and Logger to avoid duplicates.
-	leafHooks := observe.Hooks{Logger: o.logger}
-	if o.report != nil {
-		leafHooks.Observe = o.report.Operation
-	}
-	settings.Credentials.Hooks = leafHooks
-	settings.Discovery.Hooks = leafHooks
 	return settings, nil
 }
 
@@ -211,9 +202,10 @@ func reportCredentialFailures(o operationOptions, session *adSession, log io.Wri
 }
 
 func stopCredentialFallback(ctx context.Context, err error) bool {
-	return ctx.Err() != nil || errors.Is(err, context.Canceled) ||
-		errors.Is(err, kerberos.ErrClosed) || errors.Is(err, kerberos.ErrCapacity) || errors.Is(err, errADCleanup) ||
-		errors.Is(err, mail.ErrOutputFailed) || errors.Is(err, mail.ErrAcceptedOutput)
+	return adcli.IsFatalFallbackError(ctx, err) ||
+		errors.Is(err, errADCleanup) ||
+		errors.Is(err, mail.ErrOutputFailed) ||
+		errors.Is(err, mail.ErrAcceptedOutput)
 }
 
 func (deps commandDependencies) openADSource(ctx context.Context, o operationOptions) (*adSession, error) {
@@ -232,21 +224,14 @@ func (deps commandDependencies) openADSource(ctx context.Context, o operationOpt
 	candidates := []string{settings.Credentials.Principal}
 	if settings.Credentials.Source == kerberos.SourceKeytab && settings.Credentials.Principal == "" {
 		inspectDone := o.report.Measure("Keytab inspection")
-		entries, err := keytab.Inspect(settings.Credentials.Keytab)
+		principals, entryCount, inspectErr := keytab.InspectAccountPrincipals(settings.Credentials.Keytab, o.realm)
 		inspectDone()
-		o.report.Step("Keytab inspection", err, fmt.Sprintf("%d entries", len(entries)))
-		err = mail.JoinOutput(err, nil, o.report, false)
-		if err != nil {
-			return nil, fmt.Errorf("inspect keytab: %w: %w", errADCredentialsUnavailable, err)
+		o.report.Step("Keytab inspection", inspectErr, fmt.Sprintf("%d entries, candidates=%q", entryCount, principals))
+		inspectErr = mail.JoinOutput(inspectErr, nil, o.report, false)
+		if inspectErr != nil {
+			return nil, fmt.Errorf("%w: %w", errADCredentialsUnavailable, inspectErr)
 		}
-		principalDone := o.report.Measure("Keytab principal selection")
-		candidates, err = keytab.AccountPrincipals(entries, o.realm)
-		principalDone()
-		o.report.Step("Keytab principal selection", err, fmt.Sprintf("candidates=%q", candidates))
-		err = mail.JoinOutput(err, nil, o.report, false)
-		if err != nil {
-			return nil, fmt.Errorf("keytab principal selection: %w: %w", errADCredentialsUnavailable, err)
-		}
+		candidates = principals
 	}
 	return selectADSession(ctx, candidates, func(ctx context.Context, principal string) (*adSession, error) {
 		attempt := settings
@@ -383,19 +368,8 @@ func (s *adSession) recordCanonicalMail(o operationOptions, mailbox directory.Ca
 }
 
 func reportCredentialSource(report *testReport, source kerberos.Source, credentials kerberos.Options) {
-	path := ""
-	switch source {
-	case kerberos.SourceKeytab:
-		path = credentials.Keytab
-	case kerberos.SourceCCache:
-		path = credentials.CCache
-	case kerberos.SourcePKINIT:
-		path = credentials.ClientCertFile
-	case kerberos.SourceAuto, kerberos.SourceSSPI, kerberos.SourcePassword:
-		// These sources have no selected credential file.
-	}
 	report.Value("Cred source", string(source))
-	report.Value("Cred source path", path)
+	report.Value("Cred source path", credentials.SourcePath(source))
 }
 
 func (s *adSession) Close() error {
@@ -410,16 +384,12 @@ func (s *adSession) Close() error {
 }
 
 func (s *adSession) diagnoseDNS(ctx context.Context, lookupErr error) {
-	var receipt *addns.ResolutionError
-	if s.report == nil || !errors.As(lookupErr, &receipt) {
+	if s.report == nil {
 		return
 	}
-	dns, err := s.client.DNS()
-	if err != nil {
+	if err := s.client.DiagnoseDNS(ctx, lookupErr); err != nil {
 		s.report.Step("DNS failure diagnostics", err, "")
-		return
 	}
-	dns.Diagnose(ctx, lookupErr)
 }
 
 func (s *adSession) closeFailedAttempt(ctx context.Context, err error) error {

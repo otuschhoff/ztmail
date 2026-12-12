@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 type certificateResolver struct {
@@ -239,7 +241,7 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 				config.Relay = "wrong.example.test"
 			}
 			if failure == "denied-ca" {
-				selector, selectorErr := ParseCASelector(CACertificateSHA256, certificateInfo(fixture.ca).SHA256)
+				selector, selectorErr := ParseCASelector(CACertificateSHA256, adtls.DescribeCertificate(fixture.ca).SHA256)
 				if selectorErr != nil {
 					t.Fatal(selectorErr)
 				}
