@@ -7,12 +7,63 @@ import (
 	"testing"
 
 	"github.com/otuschhoff/tblx"
+	"github.com/otuschhoff/tblx/cli"
 )
 
 const (
 	tableFixtureLabel = "label"
 	tableFixtureValue = "value"
 )
+
+func renderTestTerminalCell(cell tblx.Cell, color bool) string {
+	rendered := cli.Render(tblx.Table{
+		Columns: []tblx.Column{{}},
+		Rows:    []tblx.Row{{cell}},
+		CLI:     tblx.CLITableHints{HideHeader: true},
+	}, cli.Options{Style: tblx.StyleRounded, Color: color})
+	lines := strings.Split(rendered, "\n")
+	if len(lines) < 3 {
+		return ""
+	}
+	row := lines[1]
+	row = strings.TrimPrefix(row, tblx.Grey("│"))
+	row = strings.TrimPrefix(row, "│")
+	row = strings.TrimSuffix(row, tblx.Grey("│"))
+	row = strings.TrimSuffix(row, "│")
+	return strings.TrimSuffix(strings.TrimPrefix(row, " "), " ")
+}
+
+func (f *reportFormatter) renderTestCell(value, key string) string {
+	switch f.format {
+	case reportPlain:
+		return value
+	case reportTerminal:
+		return renderTestTerminalCell(f.describeReportCell(value, key), f.color)
+	case reportHTML:
+		return f.formatMarkupCell(value, key)
+	default:
+		return f.formatMarkupCell(value, key)
+	}
+}
+
+func formatReportCell(value, key string, format reportFormat, color bool, domain string) string {
+	formatter := reportFormatter{format: format, color: color, domain: domain}
+	return formatter.renderTestCell(value, key)
+}
+
+func formatDomain(value string, format reportFormat, color bool, domain string) string {
+	formatter := reportFormatter{format: format, color: color, domain: domain}
+	switch format {
+	case reportPlain:
+		return value
+	case reportTerminal:
+		return renderTestTerminalCell(formatter.domainCell(value, tblx.ToneDefault), color)
+	case reportHTML:
+		return renderHTMLCell(formatter.domainCell(value, tblx.ToneDefault))
+	default:
+		return value
+	}
+}
 
 func TestReportColumnInitializationPreservesStyles(t *testing.T) {
 	expected := reportColumnConfig{number: 2, widthMax: 76}
@@ -23,23 +74,10 @@ func TestReportColumnInitializationPreservesStyles(t *testing.T) {
 	if !wrapped.softWrap {
 		t.Fatal("soft wrapping is missing")
 	}
-	if got := softWrapText("one two three", 5); got != "one\ntwo\nthree" {
-		t.Fatalf("soft wrapping changed: %q", got)
-	}
-	colored := tblx.ANSIRed + "one two three" + tblx.ANSIReset
-	wantColored := tblx.ANSIRed + "one" + tblx.ANSIReset + "\n" +
-		tblx.ANSIRed + "two" + tblx.ANSIReset + "\n" +
-		tblx.ANSIRed + "three" + tblx.ANSIReset
-	if got := softWrapText(colored, 5); got != wantColored {
-		t.Fatalf("colored soft wrapping = %q, want %q", got, wantColored)
-	}
-	multi := tblx.ANSIYellow + "alpha\nbeta" + tblx.ANSIReset
-	wantMulti := tblx.ANSIYellow + "alpha" + tblx.ANSIReset + "\n" + tblx.ANSIYellow + "beta" + tblx.ANSIReset
-	if got := softWrapText(multi, 20); got != wantMulti {
-		t.Fatalf("multiline ANSI soft wrapping = %q, want %q", got, wantMulti)
-	}
-	if got := softWrapText("short", 20); got != "short" {
-		t.Fatalf("short fast path changed: %q", got)
+	var col tblx.Column
+	applyColumnConfig(&col, wrapped)
+	if !col.CLI.SoftWrap || col.CLI.WidthMax != 76 {
+		t.Fatalf("CLIColumnHints soft wrap not propagated: %#v", col.CLI)
 	}
 	wrapped.softWrap = false
 	if !reflect.DeepEqual(wrapped, expected) {
@@ -55,7 +93,7 @@ func TestReportFormatterDomainReuse(t *testing.T) {
 	for _, domain := range []string{"", "corp.example", "corp[1].example"} {
 		for _, mode := range domainBenchmarkFormats {
 			formatter := reportFormatter{format: mode.format, color: mode.color, domain: domain}
-			formatter.formatReportCell("host."+domain, "Hostname")
+			formatter.renderTestCell("host."+domain, "Hostname")
 			pattern := formatter.domainPattern
 			wantPattern := domain != "" && mode.format != reportPlain
 			if (pattern != nil) != wantPattern {
@@ -69,7 +107,7 @@ func TestReportFormatterDomainReuse(t *testing.T) {
 				"-", "",
 			} {
 				for _, key := range []string{"Hostname", "Authentication", "", "Step"} {
-					got := formatter.formatReportCell(value, key)
+					got := formatter.renderTestCell(value, key)
 					if expected := formatReportCell(value, key, mode.format, mode.color, domain); got != expected {
 						t.Fatalf("domain=%q mode=%s key=%s: %q, want %q", domain, mode.name, key, got, expected)
 					}
@@ -244,8 +282,8 @@ func TestReportCellStylePrecedence(t *testing.T) {
 				{name: "terminal-color", format: reportTerminal, color: true, want: ansiValue},
 				{name: "html", format: reportHTML, want: htmlValue},
 				{name: "html-color", format: reportHTML, color: true, want: htmlValue},
-				{name: "unknown", format: reportFormat(99), want: ansiValue},
-				{name: "unknown-color", format: reportFormat(99), color: true, want: ansiValue},
+				{name: "unknown", format: reportFormat(99), want: tt.value},
+				{name: "unknown-color", format: reportFormat(99), color: true, want: tt.value},
 			} {
 				t.Run(mode.name, func(t *testing.T) {
 					if got := formatReportCell(tt.value, tt.key, mode.format, mode.color, ""); got != mode.want {
@@ -319,7 +357,7 @@ func TestReportSpecialCellBoundaries(t *testing.T) {
 				{name: "terminal", format: reportTerminal, want: tt.value},
 				{name: "terminal-color", format: reportTerminal, color: true, want: tt.ansi},
 				{name: "html", format: reportHTML, want: tt.html},
-				{name: "unknown", format: reportFormat(99), want: tt.ansi},
+				{name: "unknown", format: reportFormat(99), want: tt.value},
 			} {
 				t.Run(mode.name, func(t *testing.T) {
 					if got := formatReportCell(tt.value, tt.key, mode.format, mode.color, ""); got != mode.want {

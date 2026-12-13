@@ -5,6 +5,22 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-13
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/tblx` from `v0.4.0` to `v0.5.1` and migrate
+  diagnostic report cell styling to purely descriptive `tblx.Cell`,
+  `tblx.Span`, `tblx.Tone`, `Bold`, and `tblx.CLIColumnHints.SoftWrap`:
+  - Replace all production ANSI escape formatting and manual ANSI-aware
+    soft-wrapping in `internal/mail/report_table.go` with renderer-neutral
+    `describeReportCell`, `describeSpecialReportCell`,
+    `describeCredentialSourceCell`, `reportCellTone`, `domainCell`, and
+    `domainSpans`.
+  - Pass `tblx.Cell` values directly to `tblx/cli.Render` (delegating all
+    terminal ANSI styling and word-boundary soft wrapping to `tblx`) and render
+    the same descriptive cells to inline email-safe HTML via `renderHTMLCell`.
+
 ## [0.5.4] - 2026-12-12
 
 ### Changed

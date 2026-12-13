@@ -33,8 +33,8 @@ github.com/otuschhoff/adbind/ad v0.30.3 h1:Eg3aOlcy03mR7JKKqxUfqe2vMDlCvoWhcwQx8
 github.com/otuschhoff/adbind/ad v0.30.3/go.mod h1:z3ORVDGD5Ogi2z4m9gv5GLdW5iplx7w4wW0MMs9FOyU=
 github.com/otuschhoff/gokrb5/v9 v9.2.0 h1:2u+44uhCKje3gIeSI+qNo6xyoCIvTE0T3vm1DDoE/Ss=
 github.com/otuschhoff/gokrb5/v9 v9.2.0/go.mod h1:qSIB7rYimBYlMe4rZK/w4nwvH9VzvL+3ynlHlZnJDHA=
-github.com/otuschhoff/tblx v0.4.0 h1:VfWEepewpObxBgEuY2uUJnHjL67jKqmO+twr5zaq79M=
-github.com/otuschhoff/tblx v0.4.0/go.mod h1:G/rGeSoS92bXIBx/7XEGPY8qgyYY4MQ+CRoEog25Zgo=
+github.com/otuschhoff/tblx v0.5.1 h1:Kw5bqfXIlG6YjfZN7fw9vPBhMpNl66MPeEynQJ7hwCE=
+github.com/otuschhoff/tblx v0.5.1/go.mod h1:G/rGeSoS92bXIBx/7XEGPY8qgyYY4MQ+CRoEog25Zgo=
 github.com/richardlehane/mscfb v1.0.9 h1:8xdd9auUvXbFoCw3L9h1spnQHZgjNsSX+ek46J6A9tE=
 github.com/richardlehane/mscfb v1.0.9/go.mod h1:pe0+IUIc0AHh0+teNzBlJCtSyZdFOGgV4ZK9bsoV+Jo=
 github.com/richardlehane/msoleps v1.0.6 h1:9BvkpjvD+iUBalUY4esMwv6uBkfOip/Lzvd93jvR9gg=

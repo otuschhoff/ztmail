@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/otuschhoff/tblx"
 	"github.com/otuschhoff/tblx/cli"
@@ -172,106 +171,18 @@ func applyColumnConfig(column *tblx.Column, config reportColumnConfig) {
 	if config.widthMax > 0 {
 		column.CLI.WidthMax = config.widthMax
 	}
-}
-
-func (t reportTable) softWrapWidths(count int) []int {
-	var widths []int
-	for _, config := range t.configs {
-		if !config.softWrap || config.widthMax <= 0 {
-			continue
-		}
-		if idx := t.columnIndex(config); idx >= 0 && idx < count {
-			if widths == nil {
-				widths = make([]int, count)
-			}
-			widths[idx] = config.widthMax
-		}
+	if config.softWrap {
+		column.CLI.SoftWrap = true
 	}
-	return widths
-}
-
-func softWrapText(value string, width int) string {
-	if width <= 0 || value == "" {
-		return value
-	}
-	if !strings.Contains(value, "\n") && utf8.RuneCountInString(tblx.StripANSI(value)) <= width {
-		return value
-	}
-	var out strings.Builder
-	out.Grow(len(value))
-	firstLine := true
-	activeSGR := ""
-	for line := range strings.SplitSeq(value, "\n") {
-		if !firstLine {
-			writeWrappedNewline(&out, activeSGR)
-		}
-		firstLine = false
-		activeSGR = writeSoftWrappedLine(&out, line, width, activeSGR)
-	}
-	return out.String()
-}
-
-func writeWrappedNewline(out *strings.Builder, activeSGR string) {
-	if activeSGR != "" {
-		out.WriteString(tblx.ANSIReset)
-	}
-	out.WriteByte('\n')
-	if activeSGR != "" {
-		out.WriteString(activeSGR)
-	}
-}
-
-func updateActiveSGR(active, token string) string {
-	if !strings.Contains(token, "\x1b[") {
-		return active
-	}
-	for _, seq := range tblx.ANSIPattern.FindAllString(token, -1) {
-		if seq == tblx.ANSIReset || seq == "\x1b[m" {
-			active = ""
-		} else {
-			active += seq
-		}
-	}
-	return active
-}
-
-func writeSoftWrappedLine(out *strings.Builder, line string, width int, activeSGR string) string {
-	if utf8.RuneCountInString(tblx.StripANSI(line)) <= width {
-		out.WriteString(line)
-		return updateActiveSGR(activeSGR, line)
-	}
-	words := strings.Fields(line)
-	lineLen := 0
-	for i, word := range words {
-		wordLen := utf8.RuneCountInString(tblx.StripANSI(word))
-		if i > 0 {
-			if lineLen+1+wordLen > width {
-				writeWrappedNewline(out, activeSGR)
-				lineLen = 0
-			} else {
-				out.WriteByte(' ')
-				lineLen++
-			}
-		}
-		out.WriteString(word)
-		lineLen += wordLen
-		activeSGR = updateActiveSGR(activeSGR, word)
-	}
-	return activeSGR
 }
 
 func (t reportTable) renderTerminal(formatter *reportFormatter, numeric []bool) string {
 	columns := t.terminalColumns(numeric)
-	wrapWidths := t.softWrapWidths(len(columns))
 	rows := make([]tblx.Row, len(t.rows))
 	for i, row := range t.rows {
 		cells := make(tblx.Row, len(row))
 		for j, cell := range row {
-			formatted := formatter.formatReportCell(fmt.Sprint(cell), t.cellKey(row, j))
-			if j < len(wrapWidths) && wrapWidths[j] > 0 {
-				formatted = softWrapText(formatted, wrapWidths[j])
-			}
-			cells[j] = formatted
+			cells[j] = formatter.describeReportCell(fmt.Sprint(cell), t.cellKey(row, j))
 		}
 		rows[i] = cells
 	}
@@ -333,7 +244,7 @@ func (t reportTable) renderMarkup(formatter *reportFormatter, numeric []bool) st
 					numeric,
 					j,
 				) + `;vertical-align:top;padding:8px;border:1px solid #d1d5db;white-space:pre-wrap">` +
-					formatter.formatReportCell(
+					formatter.formatMarkupCell(
 						fmt.Sprint(cell),
 						t.cellKey(row, j),
 					) + "</" + tag + ">",
@@ -425,32 +336,43 @@ func (t reportTable) validityCellKey(row tblx.Row, column int, key string) strin
 	return key
 }
 
-func formatReportCell(value, key string, format reportFormat, color bool, domain string) string {
-	formatter := reportFormatter{
-		format: format, color: color, domain: domain,
-		domainPattern: nil,
+func (f *reportFormatter) describeReportCell(value, key string) tblx.Cell {
+	if !f.color {
+		return tblx.Cell{Text: value}
 	}
-	return formatter.formatReportCell(value, key)
+	if cell, ok := describeSpecialReportCell(value, key); ok {
+		return cell
+	}
+	tone, boldOK := reportCellTone(value, key)
+	if boldOK {
+		rest := strings.TrimPrefix(value, "OK")
+		if rest == "" {
+			return tblx.Cell{Text: "OK", Tone: tone, Bold: true}
+		}
+		spans := []tblx.Span{{Text: "OK", Tone: tone, Bold: true}}
+		return tblx.SpanCell(append(spans, f.domainSpans(rest, tblx.ToneDefault)...)...)
+	}
+	return f.domainCell(value, tone)
 }
 
 //nolint:nonamedreturns // Deferred HTML monospace wrapping must update the formatted result.
-func (f *reportFormatter) formatReportCell(value, key string) (result string) {
+func (f *reportFormatter) formatMarkupCell(value, key string) (result string) {
+	if f.format != reportHTML {
+		return f.describeReportCell(value, key).TextValue()
+	}
 	technical := f.isHTMLTechnicalCell(value, key)
 	if technical {
 		defer func() { result = htmlMonospace(result) }()
 	}
-	styled := f.styleBaseCell(value, key, technical)
-	if f.format == reportPlain || (f.format == reportTerminal && !f.color) {
+	if cell, ok := describeSpecialReportCell(value, key); ok {
+		return renderHTMLCell(cell)
+	}
+	styled := f.styleBaseHTMLCell(value, key, technical)
+	tone, boldOK := reportCellTone(value, key)
+	if tone == tblx.ToneDefault {
 		return styled
 	}
-	if cell, formatted := formatSpecialReportCell(value, key, f.format); formatted {
-		return cell
-	}
-	shade, ansi, ok := reportCellStyle(value, key)
-	if shade == "" {
-		return styled
-	}
-	return applyCellColor(styled, shade, ansi, ok, f.format)
+	return applyHTMLTone(styled, tone, boldOK)
 }
 
 func (f *reportFormatter) isHTMLTechnicalCell(value, key string) bool {
@@ -459,28 +381,75 @@ func (f *reportFormatter) isHTMLTechnicalCell(value, key string) bool {
 		!strings.HasPrefix(value, "Not reached")
 }
 
-func (f *reportFormatter) styleBaseCell(value, key string, technical bool) string {
-	if f.format == reportHTML && !technical &&
+func (f *reportFormatter) styleBaseHTMLCell(value, key string, technical bool) string {
+	if !technical &&
 		key != reportProperty && key != "Runtime breakdown" && key != "Step" && key != "Check" {
 		return f.formatHTMLTechnical(value)
 	}
-	return f.formatDomain(value)
+	return renderHTMLCell(f.domainCell(value, tblx.ToneDefault))
 }
 
-func applyCellColor(styled, shade, ansi string, ok bool, format reportFormat) string {
-	if ok {
-		if format == reportHTML {
-			return `<strong style="color:` + shade + `">OK</strong>` + strings.TrimPrefix(styled, "OK")
+func toneHTMLColor(tone tblx.Tone) string {
+	switch tone {
+	case tblx.ToneCritical:
+		return reportErrorColor
+	case tblx.ToneWarning:
+		return reportWarningColor
+	case tblx.ToneSuccess:
+		return reportSuccessColor
+	case tblx.ToneInfo:
+		return reportInfoColor
+	case tblx.ToneMuted:
+		return reportMutedColor
+	case tblx.ToneDefault, tblx.ToneEmphasis:
+		return ""
+	default:
+		return ""
+	}
+}
+
+func applyHTMLTone(styled string, tone tblx.Tone, boldOK bool) string {
+	shade := toneHTMLColor(tone)
+	if shade == "" {
+		return styled
+	}
+	if boldOK {
+		return `<strong style="color:` + shade + `">OK</strong>` + strings.TrimPrefix(styled, "OK")
+	}
+	return `<span style="color:` + shade + `">` + styled + "</span>"
+}
+
+func renderHTMLText(text string, tone tblx.Tone, bold bool) string {
+	escaped := html.EscapeString(text)
+	shade := toneHTMLColor(tone)
+	if shade == "" {
+		return escaped
+	}
+	if bold {
+		return `<strong style="color:` + shade + `">` + escaped + "</strong>"
+	}
+	return `<span style="color:` + shade + `">` + escaped + "</span>"
+}
+
+func renderHTMLCell(cell tblx.Cell) string {
+	if len(cell.Spans) == 0 || cell.Text != "" {
+		return renderHTMLText(cell.TextValue(), cell.Tone, cell.Bold)
+	}
+	var out strings.Builder
+	for _, span := range cell.Spans {
+		if span.Text == "" {
+			continue
 		}
-		return tblx.ANSIBold + ansi + "OK" + tblx.ANSIReset + strings.TrimPrefix(styled, "OK")
+		tone := span.Tone
+		if tone == tblx.ToneDefault {
+			tone = cell.Tone
+		}
+		out.WriteString(renderHTMLText(span.Text, tone, span.Bold || cell.Bold))
 	}
-	if format == reportHTML {
-		return `<span style="color:` + shade + `">` + styled + "</span>"
-	}
-	return ansi + styled + tblx.ANSIReset
+	return out.String()
 }
 
-func formatSpecialReportCell(value, key string, format reportFormat) (string, bool) {
+func describeSpecialReportCell(value, key string) (tblx.Cell, bool) {
 	dimLength := 0
 	switch key {
 	case currentYearDateKey:
@@ -492,68 +461,67 @@ func formatSpecialReportCell(value, key string, format reportFormat) (string, bo
 	}
 	if dimLength > 0 && len(value) >= 10 {
 		date, rest := value[:dimLength], value[dimLength:]
-		if format == reportHTML {
-			return `<span style="color:` + reportMutedColor + `">` + html.EscapeString(date) + "</span>" + html.EscapeString(rest), true
+		if rest == "" {
+			return tblx.StyledCell(date, tblx.ToneMuted), true
 		}
-		return tblx.Grey(date) + rest, true
+		return tblx.SpanCell(
+			tblx.Span{Text: date, Tone: tblx.ToneMuted},
+			tblx.Span{Text: rest},
+		), true
 	}
 	if key == reportCredentialSource {
-		if cell, formatted := formatCredentialSourceCell(value, format); formatted {
+		if cell, ok := describeCredentialSourceCell(value); ok {
 			return cell, true
 		}
 	}
 	if value == "-" {
-		if format == reportHTML {
-			return `<span style="color:` + reportMutedColor + `">-</span>`, true
-		}
-		return tblx.Grey("-"), true
+		return tblx.StyledCell("-", tblx.ToneMuted), true
 	}
-	return "", false
+	return tblx.Cell{}, false
 }
 
-func formatCredentialSourceCell(value string, format reportFormat) (string, bool) {
+func describeCredentialSourceCell(value string) (tblx.Cell, bool) {
 	source, path, found := strings.Cut(value, " (")
 	if found && strings.HasSuffix(path, ")") && fileBackedCredentialSource(source) {
-		path = "(" + path
-		if format == reportHTML {
-			return html.EscapeString(source) + ` <span style="color:` + reportMutedColor + `">` + html.EscapeString(path) + "</span>", true
-		}
-		return source + " " + tblx.Grey(path), true
+		return tblx.SpanCell(
+			tblx.Span{Text: source + " "},
+			tblx.Span{Text: "(" + path, Tone: tblx.ToneMuted},
+		), true
 	}
-	return "", false
+	return tblx.Cell{}, false
 }
 
-func reportCellStyle(value, key string) (string, string, bool) {
+func reportCellTone(value, key string) (tblx.Tone, bool) {
 	if key == "Authentication" || key == "Transport security" {
-		return securityStatusCellStyle(value)
+		return securityStatusCellTone(value)
 	}
 	switch {
 	case key == reportCredentialSource && strings.EqualFold(value, "password"):
-		return reportWarningColor, tblx.ANSIYellow, false
+		return tblx.ToneWarning, false
 	case key == "Age" && value == "new":
-		return reportMutedColor, tblx.ANSIGrey, false
+		return tblx.ToneMuted, false
 	case strings.HasPrefix(value, "[FAIL] "):
-		return reportErrorColor, tblx.ANSIRed, false
+		return tblx.ToneCritical, false
 	case strings.HasPrefix(value, "[WARN] ") || strings.HasPrefix(value, "[SKIP] "):
-		return reportWarningColor, tblx.ANSIYellow, false
+		return tblx.ToneWarning, false
 	case strings.HasPrefix(value, "[INFO] "):
-		return reportInfoColor, tblx.ANSICyan, false
+		return tblx.ToneInfo, false
 	default:
-		return "", tblx.ANSICyan, false
+		return tblx.ToneDefault, false
 	}
 }
 
-func securityStatusCellStyle(value string) (string, string, bool) {
+func securityStatusCellTone(value string) (tblx.Tone, bool) {
 	switch {
 	case strings.Contains(value, "FAILED"):
-		return reportErrorColor, tblx.ANSIRed, false
+		return tblx.ToneCritical, false
 	case strings.HasPrefix(value, "WARNING:") || strings.Contains(value, "not independently confirmed") ||
 		strings.Contains(value, "not confirmed") || strings.Contains(value, "not presented"):
-		return reportWarningColor, tblx.ANSIYellow, false
+		return tblx.ToneWarning, false
 	case strings.HasPrefix(value, "OK") || strings.Contains(value, "verified"):
-		return reportSuccessColor, tblx.ANSIGreen, strings.HasPrefix(value, "OK")
+		return tblx.ToneSuccess, strings.HasPrefix(value, "OK")
 	default:
-		return reportInfoColor, tblx.ANSICyan, false
+		return tblx.ToneInfo, false
 	}
 }
 
@@ -633,59 +601,55 @@ func (f *reportFormatter) formatHTMLTechnical(value string) string {
 	var result strings.Builder
 	last := 0
 	for _, match := range reportTechnicalName.FindAllStringIndex(value, -1) {
-		result.WriteString(f.formatDomain(value[last:match[0]]))
-		result.WriteString(htmlMonospace(f.formatDomain(value[match[0]:match[1]])))
+		result.WriteString(renderHTMLCell(f.domainCell(value[last:match[0]], tblx.ToneDefault)))
+		result.WriteString(htmlMonospace(renderHTMLCell(f.domainCell(value[match[0]:match[1]], tblx.ToneDefault))))
 		last = match[1]
 	}
-	result.WriteString(f.formatDomain(value[last:]))
+	result.WriteString(renderHTMLCell(f.domainCell(value[last:], tblx.ToneDefault)))
 	return result.String()
 }
 
-func formatDomain(value string, format reportFormat, color bool, domain string) string {
-	if domain == "" || format == reportPlain || (format == reportTerminal && !color) {
-		if format == reportHTML {
-			return html.EscapeString(value)
-		}
-		return value
+func (f *reportFormatter) domainCell(value string, baseTone tblx.Tone) tblx.Cell {
+	spans := f.domainSpans(value, baseTone)
+	if len(spans) == 0 {
+		return tblx.Cell{Text: value, Tone: baseTone}
 	}
-	formatter := reportFormatter{
-		format: format, color: color, domain: domain,
-		domainPattern: nil,
+	if len(spans) == 1 {
+		return tblx.Cell{Text: spans[0].Text, Tone: spans[0].Tone}
 	}
-	return formatter.formatDomain(value)
+	return tblx.SpanCell(spans...)
 }
 
-func (f *reportFormatter) formatDomain(value string) string {
-	format, color, domain := f.format, f.color, f.domain
-	escape := func(value string) string {
-		if format == reportHTML {
-			return html.EscapeString(value)
-		}
-		return value
-	}
-	if domain == "" || format == reportPlain || (format == reportTerminal && !color) {
-		return escape(value)
+func (f *reportFormatter) domainSpans(value string, baseTone tblx.Tone) []tblx.Span {
+	if f.domain == "" || f.format == reportPlain || (f.format == reportTerminal && !f.color) {
+		return []tblx.Span{{Text: value, Tone: baseTone}}
 	}
 	if f.domainPattern == nil {
-		f.domainPattern = regexp.MustCompile(`(?i)[.@]` + regexp.QuoteMeta(domain) + `\b`)
+		f.domainPattern = regexp.MustCompile(`(?i)[.@]` + regexp.QuoteMeta(f.domain) + `\b`)
 	}
-	var result strings.Builder
+	matches := f.domainPattern.FindAllStringIndex(value, -1)
+	if len(matches) == 0 {
+		return []tblx.Span{{Text: value, Tone: baseTone}}
+	}
+	var spans []tblx.Span
 	last := 0
-	for _, match := range f.domainPattern.FindAllStringIndex(value, -1) {
+	for _, match := range matches {
 		if match[1] < len(value) && (value[match[1]] == '.' || value[match[1]] == '-') {
 			continue
 		}
-		result.WriteString(escape(value[last:match[0]]))
-		part := escape(value[match[0]:match[1]])
-		if format == reportHTML {
-			result.WriteString(`<span style="color:` + reportMutedColor + `">` + part + "</span>")
-		} else {
-			result.WriteString(tblx.Grey(part))
+		if match[0] > last {
+			spans = append(spans, tblx.Span{Text: value[last:match[0]], Tone: baseTone})
 		}
+		spans = append(spans, tblx.Span{Text: value[match[0]:match[1]], Tone: tblx.ToneMuted})
 		last = match[1]
 	}
-	result.WriteString(escape(value[last:]))
-	return result.String()
+	if len(spans) == 0 {
+		return []tblx.Span{{Text: value, Tone: baseTone}}
+	}
+	if last < len(value) {
+		spans = append(spans, tblx.Span{Text: value[last:], Tone: baseTone})
+	}
+	return spans
 }
 
 func reportNote(format reportFormat, value string) string {
