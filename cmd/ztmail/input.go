@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 func prepareMessageContext(
@@ -27,7 +27,7 @@ func prepareLocalMessageContext(
 	readHeaders, ignoreDots bool,
 ) ([]byte, []string, error) {
 	return prepareMessageReadContext(ctx, func() ([]byte, []string, error) {
-		return mail.PrepareLocalMessage(in, recipients, readHeaders, ignoreDots)
+		return rfc5322.PrepareLocalMessage(in, recipients, readHeaders, ignoreDots)
 	})
 }
 

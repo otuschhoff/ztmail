@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 func FuzzMessagePreparation(f *testing.F) {
@@ -101,7 +103,7 @@ func FuzzEnvelopeAddressRoundTrip(f *testing.F) {
 		if err != nil || again != address {
 			t.Fatalf("normalized mailbox did not round trip: %q %v", again, err)
 		}
-		bare, err := bareMailboxSpec(address)
+		bare, err := rfc5322.BareMailbox(address)
 		if err != nil || bare != address {
 			t.Fatalf("normalized mailbox is not bare syntax: %q %v", bare, err)
 		}

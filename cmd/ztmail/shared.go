@@ -7,18 +7,20 @@ import (
 	"io"
 	"net/netip"
 
+	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 type (
-	securityContext   = mail.SecurityContext
-	submissionBackend = mail.Resolver
+	securityContext   = client.SecurityContext
+	submissionBackend = client.Resolver
 	testReport        = mail.TestReport
 )
 
 var (
-	newTestReport  = mail.NewTestReport  //nolint:gochecknoglobals // Tests inject output setup failures before external work.
-	prepareMessage = mail.PrepareMessage //nolint:gochecknoglobals // Tests inject blocked input and cancellation.
+	newTestReport  = mail.NewTestReport     //nolint:gochecknoglobals // Tests inject output setup failures before external work.
+	prepareMessage = rfc5322.PrepareMessage //nolint:gochecknoglobals // Tests inject blocked input and cancellation.
 )
 
 func reportAcceptedCleanup(log io.Writer, report *testReport, warning string, cause error) error {
@@ -40,13 +42,13 @@ func (s *adSession) LookupHost(ctx context.Context, host string) ([]netip.Addr, 
 	return addresses, err //nolint:wrapcheck // Resolver adapter retains the DNS receipt and original error used by failure diagnostics.
 }
 
-//nolint:ireturn // Implements mail.Backend's owned security-context contract.
+//nolint:ireturn // Implements client.Backend's owned security-context contract.
 func (s *adSession) NewSecurityContext(
 	ctx context.Context,
 	spn string,
 	state *tls.ConnectionState,
 ) (securityContext, error) {
-	return (&mail.ADBackend{Client: s.client, Lease: s.lease}).NewSecurityContext(ctx, spn, state) //nolint:wrapcheck // Backend interface adapter retains the SDK authentication error and diagnostics.
+	return (&client.ADBackend{Client: s.client, Lease: s.lease}).NewSecurityContext(ctx, spn, state) //nolint:wrapcheck // Backend interface adapter retains the SDK authentication error and diagnostics.
 }
 
 func deliver(
@@ -58,10 +60,10 @@ func deliver(
 	log io.Writer,
 ) error {
 	//nolint:wrapcheck // This adapter preserves delivery classification and diagnostic text.
-	return mail.Deliver(ctx, mail.Config{
+	return client.Deliver(ctx, client.Config{
 		Relay: o.relay, Hello: o.hello, SPN: o.spn, From: o.from,
 		TLSMode: o.tlsMode, Port: o.port, Timeout: o.timeout, Test: o.testMode, TestMail: o.testMail, Report: o.report,
-		Auth: mail.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate, ServerTrust: o.tlsTrust,
+		Auth: client.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate, ServerTrust: o.tlsTrust,
 		Warning:        nil,
 		Logger:         o.logger,
 		Authentication: nil,

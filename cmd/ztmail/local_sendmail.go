@@ -14,7 +14,9 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos"
+	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 const nativeFallbackEnvironment = "ZTMAIL_SENDMAIL_FALLBACK"
@@ -25,7 +27,7 @@ func shouldFallbackToSendmail(ctx context.Context, o operationOptions, err error
 	}
 	return errors.Is(err, errADCredentialsUnavailable) ||
 		errors.Is(err, hostinfo.ErrHostDomainUnavailable) ||
-		errors.Is(err, mail.ErrRelayUnavailable)
+		errors.Is(err, client.ErrRelayUnavailable)
 }
 
 func fallbackDisallowedByMode(o operationOptions) bool {
@@ -38,7 +40,7 @@ func fallbackDisallowedByMode(o operationOptions) bool {
 func hasFallbackBlocker(err error) bool {
 	for _, blocker := range [...]error{
 		context.Canceled,
-		mail.ErrDeliveryUncertain,
+		client.ErrDeliveryUncertain,
 		mail.ErrOutputFailed,
 		mail.ErrAcceptedOutput,
 		errADCleanup,
@@ -108,7 +110,7 @@ func submitLocalSendmail(ctx context.Context, executable, from string, recipient
 		)
 	}
 	for _, recipient := range recipients {
-		address, err := mail.LocalEnvelopeAddress(recipient)
+		address, err := rfc5322.LocalEnvelopeAddress(recipient)
 		if err != nil {
 			return fmt.Errorf("native recipient: %w", err)
 		}

@@ -5,6 +5,42 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-13
+
+### Added
+
+- Add public SMTP submission client package `github.com/otuschhoff/ztmail/client`
+  (`Client`, `Options`, `Message`, `Result`, `New`, `Send`, `Test`, `Deliver`,
+  `Config`, `Resolver`, `Backend`, `SecurityContext`, `ADBackend`,
+  `PrepareAuthentication`, `ParseCASelector`) while preserving root `ztmail`
+  re-exports for backwards compatibility.
+- Add public fail-closed SMTP receiving/submission server package
+  `github.com/otuschhoff/ztmail/server`:
+  - `Server`, `Config`, `TLSMode` (`TLSRequired`, `TLSImplicit`, `TLSOptional`),
+    `New`, `ListenAndServe`, `Serve`, and graceful `Shutdown(ctx)` with bounded
+    `MaxConnections`, `MaxMessageBytes`, `MaxRecipients`, and per-stage
+    read/write/session timeouts.
+  - Composable `AuthPolicy` supporting mTLS and mTLS + `SMTP AUTH EXTERNAL`
+    (with `adbind/ad/adtls.PreparedTrust`, client CA allow/deny SHA-256
+    selectors, and leaf/EKU checks), server-side `SMTP AUTH GSSAPI`
+    (`GSSAPIAcceptor` / `GSSAPISession` with realm/principal allowlists and
+    TLS-required default), and explicit peer IP/CIDR allowlist rules
+    (`IPRule` with optional `RequireTLS` and `AllowedSenderDomains`), plus
+    `AuthorizeSender` / `AuthorizeRecipient` hooks.
+  - Full RFC 5321 SMTP session state machine (`EHLO`/`HELO`, `STARTTLS`,
+    `AUTH EXTERNAL`, `AUTH GSSAPI`, `MAIL`, `RCPT`, `DATA` with dot-unstuffing,
+    `RSET`, `NOOP`, `QUIT`) and end-to-end `client/` ↔ `server/` integration
+    tests.
+- Extract shared RFC 5322 message validation, blind-recipient stripping, sender
+  rewriting, and envelope address normalization into `internal/rfc5322` for
+  shared use across `client/`, `server/`, `cmd/ztmail`, and `internal/mail`.
+
+### Changed
+
+- Rewire `cmd/ztmail` to consume `github.com/otuschhoff/ztmail/client` and
+  `internal/rfc5322` directly instead of calling low-level `internal/mail`
+  delivery and message APIs.
+
 ## [0.5.5] - 2026-12-13
 
 ### Changed

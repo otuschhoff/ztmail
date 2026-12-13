@@ -10,11 +10,11 @@ import (
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 type dnsOwner interface {
-	mail.Resolver
+	client.Resolver
 	Close(context.Context) error
 }
 

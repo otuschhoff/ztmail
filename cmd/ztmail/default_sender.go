@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 const (
@@ -33,7 +33,7 @@ func defaultSenderAddress(value string) (string, error) {
 	if !strings.Contains(value, "@") {
 		return "", errors.New("default sender must be a fully qualified mailbox, e.g. user@example.com")
 	}
-	address, err := mail.EnvelopeAddress(value, "", false)
+	address, err := rfc5322.EnvelopeAddress(value, "", false)
 	if err != nil {
 		return "", fmt.Errorf("default sender: %w", err)
 	}

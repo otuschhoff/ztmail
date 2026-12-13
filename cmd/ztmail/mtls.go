@@ -10,6 +10,7 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adtls"
 	"github.com/otuschhoff/adbind/ad/kerberos"
+	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
@@ -82,7 +83,7 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 			return o, err //nolint:wrapcheck // Certificate loading already identifies the file and operation in CLI diagnostics.
 		}
 	}
-	o.tlsTrust.Mode = mail.RootMode(o.tlsRootMode)
+	o.tlsTrust.Mode = client.RootMode(o.tlsRootMode)
 	if o.tlsCAPath != "" {
 		o.tlsTrust.Certificates, err = adtls.LoadCABundle(o.tlsCAPath)
 		if err != nil {
@@ -94,9 +95,9 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 	if selectorErr != nil {
 		return o, selectorErr
 	}
-	prepared, err := mail.PrepareAuthentication(
-		mail.Config{
-			Auth: mail.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate,
+	prepared, err := client.PrepareAuthentication(
+		client.Config{
+			Auth: client.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate,
 			ServerTrust: o.tlsTrust, TLSMode: o.tlsMode,
 			Relay:          "",
 			Hello:          "",
@@ -120,7 +121,7 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 	return o, nil
 }
 
-func loadTrustSelectors(o operationOptions) (mail.ServerTrust, error) {
+func loadTrustSelectors(o operationOptions) (client.ServerTrust, error) {
 	allow, deny, err := adtls.ParseCASelectorLists(o.caAllowCert, o.caDenyCert, o.caAllowSPKI, o.caDenySPKI)
 	if err != nil {
 		return o.tlsTrust, err //nolint:wrapcheck // Preserve selector-validation text and identity at the CLI boundary.

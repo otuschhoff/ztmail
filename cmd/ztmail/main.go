@@ -15,16 +15,17 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/otuschhoff/adbind/ad/dns"
+	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
 
 const (
-	authGSSAPI       = string(mail.AuthGSSAPI)
-	authMTLS         = string(mail.AuthMTLS)
-	authMTLSExternal = string(mail.AuthMTLSExternal)
-	tlsRequired      = "required"
-	tlsImplicit      = "implicit"
-	tlsOff           = "off"
+	authGSSAPI       = string(client.AuthGSSAPI)
+	authMTLS         = string(client.AuthMTLS)
+	authMTLSExternal = string(client.AuthMTLSExternal)
+	tlsRequired      = string(client.TLSRequired)
+	tlsImplicit      = string(client.TLSImplicit)
+	tlsOff           = string(client.TLSOff)
 	keytabFlagName   = "keytab"
 	ccacheFlagName   = "ccache"
 
@@ -66,8 +67,8 @@ type operationOptions struct {
 	needOwnMail             bool
 	report                  *testReport
 	clientCertificate       *tls.Certificate
-	tlsTrust                mail.ServerTrust
-	preparedTrust           mail.Config
+	tlsTrust                client.ServerTrust
+	preparedTrust           client.Config
 	logger                  *slog.Logger
 }
 
@@ -132,7 +133,7 @@ func newCommandWithDependencies(deps commandDependencies) *cobra.Command {
 func (deps commandDependencies) execute(cmd *cobra.Command, recipients []string, flags commandFlags, showVersion bool) error {
 	var o operationOptions
 	o.commandFlags = flags
-	o.tlsTrust = mail.ServerTrust{
+	o.tlsTrust = client.ServerTrust{
 		ExpiredServerCertificateGrace:   flags.expiredServerCertificateGrace,
 		InsecureAllowUnverifiableIssuer: flags.allowUnverifiableIssuer,
 

@@ -1,4 +1,4 @@
-package ztmail
+package client
 
 import (
 	"errors"

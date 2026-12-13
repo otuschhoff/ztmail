@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 type preparedSubmission struct {
@@ -23,7 +24,7 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 	}
 	o.report.Value("SPN", o.spn)
 	if o.from != "" {
-		sender, senderErr := mail.EnvelopeAddress(o.from, domain, true)
+		sender, senderErr := rfc5322.EnvelopeAddress(o.from, domain, true)
 		if senderErr != nil {
 			return preparedSubmission{}, fmt.Errorf("envelope sender: %w", senderErr)
 		}
@@ -69,7 +70,7 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 func normalizeTestmailRecipients(recipients []string, domain string) error {
 	for i, recipient := range recipients {
 		var err error
-		recipients[i], err = mail.EnvelopeAddress(recipient, domain, false)
+		recipients[i], err = rfc5322.EnvelopeAddress(recipient, domain, false)
 		if err != nil {
 			return fmt.Errorf("testmail recipient: %w", err)
 		}
