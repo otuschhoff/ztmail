@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.9
 
 require (
-	github.com/otuschhoff/adbind/ad v0.30.3
+	github.com/otuschhoff/adbind/ad v0.30.4
 	github.com/otuschhoff/tblx v0.5.1
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/net v0.65.0

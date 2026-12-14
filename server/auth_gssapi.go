@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+
+	"github.com/otuschhoff/adbind/ad/kerberos"
 )
 
 const maxGSSAPISteps = 8
@@ -30,6 +32,41 @@ type GSSAPISession interface {
 // sessions, optionally bound to the active TLS connection state.
 type GSSAPIAcceptor interface {
 	NewSession(ctx context.Context, tlsState *tls.ConnectionState) (GSSAPISession, error)
+}
+
+// KeytabGSSAPIAcceptor adapts [kerberos.Acceptor] to [GSSAPIAcceptor] for
+// turnkey keytab-backed SMTP AUTH GSSAPI verification. Call Close when done.
+type KeytabGSSAPIAcceptor struct {
+	acceptor *kerberos.Acceptor
+}
+
+// NewKeytabGSSAPIAcceptor loads a private service keytab via
+// [kerberos.NewAcceptor] and returns a [GSSAPIAcceptor].
+func NewKeytabGSSAPIAcceptor(opts kerberos.AcceptorOptions) (*KeytabGSSAPIAcceptor, error) {
+	acc, err := kerberos.NewAcceptor(opts)
+	if err != nil {
+		return nil, fmt.Errorf("create keytab GSSAPI acceptor: %w", err)
+	}
+	return &KeytabGSSAPIAcceptor{acceptor: acc}, nil
+}
+
+// NewSession creates a per-connection [GSSAPISession] backed by the service keytab.
+//
+//nolint:ireturn // Implements GSSAPIAcceptor.
+func (k *KeytabGSSAPIAcceptor) NewSession(ctx context.Context, tlsState *tls.ConnectionState) (GSSAPISession, error) {
+	sess, err := k.acceptor.NewSession(ctx, tlsState)
+	if err != nil {
+		return nil, fmt.Errorf("start keytab GSSAPI session: %w", err)
+	}
+	return sess, nil
+}
+
+// Close erases the loaded service keytab material.
+func (k *KeytabGSSAPIAcceptor) Close() error {
+	if k == nil || k.acceptor == nil {
+		return nil
+	}
+	return k.acceptor.Close() //nolint:wrapcheck // Preserve acceptor cleanup errors unchanged.
 }
 
 // GSSAPIConfig configures SMTP AUTH GSSAPI verification on [Server].

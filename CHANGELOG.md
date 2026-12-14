@@ -5,6 +5,33 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
+### Added
+
+- Add `server.NewKeytabGSSAPIAcceptor` (`server.KeytabGSSAPIAcceptor`) backed by
+  `adbind/ad/kerberos.NewAcceptor` for turnkey private-keytab `SMTP AUTH GSSAPI`
+  verification in `github.com/otuschhoff/ztmail/server`.
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/adbind/ad` from `v0.30.3` to `v0.30.4` and
+  adopt new upstream server mTLS, GSSAPI, telemetry, and CLI helpers (~126 net
+  lines removed):
+  - Replace local mTLS chain verification, CA allow/deny selector matching,
+    client principal extraction, and server TLS config building in `server/`
+    with `(*adtls.PreparedTrust).VerifyClient`, `adtls.ExtractClientPrincipal`
+    (adding AD UPN/PKINIT SAN support), and `adtls.ServerTLSConfig`.
+  - Replace local `cloneInventoryEvent`/`cloneInventoryEndpoints` with
+    `(discovery.InventoryEvent).Clone()`, `tlsCertificateValidity` deduplication
+    and `verifiedChainBits` with `adtls.ChainCertificates` and
+    `TLSStrengthAssessment.VerifiedChainBits`, and `hasSSPIContext`/ticket
+    strength math with `(kerberos.TicketMetadata).HasSSPIContext()` and
+    `(kerberos.TicketMetadata).AssessStrength()`.
+  - Delegate realm/SPN validation in `client/` and `cmd/ztmail` to
+    `kerberos.ValidateRealm`/`kerberos.ValidateSPN`, and CLI logger setup in
+    `cmd/ztmail/logging.go` to `adcli.NewLogger`.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added

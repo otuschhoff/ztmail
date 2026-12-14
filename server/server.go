@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/otuschhoff/adbind/ad/adtls"
 )
 
 // TLSMode selects how [Server] handles transport encryption.
@@ -187,17 +189,15 @@ func buildServerTLSConfig(
 		}
 		return nil, nil
 	}
-	tlsCfg := &tls.Config{
-		MinVersion:   tls.VersionTLS12,
-		Certificates: []tls.Certificate{*cert},
-	}
+	var clientTrust *adtls.PreparedTrust
 	if mtlsAuth != nil {
-		tlsCfg.ClientCAs = mtlsAuth.trust.CertPool()
-		if gssAuth == nil && ipAuth == nil {
-			tlsCfg.ClientAuth = tls.RequireAndVerifyClientCert
-		} else {
-			tlsCfg.ClientAuth = tls.VerifyClientCertIfGiven
-		}
+		clientTrust = mtlsAuth.trust
+	}
+	tlsCfg, err := adtls.ServerTLSConfig(cert, clientTrust, adtls.ServerConfigOptions{
+		RequireClientCert: mtlsAuth != nil && gssAuth == nil && ipAuth == nil,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("configure server TLS: %w", err)
 	}
 	return tlsCfg, nil
 }

@@ -271,8 +271,10 @@ func normalizeLibraryNames(o Options) (Options, error) {
 	if o.Realm == "" && o.Auth == AuthGSSAPI {
 		o.Realm = strings.ToUpper(o.Domain)
 	}
-	if strings.ContainsAny(o.Realm, "\r\n\x00 /@") {
-		return o, errors.New("invalid Kerberos realm")
+	if o.Realm != "" {
+		if _, realmErr := kerberos.ValidateRealm(o.Realm); realmErr != nil {
+			return o, realmErr //nolint:wrapcheck // Preserve kerberos.ValidateRealm error wording.
+		}
 	}
 	if o.Relay == "" {
 		o.Relay = "mailgw." + o.Domain
@@ -291,8 +293,10 @@ func normalizeLibraryNames(o Options) (Options, error) {
 	if o.SPN == "" && o.Auth == AuthGSSAPI {
 		o.SPN = "smtp/" + o.Relay
 	}
-	if strings.ContainsAny(o.SPN, "\r\n\x00") {
-		return o, errors.New("invalid SMTP service principal")
+	if o.SPN != "" {
+		if _, spnErr := kerberos.ValidateSPN(o.SPN); spnErr != nil {
+			return o, errors.New("invalid SMTP service principal")
+		}
 	}
 	return o, nil
 }

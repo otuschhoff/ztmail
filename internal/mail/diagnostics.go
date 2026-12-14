@@ -418,7 +418,7 @@ func (r *TestReport) snapshotLocked(at time.Time) *TestReport {
 	snapshot.promptDuration = r.promptDuration
 
 	for i, event := range snapshot.inventory {
-		snapshot.inventory[i] = cloneInventoryEvent(event)
+		snapshot.inventory[i] = event.Clone()
 	}
 	if cert := snapshot.authentication.ClientCertificate; cert != nil {
 		certCopy := *cert

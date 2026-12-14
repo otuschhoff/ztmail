@@ -51,25 +51,10 @@ func (r *TestReport) Trace(_ context.Context, event observe.TraceEvent) {
 // reuse its callback slices after this call returns.
 func (r *TestReport) Inventory(event discovery.InventoryEvent) {
 	// SDK callback slices belong to the invocation, not to the report.
-	event = cloneInventoryEvent(event)
+	event = event.Clone()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.inventory = append(r.inventory, event)
-}
-
-func cloneInventoryEvent(event discovery.InventoryEvent) discovery.InventoryEvent {
-	event.Advertised = cloneInventoryEndpoints(event.Advertised)
-	event.Current.Candidates = cloneInventoryEndpoints(event.Current.Candidates)
-	event.Retired = cloneInventoryEndpoints(event.Retired)
-	return event
-}
-
-func cloneInventoryEndpoints(endpoints []discovery.Endpoint) []discovery.Endpoint {
-	endpoints = slices.Clone(endpoints)
-	for i := range endpoints {
-		endpoints[i].Addresses = slices.Clone(endpoints[i].Addresses)
-	}
-	return endpoints
 }
 
 func appendDCAddresses(endpoint *discovery.Endpoint, addresses []netip.Addr) {

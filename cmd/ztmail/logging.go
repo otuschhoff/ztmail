@@ -1,10 +1,12 @@
 package main
 
 import (
-	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
+
+	"github.com/otuschhoff/adbind/ad/adcli"
 )
 
 type commandLogOutput struct {
@@ -19,27 +21,9 @@ func (w *commandLogOutput) Write(p []byte) (int, error) {
 }
 
 func newCommandLogger(level, format string, output io.Writer) (*slog.Logger, error) {
-	if format != "text" && format != "json" {
-		return nil, errors.New("--log-format must be text or json")
+	logger, err := adcli.NewLogger(level, format, output)
+	if err != nil {
+		return nil, fmt.Errorf("--log-level/--log-format: %w", err)
 	}
-	var minimum slog.Level
-	switch level {
-	case "off":
-		return nil, nil
-	case "debug":
-		minimum = slog.LevelDebug
-	case "info":
-		minimum = slog.LevelInfo
-	case "warn":
-		minimum = slog.LevelWarn
-	case "error":
-		minimum = slog.LevelError
-	default:
-		return nil, errors.New("--log-level must be off, debug, info, warn, or error")
-	}
-	options := &slog.HandlerOptions{Level: minimum, AddSource: false, ReplaceAttr: nil}
-	if format == "json" {
-		return slog.New(slog.NewJSONHandler(output, options)), nil
-	}
-	return slog.New(slog.NewTextHandler(output, options)), nil
+	return logger, nil
 }

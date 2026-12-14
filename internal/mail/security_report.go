@@ -84,12 +84,6 @@ func enctypeStrength(value kerberos.EnctypeMetadata) (int, string) {
 	}
 }
 
-func hasSSPIContext(metadata kerberos.TicketMetadata) bool {
-	return metadata.TicketEncryption.ID.Reason == kerberos.MetadataOSUnavailable ||
-		metadata.Context.ValidFrom.Available || metadata.Context.Expires.Available ||
-		metadata.Context.Name.Available || metadata.Context.AlgorithmID.Available
-}
-
 func (r *TestReport) cryptoTable() reportTable {
 	rows := append([]tblx.Row(nil), r.tlsCrypto...)
 	if len(rows) == 0 {
@@ -99,16 +93,13 @@ func (r *TestReport) cryptoTable() reportTable {
 		return r.certificateCryptoTable(rows)
 	}
 	metadata := r.ticketMetadata
-	ticketBits, ticketRating := enctypeStrength(metadata.TicketEncryption)
-	sessionBits, sessionRating := enctypeStrength(metadata.SessionKey)
+	_, ticketRating := enctypeStrength(metadata.TicketEncryption)
+	_, sessionRating := enctypeStrength(metadata.SessionKey)
 	rows = append(rows,
 		tblx.Row{reportTicketEncryption, enctypeDetails(metadata.TicketEncryption), ticketRating},
 		tblx.Row{reportSessionKey, enctypeDetails(metadata.SessionKey), sessionRating},
 	)
-	ticketStrength := 0
-	if ticketBits > 0 && sessionBits > 0 {
-		ticketStrength = min(ticketBits, sessionBits)
-	}
+	ticketStrength := metadata.AssessStrength().OverallBits
 	rows = append(rows, tblx.Row{
 		"Kerberos ticket strength",
 		metadataValue(
@@ -118,7 +109,7 @@ func (r *TestReport) cryptoTable() reportTable {
 		) + "; weakest ticket/session-key encryption",
 		equivalentStrength(ticketStrength),
 	})
-	if hasSSPIContext(metadata) {
+	if metadata.HasSSPIContext() {
 		rows = append(rows, tblx.Row{
 			"SSPI context protection",
 			fmt.Sprintf(
@@ -327,7 +318,7 @@ func (r *TestReport) appendAuthValidityRows(t *reportTable, now time.Time) {
 		label += " (" + metadata.Service.Value + ")"
 	}
 	t.rows = append(t.rows, validityReportRow(label, metadata.ValidFrom, metadata.EndTime, now))
-	if hasSSPIContext(metadata) {
+	if metadata.HasSSPIContext() {
 		t.rows = append(t.rows, validityReportRow(
 			"SSPI security context (not ticket validity)",
 			metadata.Context.ValidFrom,

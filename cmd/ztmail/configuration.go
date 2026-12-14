@@ -7,6 +7,7 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/addns"
 	"github.com/otuschhoff/adbind/ad/dns"
+	"github.com/otuschhoff/adbind/ad/kerberos"
 )
 
 func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
@@ -14,8 +15,10 @@ func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
 	if o.realm == "" && o.authMethod == authGSSAPI {
 		o.realm = strings.ToUpper(domain)
 	}
-	if strings.ContainsAny(o.realm, "\r\n\x00 /@") {
-		return o, errors.New("invalid Kerberos realm")
+	if o.realm != "" {
+		if _, realmErr := kerberos.ValidateRealm(o.realm); realmErr != nil {
+			return o, realmErr //nolint:wrapcheck // Preserve kerberos.ValidateRealm error wording.
+		}
 	}
 	if o.relay == "" {
 		o.relay = "mailgw." + domain
@@ -34,8 +37,10 @@ func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
 	if o.spn == "" && o.authMethod == authGSSAPI {
 		o.spn = "smtp/" + o.relay
 	}
-	if strings.ContainsAny(o.spn, "\r\n\x00") {
-		return o, errors.New("invalid service principal")
+	if o.spn != "" {
+		if _, spnErr := kerberos.ValidateSPN(o.spn); spnErr != nil {
+			return o, errors.New("invalid service principal")
+		}
 	}
 	return o, nil
 }

@@ -2,7 +2,6 @@ package mail
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"strings"
 	"time"
@@ -20,17 +19,6 @@ func overallTLSStrength(state tls.ConnectionState) (int, string) {
 	}
 	assessment := adtls.AssessTLSStrength(state)
 	return assessment.OverallBits, assessment.UnavailableReason
-}
-
-func verifiedChainBits(state tls.ConnectionState, assessment adtls.TLSStrengthAssessment) int {
-	if len(state.PeerCertificates) == 0 || len(state.VerifiedChains) == 0 || assessment.CertificateKeyBits == 0 {
-		return 0
-	}
-	chain := assessment.CertificateKeyBits
-	if assessment.CertificateSigBits > 0 {
-		chain = min(chain, assessment.CertificateSigBits)
-	}
-	return chain
 }
 
 func equivalentStrength(bits int) string {
@@ -75,13 +63,12 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 		rows = append(rows, tblx.Row{"Certificate", reportUnavailable})
 	}
 	assessment := adtls.AssessTLSStrength(state)
-	chain := verifiedChainBits(state, assessment)
 	cryptoRows = append(
 		cryptoRows,
 		tblx.Row{
 			"Verified certificate chain",
 			"Weakest verified certificate key/signature",
-			equivalentStrength(chain),
+			equivalentStrength(assessment.VerifiedChainBits),
 		},
 	)
 	overall, reason := overallTLSStrength(state)
@@ -103,23 +90,7 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 }
 
 func tlsCertificateValidity(state tls.ConnectionState) []certificateValidity {
-	var certificates []*x509.Certificate
-	addCertificate := func(cert *x509.Certificate) {
-		for _, previous := range certificates {
-			if cert == previous || (len(cert.Raw) > 0 && cert.Equal(previous)) {
-				return
-			}
-		}
-		certificates = append(certificates, cert)
-	}
-	for _, cert := range state.PeerCertificates {
-		addCertificate(cert)
-	}
-	for _, chain := range state.VerifiedChains {
-		for _, cert := range chain {
-			addCertificate(cert)
-		}
-	}
+	certificates := adtls.ChainCertificates(state)
 	validity := make([]certificateValidity, len(certificates))
 	for i, cert := range certificates {
 		label := fmt.Sprintf("TLS certificate %d", i+1)
