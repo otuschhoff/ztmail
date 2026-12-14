@@ -8,13 +8,23 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
+	"log/slog"
 	"net"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/otuschhoff/ztmail/internal/rfc5322"
+)
+
+type deliveryOutcome string
+
+const (
+	outcomeAccepted            deliveryOutcome = "accepted"
+	outcomeHandlerFailed       deliveryOutcome = "handler_failed"
+	outcomeRejectedTooLarge    deliveryOutcome = "rejected_too_large"
+	outcomeRejectedLineTooLong deliveryOutcome = "rejected_line_too_long"
 )
 
 type smtpSession struct {
@@ -22,6 +32,7 @@ type smtpSession struct {
 	server        *Server
 	conn          net.Conn
 	reader        *bufio.Reader
+	writer        *bufio.Writer
 	peer          netip.AddrPort
 	tlsActive     bool
 	tlsState      tls.ConnectionState
@@ -31,6 +42,7 @@ type smtpSession struct {
 	matchedIPRule *compiledIPRule
 	mailFrom      string
 	hasMailFrom   bool
+	declaredSize  int64
 	recipients    []string
 }
 
@@ -42,7 +54,8 @@ func (s *Server) serveConn(parentCtx context.Context, rawConn net.Conn) {
 		ctx:    ctx,
 		server: s,
 		conn:   rawConn,
-		reader: bufio.NewReader(rawConn),
+		reader: bufio.NewReaderSize(rawConn, maxCommandLineBytes),
+		writer: bufio.NewWriterSize(rawConn, defaultWriteBufBytes),
 		peer:   parsePeerAddr(rawConn.RemoteAddr().String()),
 	}
 	if s.tlsMode == TLSImplicit {
@@ -58,9 +71,17 @@ func (s *Server) serveConn(parentCtx context.Context, rawConn net.Conn) {
 	sess.commandLoop()
 }
 
+func (s *smtpSession) effectiveDeadline(timeout time.Duration) time.Time {
+	deadline := time.Now().Add(timeout)
+	if ctxDeadline, ok := s.ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		return ctxDeadline
+	}
+	return deadline
+}
+
 func (s *smtpSession) upgradeTLS() error {
 	tlsConn := tls.Server(s.conn, s.server.tlsConfig)
-	if err := tlsConn.SetDeadline(time.Now().Add(s.server.readTimeout)); err != nil {
+	if err := tlsConn.SetDeadline(s.effectiveDeadline(s.server.readTimeout)); err != nil {
 		return fmt.Errorf("set TLS handshake deadline: %w", err)
 	}
 	if err := tlsConn.HandshakeContext(s.ctx); err != nil {
@@ -68,7 +89,8 @@ func (s *smtpSession) upgradeTLS() error {
 	}
 	_ = tlsConn.SetDeadline(time.Time{})
 	s.conn = tlsConn
-	s.reader = bufio.NewReader(tlsConn)
+	s.reader.Reset(tlsConn)
+	s.writer.Reset(tlsConn)
 	s.tlsActive = true
 	s.tlsState = tlsConn.ConnectionState()
 	s.helo = ""
@@ -211,6 +233,10 @@ func (s *smtpSession) handleSTARTTLS(arg string) error {
 	if s.server.tlsConfig == nil {
 		return s.writeLine("454 4.7.0 TLS not available")
 	}
+	if s.reader.Buffered() > 0 {
+		_ = s.writeLine("501 5.5.4 Pipelining after STARTTLS is not allowed")
+		return errors.New("plaintext pipelining detected before STARTTLS")
+	}
 	if err := s.writeLine("220 2.0.0 Ready to start TLS"); err != nil {
 		return err
 	}
@@ -220,6 +246,12 @@ func (s *smtpSession) handleSTARTTLS(arg string) error {
 func (s *smtpSession) handleAUTH(arg string) error {
 	if s.helo == "" {
 		return s.writeLine("503 5.5.1 Send EHLO first")
+	}
+	if s.hasMailFrom {
+		return s.writeLine("503 5.5.1 AUTH not permitted during mail transaction")
+	}
+	if s.identity.Method == AuthGSSAPI || s.identity.Method == AuthMTLSExternal {
+		return s.writeLine("503 5.5.1 Already authenticated")
 	}
 	mech, rest, _ := strings.Cut(strings.TrimSpace(arg), " ")
 	mech = strings.ToUpper(strings.TrimSpace(mech))
@@ -244,6 +276,7 @@ func (s *smtpSession) handleAuthExternal(initialArg string) error {
 		candidate = &cp
 	}
 	if candidate == nil {
+		s.logAuthFailure(AuthMTLSExternal, "missing_client_certificate")
 		return s.writeLine("535 5.7.8 Valid TLS client certificate required for AUTH EXTERNAL")
 	}
 	authzid, err := s.readExternalAuthzid(initialArg)
@@ -251,6 +284,7 @@ func (s *smtpSession) handleAuthExternal(initialArg string) error {
 		return err
 	}
 	if authzid != "" && !strings.EqualFold(authzid, candidate.Principal) {
+		s.logAuthFailure(AuthMTLSExternal, "authzid_mismatch")
 		return s.writeLine("535 5.7.8 Authorization identity does not match client certificate")
 	}
 	confirmed := *candidate
@@ -276,15 +310,22 @@ func (s *smtpSession) handleMAIL(arg string) error {
 	if s.helo == "" {
 		return s.writeLine("503 5.5.1 Send EHLO/HELO first")
 	}
+	if s.hasMailFrom {
+		return s.writeLine("503 5.5.1 MAIL already specified; send RSET first")
+	}
 	if s.server.tlsMode == TLSRequired && !s.tlsActive {
 		return s.writeLine("530 5.7.0 Must issue a STARTTLS command first")
 	}
 	if !s.identity.Authenticated() {
 		return s.writeLine("530 5.7.0 Authentication required")
 	}
-	addr, ok := parsePathArg(arg, "FROM:")
+	addr, params, ok := parsePathArg(arg, "FROM:")
 	if !ok {
 		return s.writeLine("501 5.5.4 Syntax: MAIL FROM:<address>")
+	}
+	declaredSize, paramErr := parseMailParams(params, s.server.maxMessageBytes)
+	if paramErr != "" {
+		return s.writeLine(paramErr)
 	}
 	normalized, err := rfc5322.EnvelopeAddress(addr, "", true)
 	if err != nil {
@@ -302,6 +343,7 @@ func (s *smtpSession) handleMAIL(arg string) error {
 	}
 	s.mailFrom = normalized
 	s.hasMailFrom = true
+	s.declaredSize = declaredSize
 	s.recipients = nil
 	return s.writeLine("250 2.1.0 OK")
 }
@@ -313,8 +355,8 @@ func (s *smtpSession) handleRCPT(arg string) error {
 	if len(s.recipients) >= s.server.maxRecipients {
 		return s.writeLine("452 4.5.3 Too many recipients")
 	}
-	addr, ok := parsePathArg(arg, "TO:")
-	if !ok {
+	addr, params, ok := parsePathArg(arg, "TO:")
+	if !ok || params != "" {
 		return s.writeLine("501 5.5.4 Syntax: RCPT TO:<address>")
 	}
 	normalized, err := rfc5322.EnvelopeAddress(addr, "", false)
@@ -340,111 +382,178 @@ func (s *smtpSession) handleDATA(arg string) error {
 	if err := s.writeLine("354 End data with <CR><LF>.<CR><LF>"); err != nil {
 		return err
 	}
-	data, tooLarge, err := s.readDataPayload()
+	started := time.Now()
+	rcptCount := len(s.recipients)
+	data, rejection, err := s.readDataPayload()
 	if err != nil {
 		return err
 	}
 	defer s.resetTransaction()
-	if tooLarge {
-		return s.writeLine("552 5.3.4 Message size exceeds fixed maximum message size")
+	if rejection != "" {
+		s.logDelivery(started, rejection, rcptCount, 0)
+		if rejection == outcomeRejectedLineTooLong {
+			_ = s.writeLine("500 5.2.3 Line length exceeds limit")
+			return errors.New("SMTP DATA line exceeded limit")
+		}
+		_ = s.writeLine("552 5.3.4 Message size exceeds fixed maximum message size")
+		return errors.New("SMTP DATA exceeded MaxMessageBytes")
 	}
+	recipients := s.recipients
+	s.recipients = nil
 	msg := ReceivedMessage{
 		Identity:   s.identity,
 		HELO:       s.helo,
 		From:       s.mailFrom,
-		Recipients: append([]string(nil), s.recipients...),
+		Recipients: recipients,
 		Data:       data,
 		ReceivedAt: time.Now().UTC(),
 	}
 	if err := s.server.handler.Deliver(s.ctx, msg); err != nil {
+		s.logDelivery(started, outcomeHandlerFailed, rcptCount, len(data))
 		return s.writeLine("451 4.3.0 Temporary local processing failure")
 	}
+	s.logDelivery(started, outcomeAccepted, rcptCount, len(data))
 	return s.writeLine("250 2.0.0 OK")
 }
 
-func (s *smtpSession) readDataPayload() ([]byte, bool, error) {
+func (s *smtpSession) logAuthFailure(method AuthMethod, reason string) {
+	if s.server.logger == nil {
+		return
+	}
+	s.server.logger.LogAttrs(s.ctx, slog.LevelWarn, "SMTP authentication failed",
+		slog.String("auth_method", string(method)),
+		slog.String("reason", reason),
+		slog.String("peer", s.peer.String()),
+		slog.Bool("tls", s.tlsActive),
+	)
+}
+
+func (s *smtpSession) logDelivery(started time.Time, outcome deliveryOutcome, rcptCount, payloadBytes int) {
+	if s.server.logger == nil {
+		return
+	}
+	level := slog.LevelInfo
+	if outcome != outcomeAccepted {
+		level = slog.LevelWarn
+	}
+	s.server.logger.LogAttrs(s.ctx, level, "SMTP message processed",
+		slog.String("outcome", string(outcome)),
+		slog.String("auth_method", string(s.identity.Method)),
+		slog.String("principal", s.identity.Principal),
+		slog.String("peer", s.peer.String()),
+		slog.Bool("tls", s.tlsActive),
+		slog.Int("recipient_count", rcptCount),
+		slog.Int("bytes", payloadBytes),
+		slog.Duration("duration", time.Since(started)),
+	)
+}
+
+func (s *smtpSession) readDataChunk() ([]byte, bool, error) {
+	if err := s.conn.SetReadDeadline(s.effectiveDeadline(s.server.readTimeout)); err != nil {
+		return nil, false, fmt.Errorf("set DATA read deadline: %w", err)
+	}
+	chunk, err := s.reader.ReadSlice('\n')
+	isPartial := errors.Is(err, bufio.ErrBufferFull)
+	if err != nil && !isPartial {
+		return nil, false, fmt.Errorf("read DATA line: %w", err)
+	}
+	return chunk, isPartial, nil
+}
+
+func initialDataBufSize(declared, maxBytes int64) int {
+	size := max(declared, int64(defaultInitialDataBuf))
+	size = min(size, int64(maxInitialDataBuf), maxBytes)
+	if size <= 0 {
+		return 0
+	}
+	return int(size)
+}
+
+func (s *smtpSession) readDataPayload() ([]byte, deliveryOutcome, error) {
 	var buf bytes.Buffer
+	buf.Grow(initialDataBufSize(s.declaredSize, s.server.maxMessageBytes))
 	var total int64
-	tooLarge := false
+	var lineLen int
+	inPartialLine := false
 	for {
-		if err := s.conn.SetReadDeadline(time.Now().Add(s.server.readTimeout)); err != nil {
-			return nil, false, fmt.Errorf("set DATA read deadline: %w", err)
-		}
-		line, err := s.reader.ReadBytes('\n')
+		chunk, isPartial, err := s.readDataChunk()
 		if err != nil {
-			return nil, false, fmt.Errorf("read DATA line: %w", err)
+			return nil, "", err
 		}
-		trimmed := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
-		if bytes.Equal(trimmed, []byte(".")) {
-			return buf.Bytes(), tooLarge, nil
+		if !inPartialLine && !isPartial && bytes.Equal(chunk, []byte(".\r\n")) {
+			return buf.Bytes(), "", nil
 		}
-		if bytes.HasPrefix(line, []byte("..")) {
-			line = line[1:]
+		if !inPartialLine && len(chunk) >= 2 && chunk[0] == '.' && chunk[1] == '.' {
+			chunk = chunk[1:]
 		}
-		total += int64(len(line))
+		lineLen += len(chunk)
+		if lineLen > maxDataLineBytes {
+			return nil, outcomeRejectedLineTooLong, nil
+		}
+		total += int64(len(chunk))
 		if total > s.server.maxMessageBytes {
-			tooLarge = true
-			continue
+			return nil, outcomeRejectedTooLarge, nil
 		}
-		buf.Write(line)
+		buf.Write(chunk)
+		inPartialLine = isPartial
+		if !isPartial {
+			lineLen = 0
+		}
 	}
 }
 
 func (s *smtpSession) resetTransaction() {
 	s.mailFrom = ""
 	s.hasMailFrom = false
+	s.declaredSize = 0
 	s.recipients = nil
 }
 
 func (s *smtpSession) readLine() (string, error) {
-	if err := s.conn.SetReadDeadline(time.Now().Add(s.server.readTimeout)); err != nil {
+	if err := s.conn.SetReadDeadline(s.effectiveDeadline(s.server.readTimeout)); err != nil {
 		return "", fmt.Errorf("set read deadline: %w", err)
 	}
-	limited := io.LimitReader(s.reader, maxCommandLineBytes+1)
-	var buf bytes.Buffer
-	var one [1]byte
-	for {
-		n, err := limited.Read(one[:])
-		if n == 1 {
-			if one[0] == '\n' {
-				return strings.TrimSuffix(buf.String(), "\r"), nil
-			}
-			buf.WriteByte(one[0])
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) && buf.Len() >= maxCommandLineBytes {
-				_ = s.writeLine("500 5.5.2 Line too long")
-				return "", errors.New("SMTP command line exceeded limit")
-			}
-			return "", fmt.Errorf("read SMTP command: %w", err)
-		}
+	line, err := s.reader.ReadSlice('\n')
+	if errors.Is(err, bufio.ErrBufferFull) {
+		_ = s.writeLine("500 5.5.2 Line too long")
+		return "", errors.New("SMTP command line exceeded limit")
 	}
+	if err != nil {
+		return "", fmt.Errorf("read SMTP command: %w", err)
+	}
+	line = bytes.TrimSuffix(line, []byte("\n"))
+	line = bytes.TrimSuffix(line, []byte("\r"))
+	return string(line), nil
 }
 
 func (s *smtpSession) writeLine(line string) error {
-	if err := s.conn.SetWriteDeadline(time.Now().Add(s.server.writeTimeout)); err != nil {
+	if err := s.conn.SetWriteDeadline(s.effectiveDeadline(s.server.writeTimeout)); err != nil {
 		return fmt.Errorf("set write deadline: %w", err)
 	}
-	_, err := io.WriteString(s.conn, line+"\r\n")
-	if err != nil {
+	_, _ = s.writer.WriteString(line)
+	_, _ = s.writer.WriteString("\r\n")
+	if err := s.writer.Flush(); err != nil {
 		return fmt.Errorf("write SMTP response: %w", err)
 	}
 	return nil
 }
 
 func (s *smtpSession) writeMultiline(code int, lines []string) error {
-	var out strings.Builder
+	if err := s.conn.SetWriteDeadline(s.effectiveDeadline(s.server.writeTimeout)); err != nil {
+		return fmt.Errorf("set write deadline: %w", err)
+	}
+	codeStr := strconv.Itoa(code)
 	for i, line := range lines {
 		sep := "-"
 		if i == len(lines)-1 {
 			sep = " "
 		}
-		fmt.Fprintf(&out, "%d%s%s\r\n", code, sep, line)
+		_, _ = s.writer.WriteString(codeStr)
+		_, _ = s.writer.WriteString(sep)
+		_, _ = s.writer.WriteString(line)
+		_, _ = s.writer.WriteString("\r\n")
 	}
-	if err := s.conn.SetWriteDeadline(time.Now().Add(s.server.writeTimeout)); err != nil {
-		return fmt.Errorf("set write deadline: %w", err)
-	}
-	if _, err := io.WriteString(s.conn, out.String()); err != nil {
+	if err := s.writer.Flush(); err != nil {
 		return fmt.Errorf("write SMTP multiline response: %w", err)
 	}
 	return nil
@@ -455,24 +564,70 @@ func splitCommand(line string) (string, string) {
 	return strings.ToUpper(verb), strings.TrimSpace(rest)
 }
 
-func parsePathArg(arg, prefix string) (string, bool) {
+func parsePathArg(arg, prefix string) (string, string, bool) {
 	trimmed := strings.TrimSpace(arg)
 	if len(trimmed) < len(prefix) || !strings.EqualFold(trimmed[:len(prefix)], prefix) {
-		return "", false
+		return "", "", false
 	}
 	rest := strings.TrimSpace(trimmed[len(prefix):])
 	if !strings.HasPrefix(rest, "<") {
-		return "", false
+		return "", "", false
 	}
 	closeIdx := strings.IndexByte(rest, '>')
 	if closeIdx < 1 {
-		return "", false
+		return "", "", false
 	}
 	inner := rest[1:closeIdx]
-	if inner == "" {
-		return "<>", true
+	trailing := rest[closeIdx+1:]
+	if trailing != "" && trailing[0] != ' ' && trailing[0] != '\t' {
+		return "", "", false
 	}
-	return inner, true
+	if inner == "" {
+		return "<>", strings.TrimSpace(trailing), true
+	}
+	return inner, strings.TrimSpace(trailing), true
+}
+
+func parseMailParams(params string, maxMessageBytes int64) (int64, string) {
+	if params == "" {
+		return 0, ""
+	}
+	var declaredSize int64
+	for param := range strings.FieldsSeq(params) {
+		size, hasSize, smtpErr := parseSingleMailParam(param, maxMessageBytes)
+		if smtpErr != "" {
+			return 0, smtpErr
+		}
+		if hasSize {
+			declaredSize = size
+		}
+	}
+	return declaredSize, ""
+}
+
+func parseSingleMailParam(param string, maxMessageBytes int64) (int64, bool, string) {
+	key, val, ok := strings.Cut(param, "=")
+	if !ok || val == "" {
+		return 0, false, "501 5.5.4 Unsupported MAIL parameter"
+	}
+	switch strings.ToUpper(key) {
+	case "SIZE":
+		n, err := strconv.ParseInt(val, 10, 64)
+		if err != nil || n < 0 {
+			return 0, false, "501 5.5.4 Invalid SIZE parameter"
+		}
+		if n > maxMessageBytes {
+			return 0, false, "552 5.3.4 Message size exceeds fixed maximum message size"
+		}
+		return n, true, ""
+	case "BODY":
+		if !strings.EqualFold(val, "7BIT") && !strings.EqualFold(val, "8BITMIME") {
+			return 0, false, "501 5.5.4 Unsupported BODY parameter"
+		}
+		return 0, false, ""
+	default:
+		return 0, false, "501 5.5.4 Unsupported MAIL parameter"
+	}
 }
 
 // EncodeExternalAuth builds a base64 initial response for SMTP AUTH EXTERNAL.

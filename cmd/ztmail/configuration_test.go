@@ -86,9 +86,9 @@ func TestResolveTarget(t *testing.T) {
 			wantRealm: "OTHER.EXAMPLE", wantRelay: "relay.example", wantHello: "hello.example", wantSPN: "smtp/custom",
 		},
 		{name: "realm", input: commandFlags{realm: "bad realm"}, wantErr: "invalid Kerberos realm"},
-		{name: "relay", input: commandFlags{relay: "bad/relay"}, wantErr: "invalid --relay"},
-		{name: "hello", input: commandFlags{hello: "bad/hello"}, wantErr: "invalid --hostname"},
-		{name: "spn", input: commandFlags{spn: "smtp/relay\r\n"}, wantErr: "invalid service principal"},
+		{name: "relay", input: commandFlags{relay: "bad/relay"}, wantErr: "relay:"},
+		{name: "hello", input: commandFlags{hello: "bad/hello"}, wantErr: "EHLO hostname:"},
+		{name: "spn", input: commandFlags{spn: "smtp/relay\r\n"}, wantErr: "invalid SMTP service principal"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			original := tc.input

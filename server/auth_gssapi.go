@@ -93,18 +93,20 @@ func compileGSSAPI(cfg *GSSAPIConfig) (*gssapiAuthenticator, error) {
 		return nil, errors.New("GSSAPI authentication requires a non-nil Acceptor")
 	}
 	realms := make(map[string]struct{}, len(cfg.AllowedRealms))
-	for _, r := range cfg.AllowedRealms {
+	for i, r := range cfg.AllowedRealms {
 		trimmed := strings.ToUpper(strings.TrimSpace(r))
-		if trimmed != "" {
-			realms[trimmed] = struct{}{}
+		if trimmed == "" {
+			return nil, fmt.Errorf("GSSAPI AllowedRealms[%d] must not be empty", i)
 		}
+		realms[trimmed] = struct{}{}
 	}
 	principals := make(map[string]struct{}, len(cfg.AllowedPrincipals))
-	for _, p := range cfg.AllowedPrincipals {
+	for i, p := range cfg.AllowedPrincipals {
 		trimmed := strings.ToLower(strings.TrimSpace(p))
-		if trimmed != "" {
-			principals[trimmed] = struct{}{}
+		if trimmed == "" {
+			return nil, fmt.Errorf("GSSAPI AllowedPrincipals[%d] must not be empty", i)
 		}
+		principals[trimmed] = struct{}{}
 	}
 	return &gssapiAuthenticator{
 		acceptor:          cfg.Acceptor,
@@ -144,6 +146,7 @@ func (s *smtpSession) handleAuthGSSAPI(initialArg string) error {
 	}
 	gss, err := s.server.gssapi.acceptor.NewSession(s.ctx, tlsState)
 	if err != nil {
+		s.logAuthFailure(AuthGSSAPI, "new_session_failed")
 		return s.writeLine("454 4.7.0 Temporary authentication failure")
 	}
 	defer func() { _ = gss.Close() }()
@@ -183,12 +186,14 @@ func (s *smtpSession) completeGSSAPIExchange(
 	for step := range maxGSSAPISteps {
 		reply, established, err := gss.Accept(token)
 		if err != nil {
+			s.logAuthFailure(AuthGSSAPI, "credentials_invalid")
 			return s.writeLine("535 5.7.8 Authentication credentials invalid")
 		}
 		if established {
 			return s.finishGSSAPISASL(gss, reply, tlsState)
 		}
 		if step == maxGSSAPISteps-1 {
+			s.logAuthFailure(AuthGSSAPI, "step_limit_exceeded")
 			return s.writeLine("535 5.7.8 Authentication exchange exceeded step limit")
 		}
 		if writeErr := s.writeLine("334 " + base64.StdEncoding.EncodeToString(reply)); writeErr != nil {
@@ -199,6 +204,7 @@ func (s *smtpSession) completeGSSAPIExchange(
 			return err
 		}
 	}
+	s.logAuthFailure(AuthGSSAPI, "exchange_failed")
 	return s.writeLine("535 5.7.8 Authentication failed")
 }
 
@@ -218,6 +224,7 @@ func (s *smtpSession) finishGSSAPISASL(
 	// AP-REP, prompt for the RFC 4752 SASL security-layer token.
 	outToken, principal, realm, err := gss.NegotiateSASL(clientToken)
 	if err != nil {
+		s.logAuthFailure(AuthGSSAPI, "sasl_negotiation_failed")
 		return s.writeLine("535 5.7.8 SASL negotiation failed")
 	}
 	if len(outToken) > 0 {
@@ -230,10 +237,12 @@ func (s *smtpSession) finishGSSAPISASL(
 		}
 		_, principal, realm, err = gss.NegotiateSASL(finalToken)
 		if err != nil {
+			s.logAuthFailure(AuthGSSAPI, "sasl_negotiation_failed")
 			return s.writeLine("535 5.7.8 SASL negotiation failed")
 		}
 	}
 	if err := s.server.gssapi.authorize(principal, realm); err != nil {
+		s.logAuthFailure(AuthGSSAPI, "not_authorized")
 		return s.writeLine("535 5.7.8 Authentication not authorized")
 	}
 	s.identity = Identity{
@@ -243,6 +252,7 @@ func (s *smtpSession) finishGSSAPISASL(
 		PeerAddr:  s.peer,
 		TLS:       tlsState,
 	}
+	s.mtlsPending = nil
 	s.matchedIPRule = nil
 	return s.writeLine("235 2.7.0 Authentication successful")
 }

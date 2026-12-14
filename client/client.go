@@ -15,7 +15,6 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/directory"
-	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
 	"github.com/otuschhoff/ztmail/internal/rfc5322"
@@ -76,6 +75,15 @@ const (
 	CACertificateSHA256 = mail.CACertificateSHA256
 	// CASPKISHA256 matches the CA certificate's SubjectPublicKeyInfo.
 	CASPKISHA256 = mail.CASPKISHA256
+)
+
+const (
+	defaultHostname       = "localhost"
+	defaultSMTPPort       = 25
+	minSMTPPort           = 1
+	maxSMTPPort           = 65535
+	maxLDAPRaceCandidates = 8
+	defaultTimeout        = time.Minute
 )
 
 // ErrTLSFeatureUnavailable marks trust-policy features unsupported on this platform.
@@ -220,32 +228,23 @@ func New(o Options) (*Client, error) {
 		return nil, err
 	}
 	prepared, err := PrepareAuthentication(Config{
-		Auth: o.Auth, ClientCertificate: o.ClientCertificate,
-		ServerTrust: o.ServerTrust, TLSMode: string(o.TLS),
-		Relay:          "",
-		Hello:          "",
-		SPN:            "",
-		From:           "",
-		Port:           0,
-		Timeout:        0,
-		Test:           false,
-		TestMail:       false,
-		Report:         nil,
-		Warning:        nil,
-		Logger:         o.Logger,
-		Authentication: nil,
+		Auth:              o.Auth,
+		ClientCertificate: o.ClientCertificate,
+		ServerTrust:       o.ServerTrust,
+		TLSMode:           string(o.TLS),
+		Logger:            o.Logger,
 	})
 	if err != nil {
 		return nil, err
 	}
 	o.Auth, o.ClientCertificate, o.ServerTrust = prepared.Auth, prepared.ClientCertificate, prepared.ServerTrust
-	if o.LDAPRaceCandidates < 0 || o.LDAPRaceCandidates > 8 {
+	if o.LDAPRaceCandidates < 0 || o.LDAPRaceCandidates > maxLDAPRaceCandidates {
 		return nil, errors.New("LDAPRaceCandidates must be between 0 and 8")
 	}
 	c := &Client{
-		options: o, preparedTrust: prepared,
-		acquire:  nil,
-		resolver: o.AD,
+		options:       o,
+		preparedTrust: prepared,
+		resolver:      o.AD,
 	}
 	if o.Auth == AuthGSSAPI {
 		c.acquire = func(ctx context.Context) (session, error) {
@@ -263,49 +262,30 @@ func New(o Options) (*Client, error) {
 }
 
 func normalizeLibraryNames(o Options) (Options, error) {
-	var err error
-	o.Domain, err = dns.NormalizeHostname(o.Domain)
+	resolved, err := ResolveTarget(Target{
+		Auth:     o.Auth,
+		Domain:   o.Domain,
+		Realm:    o.Realm,
+		Relay:    o.Relay,
+		Hostname: o.Hostname,
+		SPN:      o.SPN,
+	})
 	if err != nil {
-		return o, fmt.Errorf("AD domain: %w", err)
+		return o, err
 	}
-	if o.Realm == "" && o.Auth == AuthGSSAPI {
-		o.Realm = strings.ToUpper(o.Domain)
-	}
-	if o.Realm != "" {
-		if _, realmErr := kerberos.ValidateRealm(o.Realm); realmErr != nil {
-			return o, realmErr //nolint:wrapcheck // Preserve kerberos.ValidateRealm error wording.
-		}
-	}
-	if o.Relay == "" {
-		o.Relay = "mailgw." + o.Domain
-	}
-	o.Relay, err = dns.NormalizeHostname(o.Relay)
-	if err != nil {
-		return o, fmt.Errorf("relay: %w", err)
-	}
-	if o.Hostname == "" {
-		o.Hostname = "localhost"
-	}
-	o.Hostname, err = dns.NormalizeHostname(o.Hostname)
-	if err != nil {
-		return o, fmt.Errorf("EHLO hostname: %w", err)
-	}
-	if o.SPN == "" && o.Auth == AuthGSSAPI {
-		o.SPN = "smtp/" + o.Relay
-	}
-	if o.SPN != "" {
-		if _, spnErr := kerberos.ValidateSPN(o.SPN); spnErr != nil {
-			return o, errors.New("invalid SMTP service principal")
-		}
-	}
+	o.Domain = resolved.Domain
+	o.Realm = resolved.Realm
+	o.Relay = resolved.Relay
+	o.Hostname = resolved.Hostname
+	o.SPN = resolved.SPN
 	return o, nil
 }
 
 func normalizeLibraryTransport(o Options) (Options, error) {
 	if o.Port == 0 {
-		o.Port = 25
+		o.Port = defaultSMTPPort
 	}
-	if o.Port < 1 || o.Port > 65535 {
+	if o.Port < minSMTPPort || o.Port > maxSMTPPort {
 		return o, errors.New("SMTP port must be between 1 and 65535")
 	}
 	if o.TLS == "" {
@@ -317,7 +297,7 @@ func normalizeLibraryTransport(o Options) (Options, error) {
 		return o, errors.New("TLS mode must be required, implicit, or off")
 	}
 	if o.Timeout == 0 {
-		o.Timeout = time.Minute
+		o.Timeout = defaultTimeout
 	}
 	if o.Timeout < 0 {
 		return o, errors.New("timeout must be positive")

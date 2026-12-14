@@ -23,7 +23,7 @@ func TestCredentialSourceReportPaths(t *testing.T) {
 		{"environment", operationOptions{commandFlags: commandFlags{auth: "ccache"}}, filepath.Join(dir, "default.cache")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			credentials, err := credentialOptions(tc.o)
+			credentials, err := credentialConfig(tc.o).Build()
 			if err != nil {
 				t.Fatal(err)
 			}

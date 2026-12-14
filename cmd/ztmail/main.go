@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/internal/mail"
@@ -136,11 +137,6 @@ func (deps commandDependencies) execute(cmd *cobra.Command, recipients []string,
 	o.tlsTrust = client.ServerTrust{
 		ExpiredServerCertificateGrace:   flags.expiredServerCertificateGrace,
 		InsecureAllowUnverifiableIssuer: flags.allowUnverifiableIssuer,
-
-		Mode:         "",
-		Certificates: nil,
-		Allow:        nil,
-		Deny:         nil,
 	}
 
 	if showVersion {
@@ -153,9 +149,9 @@ func (deps commandDependencies) execute(cmd *cobra.Command, recipients []string,
 	}
 	o.setDefaultFromRequested = cmd.Flags().Changed("set-default-from")
 	logOutput := &commandLogOutput{writer: cmd.ErrOrStderr()}
-	logger, loggerErr := newCommandLogger(o.logLevel, o.logFormat, logOutput)
+	logger, loggerErr := adcli.NewLogger(o.logLevel, o.logFormat, logOutput)
 	if loggerErr != nil {
-		return loggerErr
+		return fmt.Errorf("--log-level/--log-format: %w", loggerErr)
 	}
 	o.logger = logger
 	if logger != nil {
@@ -354,10 +350,6 @@ func registerSubmissionFlags(cmd *cobra.Command, flags *commandFlags) {
 }
 
 func validateOptions(o operationOptions) error {
-	if o.authMethod != "" && o.authMethod != authGSSAPI && o.authMethod != authMTLS &&
-		o.authMethod != authMTLSExternal {
-		return errors.New("--auth must be gssapi, mtls, or mtls-external")
-	}
 	if o.ldapRaceCandidates < 1 || o.ldapRaceCandidates > maxLDAPRaceCandidates {
 		return errors.New("--ldap-race-candidates must be between 1 and 8")
 	}

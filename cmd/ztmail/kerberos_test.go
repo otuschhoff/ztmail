@@ -183,10 +183,10 @@ func TestADDNSIPv4OnlyResponse(t *testing.T) {
 }
 
 func TestExplicitServicePrincipalIsPreserved(t *testing.T) {
-	credentials, err := credentialOptions(operationOptions{commandFlags: commandFlags{
+	credentials, err := credentialConfig(operationOptions{commandFlags: commandFlags{
 		auth: "keytab", keytab: "mailer.keytab",
 		principal: "smtp/relay.example.com", realm: "EXAMPLE.COM",
-	}})
+	}}).Build()
 	if err != nil || credentials.Principal != "smtp/relay.example.com@EXAMPLE.COM" {
 		t.Fatalf("explicit principal=%q err=%v", credentials.Principal, err)
 	}
@@ -248,7 +248,7 @@ func TestCredentialOptions(t *testing.T) {
 		{operationOptions{commandFlags: commandFlags{auth: "ccache", realm: "EXAMPLE.COM"}}, kerberos.SourceCCache},
 		{operationOptions{commandFlags: commandFlags{auth: "sspi", realm: "EXAMPLE.COM"}}, kerberos.SourceSSPI},
 	} {
-		got, err := credentialOptions(tt.o)
+		got, err := credentialConfig(tt.o).Build()
 		if err != nil || got.Source != tt.source {
 			t.Fatalf("options=%+v err=%v", got, err)
 		}
@@ -353,7 +353,7 @@ func TestExternalCacheIsReadOnlyAndIgnoresKrbConfig(t *testing.T) {
 		auth: "ccache", ccache: path, domain: "corp.example", realm: "CORP.EXAMPLE",
 		dnsProbeZone: "example.com", spn: "smtp/mailgw.corp.example", from: "override@example.com",
 	}}
-	session, err := openAD(context.Background(), o)
+	session, err := systemDependencies().openAD(context.Background(), o)
 	if session != nil || !errors.Is(err, kerberos.ErrCCacheInvalid) {
 		t.Fatalf("expected cache parse error, not config/network work: session=%v err=%v", session, err)
 	}

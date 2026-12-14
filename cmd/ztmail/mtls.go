@@ -8,11 +8,24 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/otuschhoff/adbind/ad/adtls"
-	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
+
+func (o operationOptions) tlsFiles() client.TLSFiles {
+	return client.TLSFiles{
+		ClientCertPath:                  o.clientCertPath,
+		ClientKeyPath:                   o.clientKeyPath,
+		CAPath:                          o.tlsCAPath,
+		RootMode:                        client.RootMode(o.tlsRootMode),
+		AllowCertSHA256:                 o.caAllowCert,
+		DenyCertSHA256:                  o.caDenyCert,
+		AllowSPKISHA256:                 o.caAllowSPKI,
+		DenySPKISHA256:                  o.caDenySPKI,
+		ExpiredServerCertificateGrace:   o.tlsTrust.ExpiredServerCertificateGrace,
+		InsecureAllowUnverifiableIssuer: o.tlsTrust.InsecureAllowUnverifiableIssuer,
+	}
+}
 
 func validateAuthenticationFlags(cmd *cobra.Command, o operationOptions) error {
 	if cmd.Flags().Changed("insecure-tls-allow-expired-server-cert-for") &&
@@ -28,18 +41,15 @@ func validateAuthenticationFlags(cmd *cobra.Command, o operationOptions) error {
 	if mode != authGSSAPI && mode != authMTLS && mode != authMTLSExternal {
 		return errors.New("--auth must be gssapi, mtls, or mtls-external")
 	}
-	if mode == authGSSAPI && (o.clientCertPath != "" || o.clientKeyPath != "") {
-		return errors.New("GSSAPI cannot include --client-cert or --client-key")
-	}
-	if err := validateCertificateFlags(cmd, o, mode); err != nil {
+	if err := validateExplicitFlagConflicts(cmd, o, mode); err != nil {
 		return err
 	}
-	return validateTrustFlags(cmd, o, mode)
+	return client.ValidateTLSFiles(client.AuthMode(mode), client.TLSMode(o.tlsMode), o.tlsFiles()) //nolint:wrapcheck // Preserve client.ValidateTLSFiles diagnostics.
 }
 
-func validateCertificateFlags(cmd *cobra.Command, o operationOptions, mode string) error {
+func validateExplicitFlagConflicts(cmd *cobra.Command, o operationOptions, mode string) error {
 	if mode != authGSSAPI {
-		for _, flag := range []string{
+		for _, flag := range [...]string{
 			"cred-source", keytabFlagName, ccacheFlagName, "pkinit-cert", "pkinit-key", "pkinit-ca",
 			"principal", "realm", "spn", "password-prompt", "ldap-ca", "ldap-race-candidates",
 			"no-ldap-race", "sendmail-path",
@@ -48,16 +58,9 @@ func validateCertificateFlags(cmd *cobra.Command, o operationOptions, mode strin
 				return fmt.Errorf("--auth %s conflicts with explicit --%s", mode, flag)
 			}
 		}
-		if o.clientCertPath == "" || o.clientKeyPath == "" {
-			return errors.New("mTLS requires both --client-cert and --client-key")
-		}
 	}
-	return nil
-}
-
-func validateTrustFlags(cmd *cobra.Command, o operationOptions, mode string) error {
 	if defaultSenderActionCount(o) > 0 {
-		for _, flag := range []string{
+		for _, flag := range [...]string{
 			"auth", "client-cert", "client-key", "tls-ca", "tls-ca-mode",
 			"tls-ca-allow-cert-sha256", "tls-ca-deny-cert-sha256", "tls-ca-allow-spki-sha256", "tls-ca-deny-spki-sha256",
 			"insecure-tls-allow-expired-server-cert-for", "insecure-tls-allow-server-certificate-with-unverifiable-issuer",
@@ -67,78 +70,29 @@ func validateTrustFlags(cmd *cobra.Command, o operationOptions, mode string) err
 			}
 		}
 	}
-	if o.tlsMode == tlsOff && (mode != authGSSAPI || o.tlsCAPath != "" || o.tlsRootMode != "" ||
-		len(o.caAllowCert)+len(o.caDenyCert)+len(o.caAllowSPKI)+len(o.caDenySPKI) > 0 ||
-		o.tlsTrust.ExpiredServerCertificateGrace != 0 || o.tlsTrust.InsecureAllowUnverifiableIssuer) {
-		return errors.New("server TLS authentication/trust options cannot be combined with --tls off")
-	}
 	return nil
 }
 
 func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
-	var err error
-	if o.clientCertPath != "" || o.clientKeyPath != "" {
-		o.clientCertificate, err = adtls.LoadClientCertificate(o.clientCertPath, o.clientKeyPath)
-		if err != nil {
-			return o, err //nolint:wrapcheck // Certificate loading already identifies the file and operation in CLI diagnostics.
-		}
+	cert, trust, err := client.LoadAuthConfig(o.tlsFiles())
+	if err != nil {
+		return o, err //nolint:wrapcheck // Preserve client.LoadAuthConfig file and selector diagnostics.
 	}
-	o.tlsTrust.Mode = client.RootMode(o.tlsRootMode)
-	if o.tlsCAPath != "" {
-		o.tlsTrust.Certificates, err = adtls.LoadCABundle(o.tlsCAPath)
-		if err != nil {
-			return o, fmt.Errorf("SMTP CA bundle: %w", err)
-		}
-	}
-	var selectorErr error
-	o.tlsTrust, selectorErr = loadTrustSelectors(o)
-	if selectorErr != nil {
-		return o, selectorErr
-	}
-	prepared, err := client.PrepareAuthentication(
-		client.Config{
-			Auth: client.AuthMode(o.authMethod), ClientCertificate: o.clientCertificate,
-			ServerTrust: o.tlsTrust, TLSMode: o.tlsMode,
-			Relay:          "",
-			Hello:          "",
-			SPN:            "",
-			From:           "",
-			Port:           0,
-			Timeout:        0,
-			Test:           false,
-			TestMail:       false,
-			Report:         nil,
-			Warning:        nil,
-			Logger:         o.logger,
-			Authentication: nil,
-		},
-	)
+	o.clientCertificate = cert
+	o.tlsTrust = trust
+	prepared, err := client.PrepareAuthentication(client.Config{
+		Auth:              client.AuthMode(o.authMethod),
+		ClientCertificate: o.clientCertificate,
+		ServerTrust:       o.tlsTrust,
+		TLSMode:           o.tlsMode,
+		Logger:            o.logger,
+	})
 	if err != nil {
 		return o, err //nolint:wrapcheck // Authentication preparation already supplies the CLI diagnostic and error chain.
 	}
 	o.clientCertificate, o.tlsTrust = prepared.ClientCertificate, prepared.ServerTrust
 	o.preparedTrust = prepared
 	return o, nil
-}
-
-func loadTrustSelectors(o operationOptions) (client.ServerTrust, error) {
-	allow, deny, err := adtls.ParseCASelectorLists(o.caAllowCert, o.caDenyCert, o.caAllowSPKI, o.caDenySPKI)
-	if err != nil {
-		return o.tlsTrust, err //nolint:wrapcheck // Preserve selector-validation text and identity at the CLI boundary.
-	}
-	o.tlsTrust.Allow = append(o.tlsTrust.Allow, allow...)
-	o.tlsTrust.Deny = append(o.tlsTrust.Deny, deny...)
-	return o.tlsTrust, nil
-}
-
-func runCertificateSubmission(
-	ctx context.Context,
-	o operationOptions,
-	recipients []string,
-	message []byte,
-	log io.Writer,
-) error {
-	return systemDependencies().runCertificateSubmission(ctx, o, recipients, message, log)
 }
 
 func (deps commandDependencies) runCertificateSubmission(ctx context.Context, o operationOptions, recipients []string, message []byte, log io.Writer) (err error) {
@@ -156,10 +110,7 @@ func (deps commandDependencies) runCertificateSubmission(ctx context.Context, o 
 	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr //nolint:wrapcheck // Preserve required-output classification before DNS owner construction and submission.
 	}
-	var credentials kerberos.Options
-	credentials.SourceMethods = []kerberos.Source{}
-	credentials.PrincipalMethods = []kerberos.PrincipalMethod{}
-	settings, err := adOptionsForCredentials(o, credentials)
+	settings, err := adOptionsForCredentials(o, client.DNSOnlyCredentials())
 	if err != nil {
 		return err
 	}

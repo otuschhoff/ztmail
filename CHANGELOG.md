@@ -5,6 +5,48 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-14
+
+### Added
+
+- Add reusable client configuration and validation helpers in
+  `github.com/otuschhoff/ztmail/client`: `DefaultRelay`, `DefaultSPN`,
+  `Target`, `ResolveTarget`, `ValidateSenderAddress`, `NormalizeRecipients`,
+  `TLSFiles`, `ValidateTLSFiles`, `LoadAuthConfig`, `DNSOnlyCredentials`, and
+  `NewDNSOnlyAD`.
+
+### Security
+
+- Harden `github.com/otuschhoff/ztmail/server` against SMTP protocol abuse and
+  slowloris/smuggling edge cases:
+  - Enforce `SessionTimeout` on every read, write, and TLS handshake deadline
+    (including mid-`DATA` and `AUTH` reads).
+  - Reject plaintext pipelining buffered before `STARTTLS` (`501 5.5.4`),
+    enforce strict CRLF `.\r\n` `DATA` termination (ignoring bare `.\n`), cap
+    `DATA` line length (`64 KiB` → `500 5.2.3`), and immediately reject
+    oversized `DATA` streams (`552 5.3.4`).
+  - Enforce RFC 4954 / RFC 5321 state transitions: reject nested `MAIL`
+    without `RSET`, mid-transaction `AUTH`, and re-`AUTH` on already
+    authenticated sessions (`503 5.5.1`), and clear pending mTLS state on
+    successful GSSAPI authentication.
+  - Validate trailing ESMTP parameters on `MAIL FROM:` (`SIZE=` checked early
+    against `MaxMessageBytes` and `BODY=7BIT|8BITMIME`) and reject malformed or
+    unrecognized trailing tokens on `MAIL FROM:` / `RCPT TO:` (`501 5.5.4`).
+  - Fail closed on empty or whitespace-only entries in
+    `GSSAPIConfig.AllowedRealms` and `AllowedPrincipals`, and guard
+    `(*Server).Shutdown(nil)`.
+
+### Changed
+
+- Add structured `slog` operational logging to `server/` for connection
+  saturation, authentication failures, and message delivery outcomes (never
+  logging tokens, secrets, or message bodies), and reduce per-session heap
+  allocations by reusing `bufio.Reader` / `bufio.Writer` across `STARTTLS` and
+  avoiding unnecessary `DATA` recipient/response copies.
+- Delegate CLI target resolution, sender/recipient normalization, and TLS
+  file validation/loading in `cmd/ztmail` to `client/` helpers and remove
+  redundant low-value wrapper functions.
+
 ## [0.6.1] - 2026-12-14
 
 ### Added

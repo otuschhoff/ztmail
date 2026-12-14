@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/internal/mail"
 	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
@@ -53,8 +54,9 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 	}
 	var message []byte
 	if o.testMail {
-		if err = normalizeTestmailRecipients(recipients, domain); err != nil {
-			return preparedSubmission{}, err
+		recipients, err = client.NormalizeRecipients(recipients, domain)
+		if err != nil {
+			return preparedSubmission{}, fmt.Errorf("testmail %w", err)
 		}
 		o.needOwnMail = true
 	} else if !o.testMode {
@@ -65,17 +67,6 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 		o.needOwnMail = len(recipients) == 0
 	}
 	return preparedSubmission{options: o, recipients: recipients, message: message}, nil
-}
-
-func normalizeTestmailRecipients(recipients []string, domain string) error {
-	for i, recipient := range recipients {
-		var err error
-		recipients[i], err = rfc5322.EnvelopeAddress(recipient, domain, false)
-		if err != nil {
-			return fmt.Errorf("testmail recipient: %w", err)
-		}
-	}
-	return nil
 }
 
 func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Context, submission preparedSubmission, log io.Writer) (err error) {

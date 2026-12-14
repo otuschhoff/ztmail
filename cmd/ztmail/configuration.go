@@ -1,47 +1,33 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/otuschhoff/adbind/ad/addns"
-	"github.com/otuschhoff/adbind/ad/dns"
-	"github.com/otuschhoff/adbind/ad/kerberos"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 func resolveTarget(o commandFlags, host, domain string) (commandFlags, error) {
-	o.domain = domain
-	if o.realm == "" && o.authMethod == authGSSAPI {
-		o.realm = strings.ToUpper(domain)
+	hostname := o.hello
+	if hostname == "" {
+		hostname = host
 	}
-	if o.realm != "" {
-		if _, realmErr := kerberos.ValidateRealm(o.realm); realmErr != nil {
-			return o, realmErr //nolint:wrapcheck // Preserve kerberos.ValidateRealm error wording.
-		}
-	}
-	if o.relay == "" {
-		o.relay = "mailgw." + domain
-	}
-	var err error
-	o.relay, err = dns.NormalizeHostname(o.relay)
+	resolved, err := client.ResolveTarget(client.Target{
+		Auth:     client.AuthMode(o.authMethod),
+		Domain:   domain,
+		Realm:    o.realm,
+		Relay:    o.relay,
+		Hostname: hostname,
+		SPN:      o.spn,
+	})
 	if err != nil {
-		return o, fmt.Errorf("invalid --relay: %w", err)
+		return o, err //nolint:wrapcheck // Preserve client.ResolveTarget validation diagnostics.
 	}
-	if o.hello == "" {
-		o.hello = host
-	}
-	if o.hello, err = dns.NormalizeHostname(o.hello); err != nil {
-		return o, fmt.Errorf("invalid --hostname: %w", err)
-	}
-	if o.spn == "" && o.authMethod == authGSSAPI {
-		o.spn = "smtp/" + o.relay
-	}
-	if o.spn != "" {
-		if _, spnErr := kerberos.ValidateSPN(o.spn); spnErr != nil {
-			return o, errors.New("invalid service principal")
-		}
-	}
+	o.domain = resolved.Domain
+	o.realm = resolved.Realm
+	o.relay = resolved.Relay
+	o.hello = resolved.Hostname
+	o.spn = resolved.SPN
 	return o, nil
 }
 

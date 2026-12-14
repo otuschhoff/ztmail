@@ -35,7 +35,12 @@ const (
 	defaultReadTimeout     = 30 * time.Second
 	defaultWriteTimeout    = 30 * time.Second
 	defaultSessionTimeout  = 5 * time.Minute
-	maxCommandLineBytes    = 4096
+	rejectWriteTimeout     = 100 * time.Millisecond
+	maxCommandLineBytes    = 32 << 10
+	maxDataLineBytes       = 64 << 10
+	defaultWriteBufBytes   = 512
+	defaultInitialDataBuf  = 4 << 10
+	maxInitialDataBuf      = 64 << 10
 )
 
 // Config configures a fail-closed SMTP [Server].
@@ -118,7 +123,7 @@ func New(cfg Config) (*Server, error) {
 	if strings.ContainsAny(hostname, "\r\n\x00 ") {
 		return nil, errors.New("invalid SMTP server hostname")
 	}
-	maxMsg, maxRcpt, maxConns, readTO, writeTO, sessTO, err := normalizeServerLimits(cfg)
+	limits, err := normalizeServerLimits(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -133,13 +138,13 @@ func New(cfg Config) (*Server, error) {
 		authorizeSender:       cfg.Auth.AuthorizeSender,
 		authorizeRecipient:    cfg.Auth.AuthorizeRecipient,
 		handler:               cfg.Handler,
-		maxMessageBytes:       maxMsg,
-		maxRecipients:         maxRcpt,
-		readTimeout:           readTO,
-		writeTimeout:          writeTO,
-		sessionTimeout:        sessTO,
+		maxMessageBytes:       limits.maxMessageBytes,
+		maxRecipients:         limits.maxRecipients,
+		readTimeout:           limits.readTimeout,
+		writeTimeout:          limits.writeTimeout,
+		sessionTimeout:        limits.sessionTimeout,
 		logger:                cfg.Logger,
-		sem:                   make(chan struct{}, maxConns),
+		sem:                   make(chan struct{}, limits.maxConnections),
 		listeners:             make(map[net.Listener]struct{}),
 		conns:                 make(map[net.Conn]struct{}),
 	}, nil
@@ -202,35 +207,46 @@ func buildServerTLSConfig(
 	return tlsCfg, nil
 }
 
-func normalizeServerLimits(cfg Config) (int64, int, int, time.Duration, time.Duration, time.Duration, error) {
-	maxMsg := cfg.MaxMessageBytes
-	if maxMsg == 0 {
-		maxMsg = defaultMaxMessageBytes
+type serverLimits struct {
+	maxMessageBytes int64
+	maxRecipients   int
+	maxConnections  int
+	readTimeout     time.Duration
+	writeTimeout    time.Duration
+	sessionTimeout  time.Duration
+}
+
+func normalizeServerLimits(cfg Config) (serverLimits, error) {
+	limits := serverLimits{
+		maxMessageBytes: cfg.MaxMessageBytes,
+		maxRecipients:   cfg.MaxRecipients,
+		maxConnections:  cfg.MaxConnections,
+		readTimeout:     defaultDuration(cfg.ReadTimeout, defaultReadTimeout),
+		writeTimeout:    defaultDuration(cfg.WriteTimeout, defaultWriteTimeout),
+		sessionTimeout:  defaultDuration(cfg.SessionTimeout, defaultSessionTimeout),
 	}
-	if maxMsg < 0 {
-		return 0, 0, 0, 0, 0, 0, errors.New("MaxMessageBytes must be positive")
+	if limits.maxMessageBytes == 0 {
+		limits.maxMessageBytes = defaultMaxMessageBytes
 	}
-	maxRcpt := cfg.MaxRecipients
-	if maxRcpt == 0 {
-		maxRcpt = defaultMaxRecipients
+	if limits.maxMessageBytes < 0 {
+		return serverLimits{}, errors.New("MaxMessageBytes must be positive")
 	}
-	if maxRcpt < 0 {
-		return 0, 0, 0, 0, 0, 0, errors.New("MaxRecipients must be positive")
+	if limits.maxRecipients == 0 {
+		limits.maxRecipients = defaultMaxRecipients
 	}
-	maxConns := cfg.MaxConnections
-	if maxConns == 0 {
-		maxConns = defaultMaxConnections
+	if limits.maxRecipients < 0 {
+		return serverLimits{}, errors.New("MaxRecipients must be positive")
 	}
-	if maxConns < 0 {
-		return 0, 0, 0, 0, 0, 0, errors.New("MaxConnections must be positive")
+	if limits.maxConnections == 0 {
+		limits.maxConnections = defaultMaxConnections
 	}
-	readTO := defaultDuration(cfg.ReadTimeout, defaultReadTimeout)
-	writeTO := defaultDuration(cfg.WriteTimeout, defaultWriteTimeout)
-	sessTO := defaultDuration(cfg.SessionTimeout, defaultSessionTimeout)
-	if readTO < 0 || writeTO < 0 || sessTO < 0 {
-		return 0, 0, 0, 0, 0, 0, errors.New("server timeouts must be positive")
+	if limits.maxConnections < 0 {
+		return serverLimits{}, errors.New("MaxConnections must be positive")
 	}
-	return maxMsg, maxRcpt, maxConns, readTO, writeTO, sessTO, nil
+	if limits.readTimeout < 0 || limits.writeTimeout < 0 || limits.sessionTimeout < 0 {
+		return serverLimits{}, errors.New("server timeouts must be positive")
+	}
+	return limits, nil
 }
 
 func defaultDuration(value, fallback time.Duration) time.Duration {
@@ -289,7 +305,12 @@ func (s *Server) dispatchConn(ctx context.Context, conn net.Conn) {
 	select {
 	case s.sem <- struct{}{}:
 	default:
-		_ = conn.SetWriteDeadline(time.Now().Add(s.writeTimeout))
+		if s.logger != nil {
+			s.logger.LogAttrs(ctx, slog.LevelWarn, "SMTP connection rejected: max connections reached",
+				slog.String("peer", conn.RemoteAddr().String()),
+			)
+		}
+		_ = conn.SetWriteDeadline(time.Now().Add(rejectWriteTimeout))
 		_, _ = conn.Write([]byte("421 4.7.0 Too many concurrent connections\r\n"))
 		_ = conn.Close()
 		return
@@ -311,6 +332,9 @@ func (s *Server) dispatchConn(ctx context.Context, conn net.Conn) {
 // Shutdown stops accepting new connections and waits for active SMTP sessions
 // to finish until ctx expires.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("context is required")
+	}
 	s.mu.Lock()
 	s.closing = true
 	for ln := range s.listeners {

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/ztmail/internal/mail"
 )
@@ -30,7 +31,7 @@ func TestCommandLoggerLevels(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var output bytes.Buffer
-			logger, err := newCommandLogger(tc.name, "json", &output)
+			logger, err := adcli.NewLogger(tc.name, "json", &output)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -167,7 +168,7 @@ func TestCommandLoggingIsolation(t *testing.T) {
 
 func TestCommandDeliveryForwardsLogger(t *testing.T) {
 	var output bytes.Buffer
-	logger, err := newCommandLogger("debug", "json", &output)
+	logger, err := adcli.NewLogger("debug", "json", &output)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ecdsa"
@@ -10,8 +11,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"errors"
 	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"net/netip"
@@ -22,6 +25,7 @@ import (
 	"time"
 
 	"github.com/otuschhoff/adbind/ad/adtls"
+	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/server"
 )
@@ -522,6 +526,331 @@ func TestServerRejectsUnauthenticatedNonAllowlistedIP(t *testing.T) {
 	if err = c.Mail("alice@example.test"); err == nil || !strings.Contains(err.Error(), "530") {
 		t.Fatalf("expected 530 Authentication required, got %v", err)
 	}
+}
+
+func TestServerSecurityHardeningAndStructuredLogging(t *testing.T) {
+	t.Parallel()
+	pki := newTestPKI(t)
+
+	// 1. STARTTLS plaintext pipelining is rejected.
+	t.Run("starttls-pipelining-rejected", func(t *testing.T) {
+		t.Parallel()
+		port := startTestServer(t, server.Config{
+			Hostname:          "mail.example.test",
+			TLSMode:           server.TLSRequired,
+			ServerCertificate: pki.serverCert,
+			Handler:           &captureHandler{},
+			Auth: server.AuthPolicy{
+				IPAllowlist: []server.IPRule{{
+					Name:     "local",
+					Prefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+				}},
+			},
+		})
+		conn, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		rd := bufio.NewReader(conn)
+		if _, err = rd.ReadString('\n'); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.WriteString(conn, "STARTTLS\r\nMAIL FROM:<injected@example.test>\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		reply, err := rd.ReadString('\n')
+		if err != nil || !strings.HasPrefix(reply, "501") {
+			t.Fatalf("expected 501 for STARTTLS pipelining, got (%q, %v)", reply, err)
+		}
+	})
+
+	// 2. Strict CRLF dot-terminator (bare .\n does not terminate DATA), nested MAIL,
+	// mid-transaction AUTH, and structured slog logging without leaking body.
+	t.Run("strict-crlf-state-machine-and-logging", func(t *testing.T) {
+		t.Parallel()
+		var logBuf bytes.Buffer
+		var logMu sync.Mutex
+		safeWriter := &lockedBuffer{mu: &logMu, buf: &logBuf}
+		logger := slog.New(slog.NewJSONHandler(safeWriter, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		handler := &captureHandler{}
+		port := startTestServer(t, server.Config{
+			Hostname: "mail.example.test",
+			TLSMode:  server.TLSOptional,
+			Handler:  handler,
+			Logger:   logger,
+			Auth: server.AuthPolicy{
+				IPAllowlist: []server.IPRule{{
+					Name:     "local",
+					Prefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+				}},
+			},
+		})
+		conn, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", itoa(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		rd := bufio.NewReader(conn)
+		readResp := func() string {
+			t.Helper()
+			line, readErr := rd.ReadString('\n')
+			if readErr != nil {
+				t.Fatalf("read response: %v", readErr)
+			}
+			return line
+		}
+		_ = readResp() // 220
+		_, _ = io.WriteString(conn, "HELO client.example.test\r\n")
+		_ = readResp() // 250
+		_, _ = io.WriteString(conn, "MAIL FROM:<a@example.test>\r\n")
+		_ = readResp() // 250
+		// Nested MAIL without RSET -> 503.
+		_, _ = io.WriteString(conn, "MAIL FROM:<b@example.test>\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "503") {
+			t.Fatalf("expected 503 for nested MAIL, got %q", resp)
+		}
+		// Mid-transaction AUTH -> 503.
+		_, _ = io.WriteString(conn, "AUTH EXTERNAL =\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "503") {
+			t.Fatalf("expected 503 for mid-transaction AUTH, got %q", resp)
+		}
+		_, _ = io.WriteString(conn, "RCPT TO:<bob@example.test>\r\n")
+		_ = readResp() // 250
+		_, _ = io.WriteString(conn, "DATA\r\n")
+		_ = readResp() // 354
+		// Bare ".\n" must NOT terminate DATA; only ".\r\n" terminates it.
+		_, _ = io.WriteString(conn, "Subject: smuggle\r\n\r\nline1\n.\nsecret-body-marker\r\n.\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "250") {
+			t.Fatalf("expected 250 after CRLF dot terminator, got %q", resp)
+		}
+		_, _ = io.WriteString(conn, "QUIT\r\n")
+		_ = readResp()
+
+		msgs := handler.messages()
+		if len(msgs) != 1 || !bytes.Contains(msgs[0].Data, []byte("secret-body-marker")) {
+			t.Fatalf("bare LF dot prematurely terminated DATA: %+v", msgs)
+		}
+		logMu.Lock()
+		logged := logBuf.String()
+		logMu.Unlock()
+		if !strings.Contains(logged, "SMTP message processed") || strings.Contains(logged, "secret-body-marker") {
+			t.Fatalf("unexpected structured log output: %s", logged)
+		}
+	})
+
+	// 3. Shutdown(nil) returns error without panicking, and NewKeytabGSSAPIAcceptor fails closed.
+	srv, err := server.New(server.Config{
+		Hostname: "mail.example.test",
+		TLSMode:  server.TLSOptional,
+		Handler:  &captureHandler{},
+		Auth: server.AuthPolicy{
+			IPAllowlist: []server.IPRule{{
+				Name:     "local",
+				Prefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+			}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nilCtx context.Context
+	if shutErr := srv.Shutdown(nilCtx); shutErr == nil {
+		t.Fatal("expected Shutdown(nil) to return error")
+	}
+	if _, accErr := server.NewKeytabGSSAPIAcceptor(kerberos.AcceptorOptions{}); accErr == nil {
+		t.Fatal("expected empty keytab path to fail NewKeytabGSSAPIAcceptor")
+	}
+	var nilAcc *server.KeytabGSSAPIAcceptor
+	if closeErr := nilAcc.Close(); closeErr != nil {
+		t.Fatalf("nil KeytabGSSAPIAcceptor.Close() = %v", closeErr)
+	}
+}
+
+func TestServerReviewFixes(t *testing.T) {
+	t.Parallel()
+
+	// 1. Fail-closed on empty/whitespace GSSAPI AllowedRealms or AllowedPrincipals.
+	for _, cfg := range []*server.GSSAPIConfig{
+		{Acceptor: &fakeGSSAcceptor{principal: "a@B", realm: "B"}, AllowedRealms: []string{"  "}},
+		{Acceptor: &fakeGSSAcceptor{principal: "a@B", realm: "B"}, AllowedPrincipals: []string{""}},
+	} {
+		if _, err := server.New(server.Config{
+			TLSMode: server.TLSOptional,
+			Handler: &captureHandler{},
+			Auth:    server.AuthPolicy{GSSAPI: cfg, AllowGSSAPIWithoutTLS: true},
+		}); err == nil {
+			t.Fatalf("expected empty GSSAPI allowlist entry to fail closed: %+v", cfg)
+		}
+	}
+
+	// 2. ESMTP MAIL FROM params (SIZE=, BODY=, trailing garbage), RCPT trailing garbage,
+	//    re-AUTH rejection, AUTH failure logging, and DATA line-too-long logging.
+	t.Run("params_reauth_and_logging", func(t *testing.T) {
+		var logMu sync.Mutex
+		var logBuf bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&lockedBuffer{mu: &logMu, buf: &logBuf}, nil))
+		handler := &captureHandler{}
+		acc := &fakeGSSAcceptor{principal: "alice@CORP.TEST", realm: "CORP.TEST"}
+		port := startTestServer(t, server.Config{
+			Hostname:        "mail.example.test",
+			TLSMode:         server.TLSOptional,
+			Handler:         handler,
+			MaxMessageBytes: 128 << 10,
+			Logger:          logger,
+			Auth: server.AuthPolicy{
+				GSSAPI:                &server.GSSAPIConfig{Acceptor: acc},
+				AllowGSSAPIWithoutTLS: true,
+			},
+		})
+
+		conn, err := net.DialTimeout("tcp", "127.0.0.1:"+itoa(port), 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		br := bufio.NewReader(conn)
+		readResp := func() string {
+			line, rErr := br.ReadString('\n')
+			if rErr != nil {
+				t.Fatalf("read response: %v", rErr)
+			}
+			return line
+		}
+		readEHLO := func() {
+			for {
+				line := readResp()
+				if len(line) >= 4 && line[3] == ' ' {
+					return
+				}
+			}
+		}
+
+		_ = readResp() // 220
+		_, _ = io.WriteString(conn, "EHLO client.example.test\r\n")
+		readEHLO()
+
+		// Trigger an AUTH failure and verify structured logging.
+		_, _ = io.WriteString(conn, "AUTH GSSAPI "+base64.StdEncoding.EncodeToString([]byte("secret-token"))+"\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "535") {
+			t.Fatalf("expected 535 for failed GSSAPI auth, got %q", resp)
+		}
+
+		// Complete valid GSSAPI auth.
+		_, _ = io.WriteString(conn, "AUTH GSSAPI "+base64.StdEncoding.EncodeToString([]byte("AP-REQ"))+"\r\n")
+		_ = readResp() // 334
+		_, _ = io.WriteString(conn, base64.StdEncoding.EncodeToString([]byte("SASL-OK"))+"\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "235") {
+			t.Fatalf("expected 235 after GSSAPI auth, got %q", resp)
+		}
+
+		// Re-AUTH on already authenticated session -> 503.
+		_, _ = io.WriteString(conn, "AUTH GSSAPI =\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "503") {
+			t.Fatalf("expected 503 for re-AUTH, got %q", resp)
+		}
+
+		// MAIL FROM with SIZE > MaxMessageBytes -> 552.
+		_, _ = io.WriteString(conn, "MAIL FROM:<a@example.test> SIZE=200000\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "552") {
+			t.Fatalf("expected 552 for oversized SIZE=, got %q", resp)
+		}
+		// Malformed trailing garbage on MAIL FROM -> 501.
+		for _, badMail := range []string{
+			"MAIL FROM:<a@example.test><b@example.test>\r\n",
+			"MAIL FROM:<a@example.test> SIZE=notanumber\r\n",
+			"MAIL FROM:<a@example.test> BODY=BOGUS\r\n",
+			"MAIL FROM:<a@example.test> UNKNOWN=1\r\n",
+		} {
+			_, _ = io.WriteString(conn, badMail)
+			if resp := readResp(); !strings.HasPrefix(resp, "501") {
+				t.Fatalf("expected 501 for %q, got %q", badMail, resp)
+			}
+		}
+
+		// Valid SIZE= and BODY=8BITMIME -> 250.
+		_, _ = io.WriteString(conn, "MAIL FROM:<a@example.test> SIZE=128 BODY=8BITMIME\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "250") {
+			t.Fatalf("expected 250 for valid MAIL params, got %q", resp)
+		}
+		// Trailing garbage on RCPT TO -> 501.
+		_, _ = io.WriteString(conn, "RCPT TO:<bob@example.test> GARBAGE\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "501") {
+			t.Fatalf("expected 501 for RCPT trailing garbage, got %q", resp)
+		}
+		_, _ = io.WriteString(conn, "RCPT TO:<bob@example.test>\r\n")
+		_ = readResp() // 250
+		_, _ = io.WriteString(conn, "DATA\r\n")
+		_ = readResp() // 354
+		// Overlong DATA line (> 64 KiB) -> 500 and logged as rejected_line_too_long.
+		_, _ = io.WriteString(conn, strings.Repeat("x", (64<<10)+10)+"\r\n.\r\n")
+		if resp := readResp(); !strings.HasPrefix(resp, "500") {
+			t.Fatalf("expected 500 for overlong DATA line, got %q", resp)
+		}
+
+		logMu.Lock()
+		logged := logBuf.String()
+		logMu.Unlock()
+		if !strings.Contains(logged, "SMTP authentication failed") || strings.Contains(logged, "secret-token") {
+			t.Fatalf("expected sanitized auth failure log, got: %s", logged)
+		}
+		if !strings.Contains(logged, "rejected_line_too_long") {
+			t.Fatalf("expected rejected_line_too_long in structured log, got: %s", logged)
+		}
+	})
+
+	// 3. SessionTimeout clamps DATA read deadline even when ReadTimeout is much longer.
+	t.Run("session_timeout_clamps_data_read", func(t *testing.T) {
+		port := startTestServer(t, server.Config{
+			Hostname:       "mail.example.test",
+			TLSMode:        server.TLSOptional,
+			Handler:        &captureHandler{},
+			ReadTimeout:    10 * time.Second,
+			SessionTimeout: 150 * time.Millisecond,
+			Auth: server.AuthPolicy{
+				IPAllowlist: []server.IPRule{{
+					Name:     "local",
+					Prefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+				}},
+			},
+		})
+
+		conn, err := net.DialTimeout("tcp", "127.0.0.1:"+itoa(port), 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		br := bufio.NewReader(conn)
+		_, _ = br.ReadString('\n') // 220
+		_, _ = io.WriteString(conn, "HELO slow.example.test\r\n")
+		_, _ = br.ReadString('\n') // 250
+		_, _ = io.WriteString(conn, "MAIL FROM:<a@example.test>\r\n")
+		_, _ = br.ReadString('\n') // 250
+		_, _ = io.WriteString(conn, "RCPT TO:<b@example.test>\r\n")
+		_, _ = br.ReadString('\n') // 250
+		_, _ = io.WriteString(conn, "DATA\r\n")
+		_, _ = br.ReadString('\n') // 354
+
+		// Stall during DATA without sending terminator; server must close at SessionTimeout (~150ms), not ReadTimeout (10s).
+		start := time.Now()
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_, readErr := br.ReadString('\n')
+		elapsed := time.Since(start)
+		if readErr == nil || elapsed > time.Second {
+			t.Fatalf("expected DATA stall to terminate near SessionTimeout, elapsed=%v err=%v", elapsed, readErr)
+		}
+	})
+}
+
+type lockedBuffer struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
 }
 
 func itoa(n int) string {

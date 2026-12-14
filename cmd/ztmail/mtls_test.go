@@ -105,7 +105,7 @@ func TestMTLSSenderRecipientErrorsBeforeDNS(t *testing.T) {
 		{"sender@example.test", nil, true, "requires explicit/header recipients"},
 		{"<>", []string{"recipient@example.test"}, true, "non-null sender"},
 	} {
-		err := runCertificateSubmission(context.Background(), operationOptions{commandFlags: commandFlags{authMethod: "mtls-external", from: tt.from, testMail: tt.testmail}},
+		err := systemDependencies().runCertificateSubmission(context.Background(), operationOptions{commandFlags: commandFlags{authMethod: "mtls-external", from: tt.from, testMail: tt.testmail}},
 			tt.recipients, nil, nil)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Fatalf("invalid input reached DNS/credentials: %v", err)

@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 const (
@@ -26,16 +26,9 @@ func defaultSenderPath() (string, error) {
 }
 
 func defaultSenderAddress(value string) (string, error) {
-	if strings.ContainsAny(value, "\r\n\x00") {
-		return "", errors.New("default sender contains a forbidden control character")
-	}
-	value = strings.TrimSpace(value)
-	if !strings.Contains(value, "@") {
-		return "", errors.New("default sender must be a fully qualified mailbox, e.g. user@example.com")
-	}
-	address, err := rfc5322.EnvelopeAddress(value, "", false)
+	address, err := client.ValidateSenderAddress(value)
 	if err != nil {
-		return "", fmt.Errorf("default sender: %w", err)
+		return "", fmt.Errorf("default %w", err)
 	}
 	return address, nil
 }

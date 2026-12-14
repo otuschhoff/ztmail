@@ -66,14 +66,10 @@ func credentialConfig(o operationOptions) adcli.CredentialConfig {
 	}
 }
 
-func credentialOptions(o operationOptions) (kerberos.Options, error) {
-	return credentialConfig(o).Build() //nolint:wrapcheck // Preserve adcli credential-resolution error identity and diagnostics.
-}
-
 func adOptions(o operationOptions) (adclient.ADOptions, error) {
-	credentials, err := credentialOptions(o)
+	credentials, err := credentialConfig(o).Build()
 	if err != nil {
-		return adclient.ADOptions{}, err
+		return adclient.ADOptions{}, err //nolint:wrapcheck // Preserve adcli credential-resolution error identity and diagnostics.
 	}
 	return adOptionsForCredentials(o, credentials)
 }
@@ -104,10 +100,6 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 		return adclient.ADOptions{}, err //nolint:wrapcheck // Preserve adcli bootstrap, trust, and AD options diagnostics.
 	}
 	return settings, nil
-}
-
-func openAD(ctx context.Context, o operationOptions) (*adSession, error) {
-	return systemDependencies().openAD(ctx, o)
 }
 
 func (deps commandDependencies) openAD(ctx context.Context, o operationOptions) (*adSession, error) {
