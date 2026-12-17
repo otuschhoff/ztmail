@@ -572,7 +572,7 @@ func (c *Client) submit(
 	result Result,
 	backend Resolver,
 ) (Result, error) {
-	err := Deliver(ctx, Config{
+	err := mail.DeliverPrepared(ctx, Config{
 		Relay: c.options.Relay, Hello: c.options.Hostname, SPN: c.options.SPN,
 		Port: c.options.Port, TLSMode: string(c.options.TLS), Timeout: c.options.Timeout,
 		From: result.From, Test: test, Report: report,
@@ -587,5 +587,5 @@ func (c *Client) submit(
 		io.Discard,
 	)
 	result.Accepted = !test && (err == nil || errors.Is(err, mail.ErrAcceptedOutput))
-	return result, err
+	return result, err //nolint:wrapcheck // Preserve delivery sentinel errors (ErrDeliveryUncertain, ErrRelayUnavailable) unchanged.
 }

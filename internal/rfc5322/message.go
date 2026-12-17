@@ -398,7 +398,7 @@ func RewriteSender(message []byte, sender string) ([]byte, error) {
 		}
 	}
 	var out bytes.Buffer
-	out.Grow(len(message) + len(spec) + 16)
+	out.Grow(len(message) + len(spec) + len("From: <>\r\n"))
 	out.WriteString("From: <")
 	out.WriteString(spec)
 	out.WriteByte('>')

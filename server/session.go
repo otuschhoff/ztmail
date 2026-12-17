@@ -22,6 +22,7 @@ type deliveryOutcome string
 
 const (
 	smtpCodeOK                                 = 250
+	maxHeloDomainBytes                         = 255
 	outcomeAccepted            deliveryOutcome = "accepted"
 	outcomeHandlerFailed       deliveryOutcome = "handler_failed"
 	outcomeRejectedTooLarge    deliveryOutcome = "rejected_too_large"
@@ -36,7 +37,7 @@ type smtpSession struct {
 	writer        *bufio.Writer
 	peer          netip.AddrPort
 	tlsActive     bool
-	tlsState      tls.ConnectionState
+	tlsState      *tls.ConnectionState
 	helo          string
 	identity      Identity
 	mtlsPending   *Identity
@@ -50,14 +51,40 @@ type smtpSession struct {
 func (s *Server) serveConn(parentCtx context.Context, rawConn net.Conn) {
 	ctx, cancel := context.WithTimeout(parentCtx, s.sessionTimeout)
 	defer cancel()
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = rawConn.SetDeadline(time.Now())
+	})
+	defer stopCancel()
+
+	reader, _ := s.readerPool.Get().(*bufio.Reader)
+	if reader == nil {
+		reader = bufio.NewReaderSize(rawConn, maxCommandLineBytes)
+	} else {
+		reader.Reset(rawConn)
+	}
+	defer func() {
+		reader.Reset(nil)
+		s.readerPool.Put(reader)
+	}()
+
+	writer, _ := s.writerPool.Get().(*bufio.Writer)
+	if writer == nil {
+		writer = bufio.NewWriterSize(rawConn, defaultWriteBufBytes)
+	} else {
+		writer.Reset(rawConn)
+	}
+	defer func() {
+		writer.Reset(nil)
+		s.writerPool.Put(writer)
+	}()
 
 	peer, _ := netip.ParseAddrPort(rawConn.RemoteAddr().String())
 	sess := &smtpSession{
 		ctx:    ctx,
 		server: s,
 		conn:   rawConn,
-		reader: bufio.NewReaderSize(rawConn, maxCommandLineBytes),
-		writer: bufio.NewWriterSize(rawConn, defaultWriteBufBytes),
+		reader: reader,
+		writer: writer,
 		peer:   peer,
 	}
 	if s.tlsMode == TLSImplicit {
@@ -94,7 +121,8 @@ func (s *smtpSession) upgradeTLS() error {
 	s.reader.Reset(tlsConn)
 	s.writer.Reset(tlsConn)
 	s.tlsActive = true
-	s.tlsState = tlsConn.ConnectionState()
+	state := tlsConn.ConnectionState()
+	s.tlsState = &state
 	s.helo = ""
 	s.resetTransaction()
 	s.identity = Identity{}
@@ -110,8 +138,7 @@ func (s *smtpSession) evaluateAmbientAuth() {
 	}
 	if id, rule, ok := s.server.ipMatcher.match(s.peer, s.tlsActive); ok {
 		if s.tlsActive {
-			cp := s.tlsState
-			id.TLS = &cp
+			id.TLS = s.tlsState
 		}
 		s.identity = id
 		s.matchedIPRule = rule
@@ -119,7 +146,7 @@ func (s *smtpSession) evaluateAmbientAuth() {
 }
 
 func (s *smtpSession) tryMTLSAmbientAuth() bool {
-	if !s.tlsActive || s.server.mtls == nil || len(s.tlsState.PeerCertificates) == 0 {
+	if !s.tlsActive || s.tlsState == nil || s.server.mtls == nil || len(s.tlsState.PeerCertificates) == 0 {
 		return false
 	}
 	id, err := s.server.mtls.verify(s.tlsState, s.peer, time.Now())
@@ -183,11 +210,25 @@ func (s *smtpSession) dispatchCommand(verb, arg string) (bool, error) {
 	}
 }
 
-func (s *smtpSession) handleEHLO(arg string) error {
-	if strings.TrimSpace(arg) == "" {
-		return s.writeLine("501 5.5.4 EHLO requires domain address")
+func validHeloDomain(arg string) (string, bool) {
+	domain := strings.TrimSpace(arg)
+	if domain == "" || len(domain) > maxHeloDomainBytes {
+		return "", false
 	}
-	s.helo = strings.TrimSpace(arg)
+	for i := range len(domain) {
+		if domain[i] <= ' ' || domain[i] >= 0x7f {
+			return "", false
+		}
+	}
+	return domain, true
+}
+
+func (s *smtpSession) handleEHLO(arg string) error {
+	domain, ok := validHeloDomain(arg)
+	if !ok {
+		return s.writeLine("501 5.5.4 Invalid EHLO domain address")
+	}
+	s.helo = domain
 	s.resetTransaction()
 	caps := []string{
 		fmt.Sprintf("SIZE %d", s.server.maxMessageBytes),
@@ -217,10 +258,11 @@ func (s *smtpSession) advertisedAuthMechs() []string {
 }
 
 func (s *smtpSession) handleHELO(arg string) error {
-	if strings.TrimSpace(arg) == "" {
-		return s.writeLine("501 5.5.4 HELO requires domain address")
+	domain, ok := validHeloDomain(arg)
+	if !ok {
+		return s.writeLine("501 5.5.4 Invalid HELO domain address")
 	}
-	s.helo = strings.TrimSpace(arg)
+	s.helo = domain
 	s.resetTransaction()
 	return s.writeLine(fmt.Sprintf("250 %s", s.server.hostname))
 }
@@ -281,10 +323,11 @@ func (s *smtpSession) handleAuthExternal(initialArg string) error {
 		s.logAuthFailure(AuthMTLSExternal, "missing_client_certificate")
 		return s.writeLine("535 5.7.8 Valid TLS client certificate required for AUTH EXTERNAL")
 	}
-	authzid, err := s.readExternalAuthzid(initialArg)
+	raw, err := s.readInitialAuthToken(initialArg)
 	if err != nil {
 		return err
 	}
+	authzid := strings.TrimSpace(string(raw))
 	if authzid != "" && !strings.EqualFold(authzid, candidate.Principal) {
 		s.logAuthFailure(AuthMTLSExternal, "authzid_mismatch")
 		return s.writeLine("535 5.7.8 Authorization identity does not match client certificate")
@@ -295,17 +338,6 @@ func (s *smtpSession) handleAuthExternal(initialArg string) error {
 	s.mtlsPending = nil
 	s.matchedIPRule = nil
 	return s.writeLine("235 2.7.0 Authentication successful")
-}
-
-func (s *smtpSession) readExternalAuthzid(initialArg string) (string, error) {
-	if initialArg == "=" {
-		return "", nil
-	}
-	raw, err := s.readInitialAuthToken(initialArg)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(raw)), nil
 }
 
 func (s *smtpSession) handleMAIL(arg string) error {

@@ -8,15 +8,14 @@ import (
 )
 
 func smtpLogger(o options) *slog.Logger {
-	logger := o.logger
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
+	if o.logger == nil {
+		return slog.New(slog.DiscardHandler)
 	}
 	method := o.auth
 	if method == "" {
 		method = AuthGSSAPI
 	}
-	return logger.With(
+	return o.logger.With(
 		slog.String("component", "smtp"),
 		slog.String("relay", o.relay),
 		slog.Int("port", o.port),
@@ -27,6 +26,9 @@ func smtpLogger(o options) *slog.Logger {
 }
 
 func logSMTPOutcome(ctx context.Context, logger *slog.Logger, started time.Time, probe, accepted bool, err error) {
+	if logger == nil {
+		return
+	}
 	level, outcome := slog.LevelInfo, "completed"
 	switch {
 	case errors.Is(err, ErrDeliveryUncertain):

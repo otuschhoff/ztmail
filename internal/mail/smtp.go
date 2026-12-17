@@ -624,6 +624,8 @@ func certificateLifetime(notAfter, now time.Time) string {
 	return "+<1 minute"
 }
 
+const relayFallbackAttemptLimit = 750 * time.Millisecond
+
 func dialRelay(ctx context.Context, o options, backend Resolver) (net.Conn, error) {
 	dial := o.dial
 	if dial == nil {
@@ -632,8 +634,6 @@ func dialRelay(ctx context.Context, o options, backend Resolver) (net.Conn, erro
 	}
 	return dialRelayWithDialer(ctx, o, backend, dial)
 }
-
-const relayFallbackAttemptLimit = 750 * time.Millisecond
 
 func dialRelayWithDialer(ctx context.Context, o options, backend Resolver, dial func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
 	if outputErr := CheckOutput(nil, o.report, false); outputErr != nil {
@@ -704,7 +704,12 @@ func dialRelayAttempt(ctx context.Context, o options, address netip.Addr, remain
 		o.report.Step("SMTP TCP connection", err, "")
 	}
 	if outputErr := CheckOutput(nil, o.report, false); outputErr != nil {
-		closeErr := closeRejectedRelay(conn)
+		var closeErr error
+		if conn != nil {
+			if cErr := conn.Close(); cErr != nil {
+				closeErr = fmt.Errorf("close rejected relay connection: %w", cErr)
+			}
+		}
 		return nil, true, errors.Join(outputErr, err, errors.Join(failures...), closeErr)
 	}
 	return conn, false, err
@@ -715,6 +720,9 @@ func relayAttemptContext(ctx context.Context, remaining int) (context.Context, c
 	deadline, hasDeadline := ctx.Deadline()
 	if hasDeadline {
 		share := time.Until(deadline) / time.Duration(remaining)
+		if share <= 0 {
+			return context.WithTimeout(ctx, 0)
+		}
 		if remaining == 1 {
 			limit = share
 		} else {
@@ -726,16 +734,6 @@ func relayAttemptContext(ctx context.Context, remaining int) (context.Context, c
 		return context.WithTimeout(ctx, limit)
 	}
 	return ctx, func() {}
-}
-
-func closeRejectedRelay(conn net.Conn) error {
-	if conn == nil {
-		return nil
-	}
-	if err := conn.Close(); err != nil {
-		return fmt.Errorf("close rejected relay connection: %w", err)
-	}
-	return nil
 }
 
 var _ smtp.Auth = (*gssAuth)(nil)

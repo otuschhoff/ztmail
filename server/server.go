@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"crypto/tls"
@@ -10,6 +11,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/otuschhoff/adbind/ad/adtls"
@@ -37,6 +39,7 @@ const (
 	defaultWriteTimeout    = 30 * time.Second
 	defaultSessionTimeout  = 5 * time.Minute
 	rejectWriteTimeout     = 100 * time.Millisecond
+	maxRejectWorkers       = 16
 	maxCommandLineBytes    = 32 << 10
 	maxDataLineBytes       = 64 << 10
 	defaultWriteBufBytes   = 512
@@ -92,12 +95,15 @@ type Server struct {
 	sessionTimeout        time.Duration
 	logger                *slog.Logger
 
-	sem       chan struct{}
-	mu        sync.Mutex
-	listeners map[net.Listener]struct{}
-	conns     map[net.Conn]struct{}
-	closing   bool
-	wg        sync.WaitGroup
+	sem        chan struct{}
+	rejectSem  chan struct{}
+	readerPool sync.Pool
+	writerPool sync.Pool
+	mu         sync.Mutex
+	listeners  map[net.Listener]struct{}
+	conns      map[net.Conn]struct{}
+	closing    atomic.Bool
+	wg         sync.WaitGroup
 }
 
 // New validates cfg without performing network I/O and returns a ready [Server].
@@ -146,8 +152,15 @@ func New(cfg Config) (*Server, error) {
 		sessionTimeout:        limits.sessionTimeout,
 		logger:                cfg.Logger,
 		sem:                   make(chan struct{}, limits.maxConnections),
-		listeners:             make(map[net.Listener]struct{}),
-		conns:                 make(map[net.Conn]struct{}),
+		rejectSem:             make(chan struct{}, maxRejectWorkers),
+		readerPool: sync.Pool{
+			New: func() any { return bufio.NewReaderSize(nil, maxCommandLineBytes) },
+		},
+		writerPool: sync.Pool{
+			New: func() any { return bufio.NewWriterSize(nil, defaultWriteBufBytes) },
+		},
+		listeners: make(map[net.Listener]struct{}),
+		conns:     make(map[net.Conn]struct{}),
 	}, nil
 }
 
@@ -258,6 +271,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	if ctx == nil {
 		return errors.New("context is required")
 	}
+	if ln == nil {
+		return errors.New("listener is required")
+	}
 	if !s.trackListener(ln) {
 		_ = ln.Close()
 		return errors.New("SMTP server is shutting down")
@@ -277,7 +293,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
-			if ctx.Err() != nil || s.isClosing() {
+			if ctx.Err() != nil || s.closing.Load() {
 				return nil
 			}
 			return fmt.Errorf("accept SMTP connection: %w", err)
@@ -295,9 +311,19 @@ func (s *Server) dispatchConn(ctx context.Context, conn net.Conn) {
 				slog.String("peer", conn.RemoteAddr().String()),
 			)
 		}
-		_ = conn.SetWriteDeadline(time.Now().Add(rejectWriteTimeout))
-		_, _ = conn.Write([]byte("421 4.7.0 Too many concurrent connections\r\n"))
-		_ = conn.Close()
+		select {
+		case s.rejectSem <- struct{}{}:
+			s.wg.Add(1)
+			go func() {
+				defer s.wg.Done()
+				defer func() { <-s.rejectSem }()
+				_ = conn.SetWriteDeadline(time.Now().Add(rejectWriteTimeout))
+				_, _ = conn.Write([]byte("421 4.7.0 Too many concurrent connections\r\n"))
+				_ = conn.Close()
+			}()
+		default:
+			_ = conn.Close()
+		}
 		return
 	}
 	if !s.trackConn(conn) {
@@ -321,7 +347,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		return errors.New("context is required")
 	}
 	s.mu.Lock()
-	s.closing = true
+	s.closing.Store(true)
 	for ln := range s.listeners {
 		_ = ln.Close()
 	}
@@ -349,7 +375,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 func (s *Server) trackListener(ln net.Listener) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closing {
+	if s.closing.Load() {
 		return false
 	}
 	s.listeners[ln] = struct{}{}
@@ -366,7 +392,7 @@ func (s *Server) untrackListener(ln net.Listener) {
 func (s *Server) trackConn(c net.Conn) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closing {
+	if s.closing.Load() {
 		return false
 	}
 	s.conns[c] = struct{}{}
@@ -378,11 +404,4 @@ func (s *Server) untrackConn(c net.Conn) {
 	delete(s.conns, c)
 	s.mu.Unlock()
 	_ = c.Close()
-}
-
-func (s *Server) isClosing() bool {
-	s.mu.Lock()
-	closing := s.closing
-	s.mu.Unlock()
-	return closing
 }

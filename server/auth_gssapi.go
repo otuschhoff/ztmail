@@ -141,11 +141,7 @@ func (s *smtpSession) handleAuthGSSAPI(initialArg string) error {
 	if !s.tlsActive && !s.server.allowGSSAPIWithoutTLS {
 		return s.writeLine("538 5.7.11 Encryption required for requested authentication mechanism")
 	}
-	var tlsState *tls.ConnectionState
-	if s.tlsActive {
-		cp := s.tlsState
-		tlsState = &cp
-	}
+	tlsState := s.tlsState
 	gss, err := s.server.gssapi.acceptor.NewSession(s.ctx, tlsState)
 	if err != nil {
 		s.logAuthFailure(AuthGSSAPI, "new_session_failed")

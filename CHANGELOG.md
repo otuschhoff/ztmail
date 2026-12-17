@@ -5,6 +5,30 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-17
+
+### Security
+
+- Reject empty, overlong (`> 255` bytes), whitespace, or control-character
+  `EHLO`/`HELO` domains in `server/` (`501 5.5.4`), and fail closed on
+  `(*server.Server).Serve(ctx, nil)`.
+- Guard `Deliver` / `DeliverPrepared` against nil `context.Context` and negative
+  `Timeout` values, and short-circuit `relayAttemptContext` when the remaining
+  deadline budget is exhausted.
+
+### Changed
+
+- Pool per-session `bufio.Reader` (`32 KiB`) and `bufio.Writer` (`512 B`)
+  buffers on `server.Server` via `sync.Pool`, store `*tls.ConnectionState` once
+  per upgraded session, switch `closing` to `atomic.Bool`, offload `421`
+  saturation rejections to bounded workers (`maxRejectWorkers = 16`) so
+  `Accept()` never stalls on slow peers, and wake idle sessions immediately on
+  `Serve(ctx)` cancellation via `context.AfterFunc`.
+- Skip redundant per-send `PrepareAuthentication` certificate/trust cloning in
+  `client.Client.Send` via `internal/mail.DeliverPrepared`, avoid `.With(...)`
+  allocations in `smtpLogger` when `Logger == nil`, and remove redundant small
+  wrappers (`readExternalAuthzid`, `closeRejectedRelay`).
+
 ## [0.6.3] - 2026-12-17
 
 ### Security

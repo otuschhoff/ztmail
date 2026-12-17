@@ -860,6 +860,73 @@ func TestServerReviewFixes(t *testing.T) {
 			t.Fatalf("expected DATA stall to terminate near SessionTimeout, elapsed=%v err=%v", elapsed, readErr)
 		}
 	})
+
+	// 4. Serve(ctx, nil) fails closed, EHLO/HELO rejects control chars/spaces/overlong domains,
+	//    and Serve(ctx) cancellation wakes blocked idle sessions immediately.
+	t.Run("serve_nil_helo_validation_and_cancel", func(t *testing.T) {
+		srv, err := server.New(server.Config{
+			Hostname:    "mail.example.test",
+			TLSMode:     server.TLSOptional,
+			Handler:     &captureHandler{},
+			ReadTimeout: 10 * time.Second,
+			Auth: server.AuthPolicy{
+				IPAllowlist: []server.IPRule{{
+					Name:     "local",
+					Prefixes: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+				}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if serveErr := srv.Serve(t.Context(), nil); serveErr == nil {
+			t.Fatal("expected Serve(ctx, nil) to fail closed")
+		}
+
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		serveCtx, cancelServe := context.WithCancel(t.Context())
+		serveDone := make(chan error, 1)
+		go func() { serveDone <- srv.Serve(serveCtx, ln) }()
+		defer func() {
+			cancelServe()
+			_ = srv.Shutdown(context.Background())
+			if serveErr := <-serveDone; serveErr != nil {
+				t.Errorf("Serve returned unexpected error: %v", serveErr)
+			}
+		}()
+
+		conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		br := bufio.NewReader(conn)
+		_, _ = br.ReadString('\n') // 220
+
+		for _, badHelo := range []string{
+			"EHLO bad host\r\n",
+			"HELO bad\x00host\r\n",
+			"EHLO " + strings.Repeat("a", 256) + "\r\n",
+		} {
+			_, _ = io.WriteString(conn, badHelo)
+			if resp, rErr := br.ReadString('\n'); rErr != nil || !strings.HasPrefix(resp, "501") {
+				t.Fatalf("expected 501 for %q, got (%q, %v)", badHelo, resp, rErr)
+			}
+		}
+
+		// Cancel Serve context while session is idle in readLine (ReadTimeout is 10s).
+		start := time.Now()
+		cancelServe()
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		resp, readErr := br.ReadString('\n')
+		elapsed := time.Since(start)
+		if (readErr == nil && !strings.HasPrefix(resp, "421")) || elapsed > time.Second {
+			t.Fatalf("expected Serve cancellation to interrupt idle session quickly, elapsed=%v resp=%q err=%v", elapsed, resp, readErr)
+		}
+	})
 }
 
 type lockedBuffer struct {

@@ -13,9 +13,10 @@ import (
 )
 
 const (
-	tlsRequired = "required"
-	tlsImplicit = "implicit"
-	tlsOff      = "off"
+	tlsRequired        = "required"
+	tlsImplicit        = "implicit"
+	tlsOff             = "off"
+	defaultDeliverTime = time.Minute
 )
 
 // Config selects relay, authentication, TLS trust and diagnostic behavior for
@@ -72,6 +73,15 @@ func Deliver(
 	backend Resolver,
 	log io.Writer,
 ) error {
+	if ctx == nil {
+		return errors.New("context is required")
+	}
+	if c.Timeout < 0 {
+		return errors.New("timeout must be positive")
+	}
+	if c.Timeout == 0 {
+		c.Timeout = defaultDeliverTime
+	}
 	if c.TestMail && (c.Test || c.Report == nil) {
 		return errors.New("testmail requires a report and cannot be combined with no-email test mode")
 	}
@@ -80,6 +90,43 @@ func Deliver(
 	if err != nil {
 		return err
 	}
+	return deliverConfig(ctx, c, recipients, message, backend, log)
+}
+
+// DeliverPrepared submits a message using a Config whose authentication and
+// trust settings were already validated and defensively copied by
+// [PrepareAuthentication] (for example, by client.New).
+func DeliverPrepared(
+	ctx context.Context,
+	c Config,
+	recipients []string,
+	message []byte,
+	backend Resolver,
+	log io.Writer,
+) error {
+	if ctx == nil {
+		return errors.New("context is required")
+	}
+	if c.Timeout < 0 {
+		return errors.New("timeout must be positive")
+	}
+	if c.Timeout == 0 {
+		c.Timeout = defaultDeliverTime
+	}
+	if c.TestMail && (c.Test || c.Report == nil) {
+		return errors.New("testmail requires a report and cannot be combined with no-email test mode")
+	}
+	return deliverConfig(ctx, c, recipients, message, backend, log)
+}
+
+func deliverConfig(
+	ctx context.Context,
+	c Config,
+	recipients []string,
+	message []byte,
+	backend Resolver,
+	log io.Writer,
+) error {
 	return deliver(ctx, options{
 		relay: c.Relay, hello: c.Hello, spn: c.SPN, from: c.From,
 		tlsMode: c.TLSMode, port: c.Port, timeout: c.Timeout, testMode: c.Test, testMail: c.TestMail,

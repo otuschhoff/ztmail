@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
@@ -196,5 +197,17 @@ func TestLibraryConstructorRejectsTypedNilSigners(t *testing.T) {
 				t.Fatal("invalid construction closed borrowed AD")
 			}
 		})
+	}
+}
+
+func TestDeliverRejectsNilContextAndNegativeTimeout(t *testing.T) {
+	t.Parallel()
+
+	var nilCtx context.Context
+	if err := Deliver(nilCtx, Config{TLSMode: string(TLSOff)}, nil, nil, nil, nil); err == nil {
+		t.Fatal("expected Deliver(nil, ...) to fail closed")
+	}
+	if err := Deliver(t.Context(), Config{TLSMode: string(TLSOff), Timeout: -time.Second}, nil, nil, nil, nil); err == nil {
+		t.Fatal("expected Deliver with negative Timeout to fail closed")
 	}
 }

@@ -55,7 +55,7 @@ func compileMTLS(cfg *MTLSConfig) (*mtlsAuthenticator, error) {
 	}, nil
 }
 
-func (a *mtlsAuthenticator) verify(state tls.ConnectionState, peer netip.AddrPort, now time.Time) (Identity, error) {
+func (a *mtlsAuthenticator) verify(state *tls.ConnectionState, peer netip.AddrPort, now time.Time) (Identity, error) {
 	if _, err := a.trust.VerifyClient(state.PeerCertificates, now, adtls.ClientVerifyOptions{
 		SkipEKUCheck: a.skipEKU,
 	}); err != nil {
@@ -66,12 +66,11 @@ func (a *mtlsAuthenticator) verify(state tls.ConnectionState, peer netip.AddrPor
 	if err != nil {
 		return Identity{}, fmt.Errorf("extract client certificate principal: %w", err)
 	}
-	stateCopy := state
 	return Identity{
 		Method:     AuthMTLS,
 		Principal:  principal,
 		PeerAddr:   peer,
-		TLS:        &stateCopy,
+		TLS:        state,
 		ClientCert: adtls.DescribeCertificate(leaf),
 	}, nil
 }
