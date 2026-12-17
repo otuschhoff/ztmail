@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -38,7 +39,7 @@ func (r *TestReport) EnableDebug() {
 
 // Trace records completed SDK trace events and their local completion times.
 func (r *TestReport) Trace(_ context.Context, event observe.TraceEvent) {
-	if event.Phase != observe.TraceCompleted {
+	if r == nil || event.Phase != observe.TraceCompleted {
 		return
 	}
 	r.mu.Lock()
@@ -50,6 +51,9 @@ func (r *TestReport) Trace(_ context.Context, event observe.TraceEvent) {
 // Inventory retains copied discovery endpoints and addresses so the SDK may
 // reuse its callback slices after this call returns.
 func (r *TestReport) Inventory(event discovery.InventoryEvent) {
+	if r == nil {
+		return
+	}
 	// SDK callback slices belong to the invocation, not to the report.
 	event = event.Clone()
 	r.mu.Lock()
@@ -65,14 +69,16 @@ func appendDCAddresses(endpoint *discovery.Endpoint, addresses []netip.Addr) {
 	}
 }
 
+func noopMeasure() {}
+
 // Measure returns a callback to record elapsed time when a step ends.
 // Credential prompt durations are retained even when debug timing is disabled.
 func (r *TestReport) Measure(step string) func() {
+	if r == nil || (!r.debug && step != "Credential prompt") {
+		return noopMeasure
+	}
 	started := time.Now()
 	return func() {
-		if r == nil {
-			return
-		}
 		duration := time.Since(started)
 		if step == "Credential prompt" {
 			r.mu.Lock()
@@ -83,18 +89,10 @@ func (r *TestReport) Measure(step string) func() {
 			return
 		}
 		r.Trace(context.Background(), observe.TraceEvent{
-			Kind:  observe.OperationTrace,
-			Phase: observe.TraceCompleted, Operation: step, Duration: duration,
-			Scope: observe.Scope{
-				ID:       0,
-				ParentID: 0,
-			},
-			Protocol:  "",
-			Server:    "",
-			Address:   "",
-			Transport: "",
-			Outcome:   "",
-			Response:  false,
+			Kind:      observe.OperationTrace,
+			Phase:     observe.TraceCompleted,
+			Operation: step,
+			Duration:  duration,
 		})
 	}
 }
@@ -118,15 +116,12 @@ func (r *TestReport) dcObservationTable() reportTable {
 			"Avg response",
 			"Replies",
 		},
-		rows:           nil,
-		configs:        nil,
-		currentDateUTC: "",
 	}
 	seen := r.observedDCEndpoints()
-	keys := sortedEndpointKeys(seen)
+	keys := slices.Sorted(maps.Keys(seen))
 	for _, key := range keys {
 		endpoint := seen[key]
-		for _, protocol := range []string{"ldap", reportProtocolKerberos} {
+		for _, protocol := range [...]string{"ldap", reportProtocolKerberos} {
 			if protocol == reportProtocolKerberos && strings.EqualFold(r.values[reportCredentialSource], "sspi") {
 				continue
 			}
@@ -136,7 +131,7 @@ func (r *TestReport) dcObservationTable() reportTable {
 		}
 	}
 	dnsEndpoints := r.observedDNSEndpoints(seen, keys)
-	for _, key := range sortedEndpointKeys(dnsEndpoints) {
+	for _, key := range slices.Sorted(maps.Keys(dnsEndpoints)) {
 		if row := r.dcObservationRow(key, reportProtocolDNS, dnsEndpoints[key]); row != nil {
 			dcs.rows = append(dcs.rows, row)
 		}
@@ -153,26 +148,14 @@ func (r *TestReport) observedDCEndpoints() map[string]discovery.Endpoint {
 	// availability. Match identities against all historical addresses without
 	// selecting generation or health metadata; owned raw events preserve both.
 	for _, event := range r.inventory {
-		for _, group := range [][]discovery.Endpoint{event.Advertised, event.Current.Candidates, event.Retired} {
+		for _, group := range [...][]discovery.Endpoint{event.Advertised, event.Current.Candidates, event.Retired} {
 			for _, endpoint := range group {
 				key := endpoint.Address()
 				previous, ok := seen[key]
 				if !ok {
 					previous = discovery.Endpoint{
-						FQDN: endpoint.FQDN, Port: endpoint.Port,
-						Addresses: nil,
-						Role:      0,
-						Priority:  0,
-						Weight:    0,
-						LocalSite: false,
-						Health: discovery.EndpointHealth{
-							Status:     "",
-							Reason:     "",
-							Generation: 0,
-							Revision:   0,
-							At:         time.Time{},
-							NextProbe:  time.Time{},
-						},
+						FQDN: endpoint.FQDN,
+						Port: endpoint.Port,
 					}
 				}
 				appendDCAddresses(&previous, endpoint.Addresses)
@@ -181,15 +164,6 @@ func (r *TestReport) observedDCEndpoints() map[string]discovery.Endpoint {
 		}
 	}
 	return seen
-}
-
-func sortedEndpointKeys(endpoints map[string]discovery.Endpoint) []string {
-	keys := make([]string, 0, len(endpoints))
-	for key := range endpoints {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func (r *TestReport) observedDNSEndpoints(seen map[string]discovery.Endpoint, keys []string) map[string]discovery.Endpoint {

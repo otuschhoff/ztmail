@@ -40,8 +40,6 @@ func (r *TestReport) jsonSnapshotTables(tables reportTables) ([]byte, error) {
 			"TLS-only mode has no SMTP AUTH confirmation; certificate presentation is not relay " +
 				"authorization or DATA acceptance.",
 		},
-
-		Tables: nil,
 	}
 	appendTable := func(id, title string, source reportTable) {
 		snapshot.Tables = append(snapshot.Tables, jsonReportTableFrom(id, title, source))
@@ -87,8 +85,9 @@ func reportCellString(cell any) string {
 
 func jsonReportTableFrom(id, title string, source reportTable) jsonReportTable {
 	result := jsonReportTable{
-		ID: id, Title: title, Rows: make([][]string, len(source.rows)),
-		Columns: nil,
+		ID:    id,
+		Title: title,
+		Rows:  make([][]string, len(source.rows)),
 	}
 	if source.header == nil {
 		result.Columns = []string{"Key", "Value"}

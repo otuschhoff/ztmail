@@ -582,6 +582,11 @@ func sendSMTPData(ctx context.Context, c *smtp.Client, from string, recipients [
 }
 
 func tlsTransportSummary(state tls.ConnectionState, now time.Time) string {
+	strength, _ := overallTLSStrength(state)
+	return formatTLSTransportSummary(state, now, strength)
+}
+
+func formatTLSTransportSummary(state tls.ConnectionState, now time.Time, strength int) string {
 	cn, expiry := "CN unavailable", "expiry unavailable"
 	if len(state.PeerCertificates) > 0 {
 		cert := state.PeerCertificates[0]
@@ -590,7 +595,6 @@ func tlsTransportSummary(state tls.ConnectionState, now time.Time) string {
 		}
 		expiry = certificateLifetime(cert.NotAfter, now)
 	}
-	strength, _ := overallTLSStrength(state)
 	rating := "strength unavailable"
 	if strength > 0 {
 		rating = fmt.Sprintf("~%dbit", strength)

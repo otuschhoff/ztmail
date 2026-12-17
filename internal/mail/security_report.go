@@ -78,10 +78,8 @@ func enctypeStrength(value kerberos.EnctypeMetadata) (int, string) {
 	case kerberos.EnctypeStrengthLegacy:
 		return 0, "Legacy / not rated"
 	case kerberos.EnctypeStrengthUnknown:
-		return 0, fmt.Sprintf("Unavailable (unsupported enctype %d)", value.ID.Value)
-	default:
-		return 0, fmt.Sprintf("Unavailable (unsupported enctype %d)", value.ID.Value)
 	}
+	return 0, fmt.Sprintf("Unavailable (unsupported enctype %d)", value.ID.Value)
 }
 
 func (r *TestReport) cryptoTable() reportTable {
@@ -233,6 +231,8 @@ func relativeValidityDuration(duration time.Duration) string {
 	return fmt.Sprintf("%d %s", count, unit)
 }
 
+const validityDateOnlyThreshold = 48 * time.Hour
+
 func validityTime(field kerberos.MetadataField[time.Time], now time.Time) string {
 	if !field.Available {
 		return metadataValue(field)
@@ -242,7 +242,7 @@ func validityTime(field kerberos.MetadataField[time.Time], now time.Time) string
 	}
 	layout := "2006-01-02 15:04"
 	distance := field.Value.Sub(now)
-	if distance > 48*time.Hour || distance < -48*time.Hour {
+	if distance > validityDateOnlyThreshold || distance < -validityDateOnlyThreshold {
 		layout = "2006-01-02"
 	}
 	return field.Value.UTC().Format(layout)

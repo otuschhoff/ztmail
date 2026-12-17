@@ -136,6 +136,9 @@ func (r *TestReport) RecoverIssues(start, end int) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if start < 0 || end <= start || end > len(r.rows) {
+		return
+	}
 	length := len(r.rows) - (end - start)
 	copy(r.rows[start:], r.rows[end:])
 	clear(r.rows[length:])
@@ -192,6 +195,9 @@ func (r *TestReport) Step(step string, err error, detail string) {
 // Operation handles SDK operation observations, omitting routine DNS operations
 // from nonverbose output in favor of DNS summaries.
 func (r *TestReport) Operation(_ context.Context, event observe.Event) {
+	if r == nil {
+		return
+	}
 	if !r.verbose && (strings.HasPrefix(event.Operation, "dns.") || strings.HasPrefix(event.Operation, "addns.")) {
 		return
 	}
@@ -201,6 +207,9 @@ func (r *TestReport) Operation(_ context.Context, event observe.Event) {
 // Exchange counts observed SDK exchanges and reports endpoint evidence.
 // An exchange result is not proof of successful authentication.
 func (r *TestReport) Exchange(_ context.Context, event observe.ExchangeEvent) {
+	if r == nil {
+		return
+	}
 	r.mu.Lock()
 	r.exchanges++
 	r.mu.Unlock()
@@ -215,6 +224,9 @@ func (r *TestReport) Exchange(_ context.Context, event observe.ExchangeEvent) {
 // DNSSummary records a logical DNS lookup outcome, its winner and responders.
 // Verbose output additionally includes correlation IDs and response details.
 func (r *TestReport) DNSSummary(event dns.SummaryEvent) {
+	if r == nil {
+		return
+	}
 	status := reportStatusFailed
 	switch event.Outcome {
 	case dns.SummaryAnswered:
@@ -262,6 +274,9 @@ func dnsResponseDetails(responses []dns.SummaryResponse) string {
 // DNSDiagnostic records supplementary failure-probe evidence without replacing
 // the original DNS lookup failure.
 func (r *TestReport) DNSDiagnostic(result addns.DiagnosticResult) {
+	if r == nil {
+		return
+	}
 	detail := fmt.Sprintf("original_failure=%s", result.Failure)
 	if result.Skip != addns.DiagnosticNotSkipped {
 		detail += fmt.Sprintf(
@@ -284,6 +299,13 @@ func (r *TestReport) DNSDiagnostic(result addns.DiagnosticResult) {
 // Finish emits the final report and joins retained output failures into *err.
 // Pass a non-nil error pointer; do not call from an active report-writer callback.
 func (r *TestReport) Finish(err *error) {
+	if r == nil {
+		return
+	}
+	var fallbackErr error
+	if err == nil {
+		err = &fallbackErr
+	}
 	r.Line(
 		"INFO",
 		"Endpoint visibility",
@@ -327,7 +349,7 @@ func (r *TestReport) Finish(err *error) {
 	r.mu.Unlock()
 	drain := false
 	if snapshot != nil {
-		chunk := snapshot.render() + "\n"
+		chunk := snapshot.renderFormat(reportTerminal) + "\n"
 		r.mu.Lock()
 		drain = r.queueOutputLocked(chunk)
 		r.mu.Unlock()
@@ -383,10 +405,6 @@ func (r *TestReport) drainOutput() {
 	}
 }
 
-func (r *TestReport) render() string {
-	return r.renderFormat(reportTerminal)
-}
-
 func (r *TestReport) snapshotTime() time.Time {
 	if !r.snapshotAt.IsZero() {
 		return r.snapshotAt
@@ -437,12 +455,6 @@ func cloneReportRows(rows []tblx.Row) []tblx.Row {
 }
 
 func (r *TestReport) summaryTable() reportTable {
-	t := reportTable{
-		configs:        []reportColumnConfig{softWrappedReportColumn(reportDetailColumn, reportDetailWidth)},
-		header:         nil,
-		rows:           nil,
-		currentDateUTC: "",
-	}
 	gssapi := strings.EqualFold(r.values[reportAuthMethod], "GSSAPI")
 	keys := []string{
 		"Hostname",
@@ -453,16 +465,22 @@ func (r *TestReport) summaryTable() reportTable {
 		reportCredentialSource,
 		reportAuthMethod,
 		reportSPN,
+		"Transport security",
+		"Authentication",
+		"Total runtime",
 	}
-	keys = append(keys, "Transport security", "Authentication", "Total runtime")
 	if r.passwordPrompted {
 		keys = append(keys, "Execution runtime")
 	}
+	rows := make([]tblx.Row, 0, len(keys))
 	elapsed := r.snapshotTime().Sub(r.started)
 	for _, key := range keys {
-		t.rows = append(t.rows, tblx.Row{key, r.summaryValue(key, gssapi, elapsed)})
+		rows = append(rows, tblx.Row{key, r.summaryValue(key, gssapi, elapsed)})
 	}
-	return t
+	return reportTable{
+		configs: []reportColumnConfig{softWrappedReportColumn(reportDetailColumn, reportDetailWidth)},
+		rows:    rows,
+	}
 }
 
 func fileBackedCredentialSource(source string) bool {
@@ -476,9 +494,7 @@ func (r *TestReport) summaryValue(key string, gssapi bool, elapsed time.Duration
 	if !gssapi && (key == reportUser || key == reportSPN || key == reportCredentialSource) {
 		value = "Not applicable (certificate authentication; no Kerberos)"
 	}
-	if key == reportCredentialSource &&
-		fileBackedCredentialSource(value) &&
-		r.values["Cred source path"] != "" {
+	if key == reportCredentialSource && fileBackedCredentialSource(value) && r.values["Cred source path"] != "" {
 		value += " (" + r.values["Cred source path"] + ")"
 	}
 	if value == "" {

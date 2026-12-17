@@ -5,6 +5,26 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-17
+
+### Fixed
+
+- Add nil-receiver guards on all remaining `*mail.TestReport` methods
+  (`Operation`, `Exchange`, `DNSSummary`, `DNSDiagnostic`, `Trace`,
+  `Inventory`, and `Finish`, plus `err == nil` in `Finish`) and validate index
+  bounds in `RecoverIssues`.
+
+### Changed
+
+- Fast-path `(*mail.TestReport).Measure` with a zero-allocation no-op callback
+  when reporting/debug timing is disabled (eliminating ~10–12 closure and
+  `time.Now()` allocations per production SMTP submission).
+- Deduplicate `adtls.AssessTLSStrength` in `(*mail.TestReport).TLS` from 3× to
+  1× per handshake, pre-size `summaryTable` rows, replace `sortedEndpointKeys`
+  with `slices.Sorted(maps.Keys(...))`, remove the single-caller `render()`
+  wrapper, and trim redundant zero-value struct literals across
+  `internal/mail/`.
+
 ## [0.6.4] - 2026-12-17
 
 ### Security

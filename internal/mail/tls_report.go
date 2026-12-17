@@ -17,7 +17,16 @@ func overallTLSStrength(state tls.ConnectionState) (int, string) {
 	if len(state.PeerCertificates) == 0 || len(state.VerifiedChains) == 0 {
 		return 0, "Verified certificate chain unavailable"
 	}
-	assessment := adtls.AssessTLSStrength(state)
+	return assessTLSOverall(state, adtls.AssessTLSStrength(state))
+}
+
+func assessTLSOverall(state tls.ConnectionState, assessment adtls.TLSStrengthAssessment) (int, string) {
+	if state.Version != tls.VersionTLS12 && state.Version != tls.VersionTLS13 {
+		return 0, "TLS version unavailable or unsupported"
+	}
+	if len(state.PeerCertificates) == 0 || len(state.VerifiedChains) == 0 {
+		return 0, "Verified certificate chain unavailable"
+	}
 	return assessment.OverallBits, assessment.UnavailableReason
 }
 
@@ -71,7 +80,7 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 			equivalentStrength(assessment.VerifiedChainBits),
 		},
 	)
-	overall, reason := overallTLSStrength(state)
+	overall, reason := assessTLSOverall(state, assessment)
 	cryptoRows = append(
 		cryptoRows,
 		tblx.Row{"TLS overall strength", "Weakest observable TLS component", equivalentStrength(overall)},
@@ -86,7 +95,7 @@ func (r *TestReport) TLS(state tls.ConnectionState) {
 	r.tlsCrypto = cryptoRows
 	r.tlsValidity = validity
 	r.tlsStrength, r.tlsStrengthReason = overall, reason
-	r.values["Transport security"] = tlsTransportSummary(state, now)
+	r.values["Transport security"] = formatTLSTransportSummary(state, now, overall)
 }
 
 func tlsCertificateValidity(state tls.ConnectionState) []certificateValidity {
@@ -113,49 +122,19 @@ func (r *TestReport) tlsDetailsTable() reportTable {
 	}
 	return reportTable{
 		header: tblx.Row{reportProperty, "Details"},
-		rows:   rows, configs: []reportColumnConfig{
+		rows:   rows,
+		configs: []reportColumnConfig{
 			reportColumn(reportDetailColumn, reportDetailWidth),
 		},
-
-		currentDateUTC: "",
 	}
 }
 
 func (r *TestReport) renderTLSDetails(format reportFormat) string {
 	return r.renderTLSDetailsTables(format, reportTables{
-		tls: r.tlsDetailsTable(), authentication: r.authenticationTable(),
-		crypto: r.cryptoTable(), validity: r.validityTable(),
-
-		summary: reportTable{
-			header:         nil,
-			rows:           nil,
-			configs:        nil,
-			currentDateUTC: "",
-		},
-		issues: reportTable{
-			header:         nil,
-			rows:           nil,
-			configs:        nil,
-			currentDateUTC: "",
-		},
-		runtime: reportTable{
-			header:         nil,
-			rows:           nil,
-			configs:        nil,
-			currentDateUTC: "",
-		},
-		dcs: reportTable{
-			header:         nil,
-			rows:           nil,
-			configs:        nil,
-			currentDateUTC: "",
-		},
-		timings: reportTable{
-			header:         nil,
-			rows:           nil,
-			configs:        nil,
-			currentDateUTC: "",
-		},
+		tls:            r.tlsDetailsTable(),
+		authentication: r.authenticationTable(),
+		crypto:         r.cryptoTable(),
+		validity:       r.validityTable(),
 	})
 }
 

@@ -480,6 +480,28 @@ func TestDNSReportWithSDKQuery(t *testing.T) {
 	}
 }
 
+func TestNilReportAndRecoverIssuesBounds(t *testing.T) {
+	var nilReport *TestReport
+	nilReport.Operation(t.Context(), observe.Event{Operation: "ldap.search"})
+	nilReport.Exchange(t.Context(), observe.ExchangeEvent{Protocol: "ldap"})
+	nilReport.DNSSummary(dnsSummaryFixture())
+	nilReport.DNSDiagnostic(addns.DiagnosticResult{Skip: addns.DiagnosticDeadline})
+	nilReport.Trace(t.Context(), observe.TraceEvent{Phase: observe.TraceCompleted})
+	nilReport.Measure("SMTP EHLO")()
+	nilReport.Finish(nil)
+
+	var output bytes.Buffer
+	report := NewTestReport(&output, false)
+	report.Line("WARN", "Step", "detail")
+	report.RecoverIssues(-1, 1)
+	report.RecoverIssues(2, 1)
+	report.RecoverIssues(0, 5)
+	if got := report.IssueCheckpoint(); got != 1 {
+		t.Fatalf("out-of-bounds RecoverIssues mutated rows: got %d, want 1", got)
+	}
+	report.Finish(nil)
+}
+
 func TestSummaryTableAuthenticationAndCredentials(t *testing.T) {
 	const missing = "Not reached / unavailable"
 	const inapplicable = "Not applicable (certificate authentication; no Kerberos)"
