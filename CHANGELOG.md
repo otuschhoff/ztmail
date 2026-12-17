@@ -5,6 +5,18 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-18
+
+### Added
+
+- Add `--ldap-protection` (`gss_seal` default, or `tls`; `--ldap-ca` implies
+  `tls`) in `cmd/ztmail` to configure AD LDAP transport protection.
+
+### Changed
+
+- Upgrade `github.com/otuschhoff/adbind/ad` from `v0.65.13` to `v0.65.15` in
+  both the root library module and `cmd/ztmail`.
+
 ## [0.7.1] - 2026-12-17
 
 ### Changed

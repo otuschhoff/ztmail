@@ -3,7 +3,7 @@ module github.com/otuschhoff/ztmail/cmd/ztmail
 go 1.26.12
 
 require (
-	github.com/otuschhoff/adbind/ad v0.65.13
+	github.com/otuschhoff/adbind/ad v0.65.15
 	github.com/otuschhoff/tblx v0.7.0
 	github.com/otuschhoff/ztmail v0.6.6
 	github.com/spf13/cobra v1.10.2

@@ -3,7 +3,7 @@ module github.com/otuschhoff/ztmail
 go 1.26.12
 
 require (
-	github.com/otuschhoff/adbind/ad v0.65.13
+	github.com/otuschhoff/adbind/ad v0.65.15
 	golang.org/x/net v0.65.0
 )
 

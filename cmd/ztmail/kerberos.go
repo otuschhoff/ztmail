@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/otuschhoff/adbind/ad/adcli"
@@ -99,7 +100,37 @@ func adOptionsForCredentials(o operationOptions, credentials kerberos.Options) (
 	if err != nil {
 		return adclient.ADOptions{}, err //nolint:wrapcheck // Preserve adcli bootstrap, trust, and AD options diagnostics.
 	}
+	protection, err := resolveZTLDAPProtection(o.ldapProtection, o.ldapCA)
+	if err != nil {
+		return adclient.ADOptions{}, err
+	}
+	settings.Protection = protection
+	if protection == "gss_seal" {
+		settings.Trust = nil
+	}
 	return settings, nil
+}
+
+func resolveZTLDAPProtection(rawProtection, rawCA string) (string, error) {
+	caFile := strings.TrimSpace(rawCA)
+	protection := strings.ToLower(strings.TrimSpace(rawProtection))
+	if protection == "" {
+		if caFile != "" {
+			return "tls", nil
+		}
+		return "gss_seal", nil
+	}
+	switch protection {
+	case "gss_seal":
+		if caFile != "" {
+			return "", errors.New("--ldap-ca cannot be combined with --ldap-protection=gss_seal (use --ldap-protection=tls)")
+		}
+		return "gss_seal", nil
+	case "tls":
+		return "tls", nil
+	default:
+		return "", fmt.Errorf("unsupported --ldap-protection %q (expected gss_seal or tls)", rawProtection)
+	}
 }
 
 func (deps commandDependencies) openAD(ctx context.Context, o operationOptions) (*adSession, error) {
@@ -273,7 +304,7 @@ func openADAttempt(ctx context.Context, o operationOptions, settings adclient.AD
 			err = session.closeFailedAttempt(ctx, err)
 		}
 	}()
-	o.report.Step("AD client configuration", err, "SDK DNS, KDC discovery and verified LDAP TLS configured")
+	o.report.Step("AD client configuration", err, "SDK DNS, KDC discovery, and protected LDAP configured")
 	err = client.JoinOutput(err, nil, o.report, false)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errADNonCredentialFailure, err)

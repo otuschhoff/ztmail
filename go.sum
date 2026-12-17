@@ -16,8 +16,8 @@ github.com/jcmturner/goidentity/v6 v6.0.1 h1:VKnZd2oEIMorCTsFBnJWbExfNN7yZr3EhJA
 github.com/jcmturner/goidentity/v6 v6.0.1/go.mod h1:X1YW3bgtvwAXju7V3LCIMpY0Gbxyjn/mY9zx4tFonSg=
 github.com/jcmturner/rpc/v2 v2.0.3 h1:7FXXj8Ti1IaVFpSAziCZWNzbNuZmnvw/i6CqLNdWfZY=
 github.com/jcmturner/rpc/v2 v2.0.3/go.mod h1:VUJYCIDm3PVOEHw8sgt091/20OJjskO/YJki3ELg/Hc=
-github.com/otuschhoff/adbind/ad v0.65.13 h1:FBzOL7bEvp1/nTulS0NeqYdC5XUpCPmC0hroPHaKiys=
-github.com/otuschhoff/adbind/ad v0.65.13/go.mod h1:SGsWgl0OMK6fzlXNEW7D6EB3TtjpQ0HY5dN1/vX67HQ=
+github.com/otuschhoff/adbind/ad v0.65.15 h1:SvPfgj6tfhxbrTYwXj74cWWrRJdM39zR5GUkoq2nt5Q=
+github.com/otuschhoff/adbind/ad v0.65.15/go.mod h1:SGsWgl0OMK6fzlXNEW7D6EB3TtjpQ0HY5dN1/vX67HQ=
 github.com/otuschhoff/gokrb5/v8 v8.5.5-0.20260918125053-4ad777f79e2a h1:gge/tCgyJJ7Jq/di2OymK7n2TK0Z+bWkRNDOQrSmhnc=
 github.com/otuschhoff/gokrb5/v8 v8.5.5-0.20260918125053-4ad777f79e2a/go.mod h1:A4JXdxHouADmlVRW/WQoz68Woq/7Z6DI3TUzWZG+QPU=
 github.com/otuschhoff/gokrb5/v9 v9.7.12 h1:mhijlwDQcaojetVDIV3XrznAivGPybMtU4wW9eJ5A4Q=

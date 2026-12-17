@@ -51,7 +51,7 @@ func validateExplicitFlagConflicts(cmd *cobra.Command, o operationOptions, mode 
 	if mode != authGSSAPI {
 		for _, flag := range [...]string{
 			"cred-source", keytabFlagName, ccacheFlagName, "pkinit-cert", "pkinit-key", "pkinit-ca",
-			"principal", "realm", "spn", "password-prompt", "ldap-ca", "ldap-race-candidates",
+			"principal", "realm", "spn", "password-prompt", "ldap-ca", "ldap-protection", "ldap-race-candidates",
 			"no-ldap-race", "sendmail-path",
 		} {
 			if cmd.Flags().Changed(flag) {

@@ -39,7 +39,7 @@ type commandFlags struct {
 	domain, realm, relay, hello, spn                      string
 	auth, keytab, principal, ccache                       string
 	pkinitCert, pkinitKey, pkinitCA                       string
-	dnsProbeZone, ldapCA                                  string
+	dnsProbeZone, ldapCA, ldapProtection                  string
 	dnsServers                                            []string
 	from, fullName, tlsMode                               string
 	port                                                  int
@@ -281,7 +281,8 @@ func registerADFlags(cmd *cobra.Command, flags *commandFlags) {
 		"example.com",
 		"External zone for optional --test/--testmail DNS failure diagnostics (not probed on success)",
 	)
-	f.StringVar(&flags.ldapCA, "ldap-ca", "", "Additional trusted CA bundle for verified AD LDAP TLS")
+	f.StringVar(&flags.ldapCA, "ldap-ca", "", "Additional trusted CA bundle for verified AD LDAP TLS (implies --ldap-protection=tls)")
+	f.StringVar(&flags.ldapProtection, "ldap-protection", "", "AD LDAP protection: gss_seal (default, Kerberos/SASL) or tls")
 	f.IntVar(
 		&flags.ldapRaceCandidates,
 		"ldap-race-candidates",
