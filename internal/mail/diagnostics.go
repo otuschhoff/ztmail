@@ -528,28 +528,12 @@ func (r *TestReport) reportTables() reportTables {
 
 func (r *TestReport) debugTables() reportTables {
 	tables := reportTables{
-		runtime: r.runtimeBreakdownTable(), dcs: r.dcObservationTable(),
-		tls: r.tlsDetailsTable(), authentication: r.authenticationTable(),
-		crypto: r.cryptoTable(), validity: r.validityTable(),
-
-		summary: reportTable{
-			header:         nil,
-			rows:           nil,
-			configs:        nil,
-			currentDateUTC: "",
-		},
-		issues: reportTable{
-			header:         nil,
-			rows:           nil,
-			configs:        nil,
-			currentDateUTC: "",
-		},
-		timings: reportTable{
-			header:         nil,
-			rows:           nil,
-			configs:        nil,
-			currentDateUTC: "",
-		},
+		runtime:        r.runtimeBreakdownTable(),
+		dcs:            r.dcObservationTable(),
+		tls:            r.tlsDetailsTable(),
+		authentication: r.authenticationTable(),
+		crypto:         r.cryptoTable(),
+		validity:       r.validityTable(),
 	}
 	if r.verbose {
 		tables.timings = r.stepTimingsTable()
@@ -588,12 +572,11 @@ func (r *TestReport) renderTables(format reportFormat, tables reportTables) stri
 
 func (r *TestReport) issuesTable() reportTable {
 	t := reportTable{
-		header: tblx.Row{"Check", "Result / details"}, configs: []reportColumnConfig{
+		header: tblx.Row{"Check", "Result / details"},
+		configs: []reportColumnConfig{
 			softWrappedReportColumn(1, reportLabelWidth),
 			softWrappedReportColumn(reportDetailColumn, reportDetailWidth),
 		},
-		rows:           nil,
-		currentDateUTC: "",
 	}
 	for _, row := range r.rows {
 		if row.status != reportStatusFailed && row.status != "WARN" && row.status != "SKIP" &&

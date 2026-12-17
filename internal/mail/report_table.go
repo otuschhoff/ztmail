@@ -77,6 +77,10 @@ const (
 	reportAgeColumn    = 4
 	reportExpiryColumn = 5
 	reportDay          = 24 * time.Hour
+
+	datePrefixYear  = len("2006-")
+	datePrefixMonth = len("2006-01-")
+	datePrefixDay   = len("2006-01-02")
 )
 
 func reportColumn(number, width int) reportColumnConfig {
@@ -202,15 +206,29 @@ func (t reportTable) renderPlain() string {
 		if i > 0 && len(row) > 2 {
 			result.WriteByte('\n')
 		}
-		if t.header == nil {
-			fmt.Fprintf(&result, "%v: %v\n", row[0], row[1])
-		} else {
-			for j, cell := range row {
-				fmt.Fprintf(&result, "%v: %v\n", t.header[j], cell)
-			}
-		}
+		writePlainRow(&result, t.header, row)
 	}
 	return strings.TrimSuffix(result.String(), "\n")
+}
+
+func writePlainRow(result *strings.Builder, header, row tblx.Row) {
+	if header == nil {
+		switch len(row) {
+		case 0:
+		case 1:
+			fmt.Fprintf(result, "%v\n", row[0])
+		default:
+			fmt.Fprintf(result, "%v: %v\n", row[0], row[1])
+		}
+		return
+	}
+	for j, cell := range row {
+		if j < len(header) {
+			fmt.Fprintf(result, "%v: %v\n", header[j], cell)
+		} else {
+			fmt.Fprintf(result, "%v\n", cell)
+		}
+	}
 }
 
 func (t reportTable) writeHTMLHeader(result *strings.Builder, numeric []bool) {
@@ -219,9 +237,11 @@ func (t reportTable) writeHTMLHeader(result *strings.Builder, numeric []bool) {
 	if t.header != nil {
 		result.WriteString("<tr>")
 		for column, label := range t.header {
-			result.WriteString(`<th scope="col" style="text-align:` + columnAlignment(numeric, column) +
-				`;padding:8px;border:1px solid #d1d5db;background:#f3f4f6">` +
-				html.EscapeString(fmt.Sprint(label)) + "</th>")
+			result.WriteString(`<th scope="col" style="text-align:`)
+			result.WriteString(columnAlignment(numeric, column))
+			result.WriteString(`;padding:8px;border:1px solid #d1d5db;background:#f3f4f6">`)
+			result.WriteString(html.EscapeString(fmt.Sprint(label)))
+			result.WriteString("</th>")
 		}
 		result.WriteString("</tr>")
 	}
@@ -239,16 +259,16 @@ func (t reportTable) renderMarkup(formatter *reportFormatter, numeric []bool) st
 			if t.header == nil && j == 0 {
 				tag, scope = "th", ` scope="row"`
 			}
-			result.WriteString(
-				"<" + tag + scope + ` style="text-align:` + columnAlignment(
-					numeric,
-					j,
-				) + `;vertical-align:top;padding:8px;border:1px solid #d1d5db;white-space:pre-wrap">` +
-					formatter.formatMarkupCell(
-						fmt.Sprint(cell),
-						t.cellKey(row, j),
-					) + "</" + tag + ">",
-			)
+			result.WriteByte('<')
+			result.WriteString(tag)
+			result.WriteString(scope)
+			result.WriteString(` style="text-align:`)
+			result.WriteString(columnAlignment(numeric, j))
+			result.WriteString(`;vertical-align:top;padding:8px;border:1px solid #d1d5db;white-space:pre-wrap">`)
+			result.WriteString(formatter.formatMarkupCell(fmt.Sprint(cell), t.cellKey(row, j)))
+			result.WriteString("</")
+			result.WriteString(tag)
+			result.WriteByte('>')
 		}
 		result.WriteString("</tr>")
 	}
@@ -321,15 +341,15 @@ func (t reportTable) cellKey(row tblx.Row, column int) string {
 }
 
 func (t reportTable) validityCellKey(row tblx.Row, column int, key string) string {
-	if (key == reportValidityStart || key == reportValidityEnd) && len(t.currentDateUTC) == 10 {
+	if (key == reportValidityStart || key == reportValidityEnd) && len(t.currentDateUTC) == datePrefixDay {
 		value := fmt.Sprint(row[column])
 		if strings.HasPrefix(value, t.currentDateUTC) {
 			return currentDayDateKey
 		}
-		if strings.HasPrefix(value, t.currentDateUTC[:8]) {
+		if strings.HasPrefix(value, t.currentDateUTC[:datePrefixMonth]) {
 			return currentMonthDateKey
 		}
-		if strings.HasPrefix(value, t.currentDateUTC[:5]) {
+		if strings.HasPrefix(value, t.currentDateUTC[:datePrefixYear]) {
 			return currentYearDateKey
 		}
 	}
@@ -349,8 +369,15 @@ func (f *reportFormatter) describeReportCell(value, key string) tblx.Cell {
 		if rest == "" {
 			return tblx.Cell{Text: "OK", Tone: tone, Bold: true}
 		}
-		spans := []tblx.Span{{Text: "OK", Tone: tone, Bold: true}}
-		return tblx.SpanCell(append(spans, f.domainSpans(rest, tblx.ToneDefault)...)...)
+		okSpan := tblx.Span{Text: "OK", Tone: tone, Bold: true}
+		restSpans := f.domainSpans(rest, tblx.ToneDefault)
+		if len(restSpans) == 0 {
+			return tblx.SpanCell(okSpan, tblx.Span{Text: rest})
+		}
+		spans := make([]tblx.Span, 0, 1+len(restSpans))
+		spans = append(spans, okSpan)
+		spans = append(spans, restSpans...)
+		return tblx.SpanCell(spans...)
 	}
 	return f.domainCell(value, tone)
 }
@@ -402,10 +429,8 @@ func toneHTMLColor(tone tblx.Tone) string {
 	case tblx.ToneMuted:
 		return reportMutedColor
 	case tblx.ToneDefault, tblx.ToneEmphasis:
-		return ""
-	default:
-		return ""
 	}
+	return ""
 }
 
 func applyHTMLTone(styled string, tone tblx.Tone, boldOK bool) string {
@@ -453,13 +478,13 @@ func describeSpecialReportCell(value, key string) (tblx.Cell, bool) {
 	dimLength := 0
 	switch key {
 	case currentYearDateKey:
-		dimLength = 5
+		dimLength = datePrefixYear
 	case currentMonthDateKey:
-		dimLength = 8
+		dimLength = datePrefixMonth
 	case currentDayDateKey:
-		dimLength = 10
+		dimLength = datePrefixDay
 	}
-	if dimLength > 0 && len(value) >= 10 {
+	if dimLength > 0 && len(value) >= datePrefixDay {
 		date, rest := value[:dimLength], value[dimLength:]
 		if rest == "" {
 			return tblx.StyledCell(date, tblx.ToneMuted), true
@@ -589,11 +614,7 @@ func htmlMonospace(styled string) string {
 }
 
 func formatHTMLTechnical(value, domain string) string {
-	formatter := reportFormatter{
-		format: reportHTML, domain: domain,
-		color:         false,
-		domainPattern: nil,
-	}
+	formatter := reportFormatter{format: reportHTML, domain: domain}
 	return formatter.formatHTMLTechnical(value)
 }
 
@@ -622,14 +643,14 @@ func (f *reportFormatter) domainCell(value string, baseTone tblx.Tone) tblx.Cell
 
 func (f *reportFormatter) domainSpans(value string, baseTone tblx.Tone) []tblx.Span {
 	if f.domain == "" || f.format == reportPlain || (f.format == reportTerminal && !f.color) {
-		return []tblx.Span{{Text: value, Tone: baseTone}}
+		return nil
 	}
 	if f.domainPattern == nil {
 		f.domainPattern = regexp.MustCompile(`(?i)[.@]` + regexp.QuoteMeta(f.domain) + `\b`)
 	}
 	matches := f.domainPattern.FindAllStringIndex(value, -1)
 	if len(matches) == 0 {
-		return []tblx.Span{{Text: value, Tone: baseTone}}
+		return nil
 	}
 	var spans []tblx.Span
 	last := 0
@@ -644,7 +665,7 @@ func (f *reportFormatter) domainSpans(value string, baseTone tblx.Tone) []tblx.S
 		last = match[1]
 	}
 	if len(spans) == 0 {
-		return []tblx.Span{{Text: value, Tone: baseTone}}
+		return nil
 	}
 	if last < len(value) {
 		spans = append(spans, tblx.Span{Text: value[last:], Tone: baseTone})

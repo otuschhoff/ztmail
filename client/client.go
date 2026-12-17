@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
@@ -166,10 +167,25 @@ type Result struct {
 // SDK credential/LDAP capacity limits still apply. Client needs no Close:
 // only the application closes the shared AD owner.
 type Client struct {
-	options       Options
-	acquire       func(context.Context) (session, error)
-	resolver      Resolver
-	preparedTrust Config
+	options          Options
+	acquire          func(context.Context) (session, error)
+	resolver         Resolver
+	preparedTrust    Config
+	canonicalMu      sync.Mutex
+	canonicalFlights map[canonicalKey]*canonicalFlight
+}
+
+type canonicalKey struct {
+	principal string
+	realm     string
+}
+
+type canonicalFlight struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	mailbox directory.CanonicalMailbox
+	err     error
 }
 
 type session interface {
@@ -545,7 +561,7 @@ func (c *Client) readCanonicalMailbox(
 	identity kerberos.Identity,
 	requireSender bool,
 ) (directory.CanonicalMailbox, error) {
-	mailbox, err := credentials.canonical(ctx, identity)
+	mailbox, err := c.coalescedCanonical(ctx, credentials, identity)
 	if err == nil && mailbox.IsComputer {
 		report.Line(
 			"WARN",
@@ -562,6 +578,64 @@ func (c *Client) readCanonicalMailbox(
 		return mailbox, errors.New("host account has no canonical AD mailbox; specify Message.From")
 	}
 	return mailbox, nil
+}
+
+func (c *Client) coalescedCanonical(
+	ctx context.Context,
+	credentials session,
+	identity kerberos.Identity,
+) (directory.CanonicalMailbox, error) {
+	key := canonicalKey{principal: identity.Principal, realm: identity.Realm}
+	c.canonicalMu.Lock()
+	if c.canonicalFlights == nil {
+		c.canonicalFlights = make(map[canonicalKey]*canonicalFlight)
+	}
+	flight, ok := c.canonicalFlights[key]
+	if ok {
+		flight.waiters++
+		c.canonicalMu.Unlock()
+	} else {
+		timeout := c.options.Timeout
+		if timeout <= 0 {
+			timeout = defaultTimeout
+		}
+		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+		flight = &canonicalFlight{
+			done:    make(chan struct{}),
+			cancel:  cancel,
+			waiters: 1,
+		}
+		c.canonicalFlights[key] = flight
+		c.canonicalMu.Unlock()
+		go func() {
+			defer cancel()
+			mailbox, err := credentials.canonical(flightCtx, identity)
+			flight.mailbox, flight.err = mailbox, err
+			c.canonicalMu.Lock()
+			if c.canonicalFlights[key] == flight {
+				delete(c.canonicalFlights, key)
+			}
+			c.canonicalMu.Unlock()
+			close(flight.done)
+		}()
+	}
+	select {
+	case <-flight.done:
+		return flight.mailbox, flight.err
+	case <-ctx.Done():
+		c.canonicalMu.Lock()
+		flight.waiters--
+		shouldCancel := flight.waiters == 0
+		if shouldCancel && c.canonicalFlights[key] == flight {
+			delete(c.canonicalFlights, key)
+		}
+		c.canonicalMu.Unlock()
+		if shouldCancel {
+			flight.cancel()
+			<-flight.done
+		}
+		return directory.CanonicalMailbox{}, ctx.Err() //nolint:wrapcheck // Preserve caller cancellation cause.
+	}
 }
 
 func (c *Client) submit(

@@ -274,7 +274,7 @@ func (r *TestReport) renderDebugTables(format reportFormat, tables reportTables)
 }
 
 func matchesDCEndpoint(event observe.TraceEvent, endpoint discovery.Endpoint) bool {
-	for _, peer := range []string{event.Server, event.Address} {
+	for _, peer := range [...]string{event.Server, event.Address} {
 		host, port, err := net.SplitHostPort(peer)
 		if err != nil || port != strconv.FormatUint(uint64(endpoint.Port), 10) {
 			continue
@@ -423,15 +423,7 @@ func (r *TestReport) runtimeDurations() [runtimeOther + 1]time.Duration {
 	}
 	const intervalEndpointCount = 2
 	points := make([]runtimePoint, 0, intervalEndpointCount+intervalEndpointCount*tracked)
-	points = append(points, runtimePoint{
-		at:       r.started,
-		category: 0,
-		delta:    0,
-	}, runtimePoint{
-		at:       end,
-		category: 0,
-		delta:    0,
-	})
+	points = append(points, runtimePoint{at: r.started}, runtimePoint{at: end})
 	for i, stored := range categories {
 		if stored == 0 {
 			continue
@@ -477,20 +469,17 @@ func runtimePointDurations(points []runtimePoint) [runtimeOther + 1]time.Duratio
 	return durations
 }
 
+const minDisplayedRuntimeDuration = 100 * time.Microsecond
+
 func (r *TestReport) runtimeBreakdownTable() reportTable {
 	durations := r.runtimeDurations()
-	t := reportTable{
-		header:         tblx.Row{"Runtime breakdown", "Elapsed"},
-		rows:           nil,
-		configs:        nil,
-		currentDateUTC: "",
-	}
-	labels := []string{
+	t := reportTable{header: tblx.Row{"Runtime breakdown", "Elapsed"}}
+	labels := [...]string{
 		"DNS", "Kerberos credentials / tickets", "LDAP", "SMTP handshake", "SMTP auth",
 		"SMTP QUIT", "Cleanup", "Host/domain discovery", "Local user lookup", "Credential prompting",
 		"Report preparation / output", "AD setup / orchestration", "Other / untracked",
 	}
-	order := []int{
+	order := [...]int{
 		runtimeCredentialPrompt,
 		runtimeADSetup,
 		runtimeDNS,
@@ -506,7 +495,7 @@ func (r *TestReport) runtimeBreakdownTable() reportTable {
 		runtimeOther,
 	}
 	for _, category := range order {
-		if durations[category] < 100*time.Microsecond {
+		if durations[category] < minDisplayedRuntimeDuration {
 			continue
 		}
 		t.rows = append(t.rows, tblx.Row{labels[category], formatDuration(durations[category])})

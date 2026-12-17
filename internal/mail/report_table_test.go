@@ -126,6 +126,20 @@ func TestEmptyReportTableDoesNotCompileDomain(_ *testing.T) {
 	}
 }
 
+func TestReportTableRenderPlainShortAndWideRows(t *testing.T) {
+	noHeader := reportTable{rows: []tblx.Row{{}, {"only-one"}, {"k", "v"}}}
+	if got := noHeader.renderPlain(); got != "only-one\nk: v" {
+		t.Fatalf("unexpected no-header plain output: %q", got)
+	}
+	withHeader := reportTable{
+		header: tblx.Row{"Col1"},
+		rows:   []tblx.Row{{"v1", "extra"}},
+	}
+	if got := withHeader.renderPlain(); got != "Col1: v1\nextra" {
+		t.Fatalf("unexpected wide-row plain output: %q", got)
+	}
+}
+
 func TestReportTableIgnoresMissingNamedColumn(t *testing.T) {
 	var report reportTable
 	report.header = tblx.Row{"Label", "Content"}

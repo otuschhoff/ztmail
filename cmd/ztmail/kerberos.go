@@ -362,6 +362,9 @@ func (s *adSession) Close() error {
 	if s.releaseLease != nil {
 		s.releaseLease()
 	}
+	if s.closeOwner == nil {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), adCleanupTimeout)
 	defer cancel()
 	return s.closeOwner(ctx)

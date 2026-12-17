@@ -5,6 +5,26 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-17
+
+### Changed
+
+- Add ref-counted in-flight coalescing (`coalescedCanonical`) on `*client.Client`
+  keyed by `(principal, realm)` so concurrent GSSAPI `Send` calls share a single
+  in-flight LDAP `LookupCanonicalMailbox` RPC without cross-request staleness or
+  premature cancellation when one waiter cancels.
+- Reduce report-rendering heap allocations in `internal/mail/report_table.go`
+  and `debug_report.go` (return `nil` from `domainSpans` on unmatched cells,
+  write HTML header/cell fragments directly to `strings.Builder`, use stack
+  arrays for static label/order tables), extract named date-prefix and runtime
+  threshold constants, and trim redundant zero-value struct literals.
+
+### Fixed
+
+- Guard `reportTable.renderPlain` against short no-header rows and rows wider
+  than `header`, and guard `(*adSession).Close` against nil `closeOwner` in
+  `cmd/ztmail/kerberos.go`.
+
 ## [0.6.5] - 2026-12-17
 
 ### Fixed

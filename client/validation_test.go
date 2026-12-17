@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -209,5 +211,80 @@ func TestDeliverRejectsNilContextAndNegativeTimeout(t *testing.T) {
 	}
 	if err := Deliver(t.Context(), Config{TLSMode: string(TLSOff), Timeout: -time.Second}, nil, nil, nil, nil); err == nil {
 		t.Fatal("expected Deliver with negative Timeout to fail closed")
+	}
+}
+
+type blockingCanonicalSession struct {
+	*fakeSession
+	started chan struct{}
+	unblock chan struct{}
+	calls   atomic.Int32
+}
+
+func (s *blockingCanonicalSession) canonical(ctx context.Context, _ kerberos.Identity) (directory.CanonicalMailbox, error) {
+	if s.calls.Add(1) == 1 {
+		close(s.started)
+	}
+	select {
+	case <-s.unblock:
+		return directory.CanonicalMailbox{Address: "alice@corp.example"}, nil
+	case <-ctx.Done():
+		return directory.CanonicalMailbox{}, ctx.Err()
+	}
+}
+
+func TestCoalescedCanonicalMailboxLookup(t *testing.T) {
+	t.Parallel()
+
+	c := &Client{options: Options{Timeout: 5 * time.Second}}
+	sess := &blockingCanonicalSession{
+		fakeSession: &fakeSession{},
+		started:     make(chan struct{}),
+		unblock:     make(chan struct{}),
+	}
+	id := kerberos.Identity{Principal: "alice@CORP.EXAMPLE", Realm: "CORP.EXAMPLE"}
+
+	// Start 4 concurrent waiters; cancel 1 early and verify the other 3 share 1 lookup.
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	canceledErr := make(chan error, 1)
+	go func() {
+		_, err := c.coalescedCanonical(cancelCtx, sess, id)
+		canceledErr <- err
+	}()
+	<-sess.started
+
+	const sharedWaiters = 3
+	results := make(chan directory.CanonicalMailbox, sharedWaiters)
+	errs := make(chan error, sharedWaiters)
+	var wg sync.WaitGroup
+	for range sharedWaiters {
+		wg.Go(func() {
+			mb, err := c.coalescedCanonical(t.Context(), sess, id)
+			results <- mb
+			errs <- err
+		})
+	}
+	// Cancel the first waiter while others remain waiting; flight must stay alive.
+	cancel()
+	if err := <-canceledErr; err == nil {
+		t.Fatal("expected canceled waiter to receive context error")
+	}
+	close(sess.unblock)
+	wg.Wait()
+	close(results)
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("shared waiter failed: %v", err)
+		}
+	}
+	for mb := range results {
+		if mb.Address != "alice@corp.example" {
+			t.Fatalf("unexpected coalesced mailbox: %+v", mb)
+		}
+	}
+	if got := sess.calls.Load(); got != 1 {
+		t.Fatalf("expected 1 coalesced canonical lookup, got %d", got)
 	}
 }
