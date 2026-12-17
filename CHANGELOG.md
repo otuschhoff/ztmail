@@ -5,6 +5,22 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-17
+
+### Changed
+
+- Upgrade Go directive to `1.26.12`, `github.com/otuschhoff/adbind/ad` to
+  `v0.65.13` (defaulting `addns.QualificationPolicy` to
+  `QualificationOptimistic` so consumers do not need an external
+  `RecursionProbeZone` by default), and `github.com/otuschhoff/tblx` to
+  `v0.7.0` (`cmd/ztmail`).
+
+### Fixed
+
+- Synchronize `TestCoalescedCanonicalMailboxLookup` to wait for all shared
+  waiters to join the in-flight lookup before canceling the first waiter,
+  eliminating a race-triggered CI flake.
+
 ## [0.7.0] - 2026-12-17
 
 ### Added

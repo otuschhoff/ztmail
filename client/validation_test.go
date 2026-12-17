@@ -265,6 +265,20 @@ func TestCoalescedCanonicalMailboxLookup(t *testing.T) {
 			errs <- err
 		})
 	}
+	// Wait until all 3 shared waiters have joined the in-flight lookup before canceling the first waiter.
+	for {
+		c.canonicalMu.Lock()
+		flight := c.canonicalFlights[canonicalKey{principal: id.Principal, realm: id.Realm}]
+		waiters := 0
+		if flight != nil {
+			waiters = flight.waiters
+		}
+		c.canonicalMu.Unlock()
+		if waiters == 1+sharedWaiters {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
 	// Cancel the first waiter while others remain waiting; flight must stay alive.
 	cancel()
 	if err := <-canceledErr; err == nil {
