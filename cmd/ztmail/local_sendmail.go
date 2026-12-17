@@ -22,19 +22,14 @@ import (
 const nativeFallbackEnvironment = "ZTMAIL_SENDMAIL_FALLBACK"
 
 func shouldFallbackToSendmail(ctx context.Context, o operationOptions, err error) bool {
-	if fallbackDisallowedByMode(o) || ctx.Err() != nil || hasFallbackBlocker(err) {
+	if runtime.GOOS != "linux" || (o.authMethod != "" && o.authMethod != authGSSAPI) ||
+		o.noSendmailFallback || o.testMode || o.testMail || o.setDefaultFromAD ||
+		os.Getenv(nativeFallbackEnvironment) == "1" || ctx.Err() != nil || hasFallbackBlocker(err) {
 		return false
 	}
 	return errors.Is(err, errADCredentialsUnavailable) ||
 		errors.Is(err, hostinfo.ErrHostDomainUnavailable) ||
 		errors.Is(err, client.ErrRelayUnavailable)
-}
-
-func fallbackDisallowedByMode(o operationOptions) bool {
-	return runtime.GOOS != "linux" ||
-		(o.authMethod != "" && o.authMethod != authGSSAPI) ||
-		o.noSendmailFallback || o.testMode || o.testMail || o.setDefaultFromAD ||
-		os.Getenv(nativeFallbackEnvironment) == "1"
 }
 
 func hasFallbackBlocker(err error) bool {
@@ -80,6 +75,10 @@ func findLocalSendmail(candidates []string, currentExecutable string) (string, e
 		}
 		if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 			failures = append(failures, fmt.Errorf("%s is not an executable regular file", path))
+			continue
+		}
+		if info.Mode().Perm()&0o002 != 0 {
+			failures = append(failures, fmt.Errorf("%s is world-writable; refusing insecure fallback executable", path))
 			continue
 		}
 		return path, nil
@@ -157,7 +156,7 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 	}
 	if from != "" {
 		var err error
-		message, _, err = mail.ApplySender(message, from, "", o.domain)
+		message, _, err = rfc5322.ApplySender(message, from, "", o.domain)
 		if err != nil {
 			return errors.Join(cause, fmt.Errorf("fallback sender: %w", err))
 		}

@@ -5,6 +5,27 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-17
+
+### Security
+
+- Reject world-writable host `sendmail` fallback executables (`0o002`) in
+  `cmd/ztmail`.
+- Fail closed on invalid `IPRule.AllowedSenderDomains` entries in `server.New`
+  via `dns.NormalizeHostname`.
+- Guard `(*server.KeytabGSSAPIAcceptor).NewSession` against nil or zero-value
+  receivers.
+
+### Changed
+
+- Remove the 8 one-line pass-through wrappers in `internal/mail/message.go`,
+  move RFC 5322 message unit/fuzz/benchmark tests into `internal/rfc5322`, and
+  call `internal/rfc5322` directly from `cmd/ztmail`.
+- Inline trivial single-caller helpers across `server/`, `client/`,
+  `internal/mail/`, and `cmd/ztmail/` (adopting `cmp.Or` and
+  `slices.ContainsFunc`), pre-grow `bytes.Buffer` and pre-size recipient maps
+  in `internal/rfc5322`, and trim redundant zero-value struct fields.
+
 ## [0.6.2] - 2026-12-14
 
 ### Added

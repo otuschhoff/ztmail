@@ -234,7 +234,7 @@ func deliver(ctx context.Context, o options, recipients []string, message []byte
 			return fmt.Errorf("set SMTP deadline: %w", deadlineErr)
 		}
 	}
-	stop := context.AfterFunc(ctx, conn.close)
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	c, err := openSMTPClient(ctx, o, &conn, tlsConfig, evidence, &tlsEstablished, log)
 	if err != nil {
@@ -496,7 +496,7 @@ func authenticateSMTPGSSAPI(
 	if outputErr := CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr
 	}
-	auth := &gssAuth{security: security, stage: 0, confirmed: false, report: o.report, localFailure: false}
+	auth := &gssAuth{security: security, report: o.report}
 	authDone := o.report.Measure("SMTP GSSAPI authentication")
 	err := c.Auth(auth)
 	// Token providers can return EOF or timeout errors unrelated to SMTP I/O.
@@ -607,10 +607,11 @@ func certificateLifetime(notAfter, now time.Time) string {
 	if remaining <= 0 {
 		return "expired"
 	}
-	for _, unit := range []struct {
+	const day = 24 * time.Hour
+	for _, unit := range [...]struct {
 		duration time.Duration
 		name     string
-	}{{24 * time.Hour, "day"}, {time.Hour, "hour"}, {time.Minute, "minute"}} {
+	}{{day, "day"}, {time.Hour, "hour"}, {time.Minute, "minute"}} {
 		if remaining >= unit.duration {
 			count := int64(remaining / unit.duration)
 			name := unit.name

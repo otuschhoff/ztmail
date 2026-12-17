@@ -17,6 +17,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 func fakeLocalSendmail(t *testing.T) (string, string, string) {
@@ -120,7 +121,7 @@ func TestSendmailFallbackPreservesOrOverridesSender(t *testing.T) {
 		}
 		wantMessage := original
 		if from != "" && from != "<>" {
-			wantMessage, _, err = mail.ApplySender(original, from, "", o.domain)
+			wantMessage, _, err = rfc5322.ApplySender(original, from, "", o.domain)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -213,6 +214,13 @@ func TestSendmailPathRejectsSelfAndNonExecutable(t *testing.T) {
 	}
 	if _, err := localSendmailPath(executable); err == nil {
 		t.Fatal("non-executable file accepted")
+	}
+	// #nosec G302 -- Intentionally testing rejection of world-writable sendmail executable in t.TempDir.
+	if err := os.Chmod(executable, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := localSendmailPath(executable); err == nil {
+		t.Fatal("world-writable executable accepted")
 	}
 }
 

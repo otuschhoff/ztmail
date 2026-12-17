@@ -33,7 +33,7 @@ func TestSMTPConnectionWaitsForCancellationClose(t *testing.T) {
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)
-		conn.close()
+		_ = conn.Close()
 	}()
 	defer func() { release(); <-closed }()
 	<-raw.entered

@@ -21,6 +21,7 @@ import (
 type deliveryOutcome string
 
 const (
+	smtpCodeOK                                 = 250
 	outcomeAccepted            deliveryOutcome = "accepted"
 	outcomeHandlerFailed       deliveryOutcome = "handler_failed"
 	outcomeRejectedTooLarge    deliveryOutcome = "rejected_too_large"
@@ -50,13 +51,14 @@ func (s *Server) serveConn(parentCtx context.Context, rawConn net.Conn) {
 	ctx, cancel := context.WithTimeout(parentCtx, s.sessionTimeout)
 	defer cancel()
 
+	peer, _ := netip.ParseAddrPort(rawConn.RemoteAddr().String())
 	sess := &smtpSession{
 		ctx:    ctx,
 		server: s,
 		conn:   rawConn,
 		reader: bufio.NewReaderSize(rawConn, maxCommandLineBytes),
 		writer: bufio.NewWriterSize(rawConn, defaultWriteBufBytes),
-		peer:   parsePeerAddr(rawConn.RemoteAddr().String()),
+		peer:   peer,
 	}
 	if s.tlsMode == TLSImplicit {
 		if err := sess.upgradeTLS(); err != nil {
@@ -200,7 +202,7 @@ func (s *smtpSession) handleEHLO(arg string) error {
 	lines := make([]string, 0, len(caps)+1)
 	lines = append(lines, s.server.hostname)
 	lines = append(lines, caps...)
-	return s.writeMultiline(250, lines)
+	return s.writeMultiline(smtpCodeOK, lines)
 }
 
 func (s *smtpSession) advertisedAuthMechs() []string {

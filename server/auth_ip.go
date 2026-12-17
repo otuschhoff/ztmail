@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
+
+	"github.com/otuschhoff/adbind/ad/dns"
 )
 
 // IPRule authorizes SMTP submissions from peer IP addresses matching Prefixes.
@@ -64,11 +67,12 @@ func compileSingleIPRule(index int, rule IPRule) (compiledIPRule, error) {
 	}
 	domains := make([]string, 0, len(rule.AllowedSenderDomains))
 	for _, d := range rule.AllowedSenderDomains {
-		trimmed := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(d, "@")))
-		if trimmed == "" {
-			return compiledIPRule{}, fmt.Errorf("IP allowlist rule %q has an empty AllowedSenderDomains entry", name)
+		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(d), "@"))
+		normalized, err := dns.NormalizeHostname(trimmed)
+		if err != nil {
+			return compiledIPRule{}, fmt.Errorf("IP allowlist rule %q has an invalid AllowedSenderDomains entry %q: %w", name, d, err)
 		}
-		domains = append(domains, trimmed)
+		domains = append(domains, normalized)
 	}
 	return compiledIPRule{
 		name:          name,
@@ -85,7 +89,7 @@ func (m *ipMatcher) match(peer netip.AddrPort, tlsActive bool) (Identity, *compi
 	addr := peer.Addr().Unmap()
 	for i := range m.rules {
 		rule := &m.rules[i]
-		if !ruleMatchesAddr(rule, addr) {
+		if !slices.ContainsFunc(rule.prefixes, func(p netip.Prefix) bool { return p.Contains(addr) }) {
 			continue
 		}
 		if rule.requireTLS && !tlsActive {
@@ -99,15 +103,6 @@ func (m *ipMatcher) match(peer netip.AddrPort, tlsActive bool) (Identity, *compi
 		}, rule, true
 	}
 	return Identity{}, nil, false
-}
-
-func ruleMatchesAddr(rule *compiledIPRule, addr netip.Addr) bool {
-	for _, p := range rule.prefixes {
-		if p.Contains(addr) {
-			return true
-		}
-	}
-	return false
 }
 
 func (r *compiledIPRule) allowsSender(mailFrom string) error {

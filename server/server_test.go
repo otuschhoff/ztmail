@@ -665,6 +665,26 @@ func TestServerSecurityHardeningAndStructuredLogging(t *testing.T) {
 	if closeErr := nilAcc.Close(); closeErr != nil {
 		t.Fatalf("nil KeytabGSSAPIAcceptor.Close() = %v", closeErr)
 	}
+	if _, sessErr := nilAcc.NewSession(t.Context(), nil); sessErr == nil {
+		t.Fatal("expected nil KeytabGSSAPIAcceptor.NewSession to return error")
+	}
+	var zeroAcc server.KeytabGSSAPIAcceptor
+	if _, sessErr := zeroAcc.NewSession(t.Context(), nil); sessErr == nil {
+		t.Fatal("expected zero KeytabGSSAPIAcceptor.NewSession to return error")
+	}
+	if _, badDomainErr := server.New(server.Config{
+		TLSMode: server.TLSOptional,
+		Handler: &captureHandler{},
+		Auth: server.AuthPolicy{
+			IPAllowlist: []server.IPRule{{
+				Name:                 "bad-domain",
+				Prefixes:             []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")},
+				AllowedSenderDomains: []string{"exa mple.com"},
+			}},
+		},
+	}); badDomainErr == nil {
+		t.Fatal("expected invalid AllowedSenderDomains entry to fail closed")
+	}
 }
 
 func TestServerReviewFixes(t *testing.T) {

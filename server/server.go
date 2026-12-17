@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -218,27 +219,18 @@ type serverLimits struct {
 
 func normalizeServerLimits(cfg Config) (serverLimits, error) {
 	limits := serverLimits{
-		maxMessageBytes: cfg.MaxMessageBytes,
-		maxRecipients:   cfg.MaxRecipients,
-		maxConnections:  cfg.MaxConnections,
-		readTimeout:     defaultDuration(cfg.ReadTimeout, defaultReadTimeout),
-		writeTimeout:    defaultDuration(cfg.WriteTimeout, defaultWriteTimeout),
-		sessionTimeout:  defaultDuration(cfg.SessionTimeout, defaultSessionTimeout),
-	}
-	if limits.maxMessageBytes == 0 {
-		limits.maxMessageBytes = defaultMaxMessageBytes
+		maxMessageBytes: cmp.Or(cfg.MaxMessageBytes, int64(defaultMaxMessageBytes)),
+		maxRecipients:   cmp.Or(cfg.MaxRecipients, defaultMaxRecipients),
+		maxConnections:  cmp.Or(cfg.MaxConnections, defaultMaxConnections),
+		readTimeout:     cmp.Or(cfg.ReadTimeout, defaultReadTimeout),
+		writeTimeout:    cmp.Or(cfg.WriteTimeout, defaultWriteTimeout),
+		sessionTimeout:  cmp.Or(cfg.SessionTimeout, defaultSessionTimeout),
 	}
 	if limits.maxMessageBytes < 0 {
 		return serverLimits{}, errors.New("MaxMessageBytes must be positive")
 	}
-	if limits.maxRecipients == 0 {
-		limits.maxRecipients = defaultMaxRecipients
-	}
 	if limits.maxRecipients < 0 {
 		return serverLimits{}, errors.New("MaxRecipients must be positive")
-	}
-	if limits.maxConnections == 0 {
-		limits.maxConnections = defaultMaxConnections
 	}
 	if limits.maxConnections < 0 {
 		return serverLimits{}, errors.New("MaxConnections must be positive")
@@ -247,13 +239,6 @@ func normalizeServerLimits(cfg Config) (serverLimits, error) {
 		return serverLimits{}, errors.New("server timeouts must be positive")
 	}
 	return limits, nil
-}
-
-func defaultDuration(value, fallback time.Duration) time.Duration {
-	if value == 0 {
-		return fallback
-	}
-	return value
 }
 
 // ListenAndServe listens on TCP address addr and serves SMTP sessions until

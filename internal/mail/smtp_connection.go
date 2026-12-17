@@ -17,12 +17,8 @@ type smtpConnection struct {
 }
 
 func (c *smtpConnection) Close() error {
-	c.close()
-	return c.err
-}
-
-func (c *smtpConnection) close() {
 	c.once.Do(func() { c.err = c.Conn.Close() })
+	return c.err
 }
 
 func smtpCloseErrors(client, raw error) error {

@@ -135,7 +135,9 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 		if err := ctx.Err(); err != nil {
 			return nil, errors.Join(append(failures, err)...)
 		}
-		attempt := applyCredentialConfig(o, cfg)
+		attempt := o
+		attempt.auth, attempt.keytab, attempt.ccache = cfg.Source, cfg.Keytab, cfg.CCache
+		attempt.pkinitCert, attempt.pkinitKey, attempt.pkinitCA = cfg.PKINITCert, cfg.PKINITKey, cfg.PKINITCA
 		session, err := trySource(ctx, attempt)
 		if err == nil {
 			session.failures = append(failures, session.failures...)
@@ -158,16 +160,6 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 	o.report.RecoverIssues(issuesStart, issuesEnd)
 	session.failures = append(failures, session.failures...)
 	return session, nil
-}
-
-func applyCredentialConfig(o operationOptions, cfg adcli.CredentialConfig) operationOptions {
-	o.auth = cfg.Source
-	o.keytab = cfg.Keytab
-	o.ccache = cfg.CCache
-	o.pkinitCert = cfg.PKINITCert
-	o.pkinitKey = cfg.PKINITKey
-	o.pkinitCA = cfg.PKINITCA
-	return o
 }
 
 func reportCredentialFailures(o operationOptions, session *adSession, log io.Writer) error {

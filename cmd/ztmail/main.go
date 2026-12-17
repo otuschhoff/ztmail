@@ -18,6 +18,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 const (
@@ -464,14 +465,13 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	if err != nil {
 		return err
 	}
-	o, err = prepareAuthenticationOptions(o)
+	o, err = loadAuthenticationOptions(o)
 	if err != nil {
 		return err
 	}
 	if o.testMode || o.testMail {
 		o = initializeSubmissionReport(o, log)
 		defer o.report.Finish(&err)
-		reportSubmissionMode(o)
 	}
 	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr //nolint:wrapcheck // Preserve required-output classification before discovery or submission.
@@ -508,25 +508,14 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	return err
 }
 
-func prepareAuthenticationOptions(o operationOptions) (operationOptions, error) {
-	if o.authMethod == "" {
-		o.authMethod = authGSSAPI
-	}
-	prepared, err := loadAuthenticationOptions(o)
-	if err != nil {
-		return prepared, err
-	}
-	if prepared.authMethod != authGSSAPI {
-		prepared.noSendmailFallback = true
-	}
-	return prepared, nil
-}
-
 func initializeSubmissionReport(o operationOptions, log io.Writer) operationOptions {
 	o.report = newTestReport(log, o.verbose)
 	o.report.AuthenticationMethod(mail.AuthMode(o.authMethod))
 	if o.testMail {
 		o.report.EnableTestMail()
+		o.report.Line("INFO", "Message submission", "generated diagnostic email; stdin is not read")
+	} else {
+		o.report.Line("INFO", "Message submission", "disabled; stdin is not read and MAIL FROM, RCPT TO, DATA are not sent")
 	}
 	if o.debug {
 		o.report.EnableDebug()
@@ -534,19 +523,13 @@ func initializeSubmissionReport(o operationOptions, log io.Writer) operationOpti
 	return o
 }
 
-func reportSubmissionMode(o operationOptions) {
-	if o.testMail {
-		o.report.Line("INFO", "Message submission", "generated diagnostic email; stdin is not read")
-		return
-	}
-	o.report.Line("INFO", "Message submission", "disabled; stdin is not read and MAIL FROM, RCPT TO, DATA are not sent")
-}
-
 func (deps commandDependencies) fallbackHostDiscovery(ctx context.Context, o operationOptions, recipients []string, in io.Reader, log io.Writer, cause error) error {
 	if !shouldFallbackToSendmail(ctx, o, cause) {
 		return cause
 	}
-	message, localRecipients, err := prepareLocalMessageContext(ctx, in, recipients, o.readHeaders, o.ignoreDots)
+	message, localRecipients, err := prepareMessageReadContext(ctx, func() ([]byte, []string, error) {
+		return rfc5322.PrepareLocalMessage(in, recipients, o.readHeaders, o.ignoreDots)
+	})
 	if err != nil {
 		return err
 	}
@@ -564,7 +547,7 @@ func testmailRecipients(
 				"host account has no canonical AD mailbox; testmail requires a non-null -f address or saved default sender",
 			)
 		}
-		address, err := mail.EnvelopeAddress(configuredFrom, domain, false)
+		address, err := rfc5322.EnvelopeAddress(configuredFrom, domain, false)
 		if err != nil {
 			return nil, fmt.Errorf("host testmail sender: %w", err)
 		}
@@ -572,5 +555,5 @@ func testmailRecipients(
 			recipients = []string{address}
 		}
 	}
-	return mail.RecipientFallback(recipients, canonical, domain) //nolint:wrapcheck // Preserve the shared recipient validator's command-facing diagnostic text.
+	return rfc5322.RecipientFallback(recipients, canonical, domain) //nolint:wrapcheck // Preserve the shared recipient validator's command-facing diagnostic text.
 }

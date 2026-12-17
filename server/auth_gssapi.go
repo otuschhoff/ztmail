@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"net/netip"
 	"strings"
 
 	"github.com/otuschhoff/adbind/ad/kerberos"
@@ -54,6 +53,9 @@ func NewKeytabGSSAPIAcceptor(opts kerberos.AcceptorOptions) (*KeytabGSSAPIAccept
 //
 //nolint:ireturn // Implements GSSAPIAcceptor.
 func (k *KeytabGSSAPIAcceptor) NewSession(ctx context.Context, tlsState *tls.ConnectionState) (GSSAPISession, error) {
+	if k == nil || k.acceptor == nil {
+		return nil, errors.New("keytab GSSAPI acceptor is not initialized")
+	}
 	sess, err := k.acceptor.NewSession(ctx, tlsState)
 	if err != nil {
 		return nil, fmt.Errorf("start keytab GSSAPI session: %w", err)
@@ -275,12 +277,4 @@ func (s *smtpSession) readBase64Line() ([]byte, error) {
 		return nil, errInvalidAuthResponse
 	}
 	return decoded, nil
-}
-
-func parsePeerAddr(raw string) netip.AddrPort {
-	ap, err := netip.ParseAddrPort(raw)
-	if err != nil {
-		return netip.AddrPort{}
-	}
-	return ap
 }

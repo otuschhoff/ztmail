@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 func TestQuotedDefaultSenderRoundTripAndNativeWire(t *testing.T) {
@@ -36,11 +36,11 @@ func TestQuotedDefaultSenderRoundTripAndNativeWire(t *testing.T) {
 				if headers {
 					args = nil
 				}
-				message, recipients, err := mail.PrepareLocalMessage(bytes.NewReader(raw), args, headers, true)
+				message, recipients, err := rfc5322.PrepareLocalMessage(bytes.NewReader(raw), args, headers, true)
 				if err != nil {
 					t.Fatal(err)
 				}
-				message, from, err := mail.ApplySender(message, o.from, "", o.domain)
+				message, from, err := rfc5322.ApplySender(message, o.from, "", o.domain)
 				if err != nil || from != address {
 					t.Fatalf("sender=%q err=%v", from, err)
 				}

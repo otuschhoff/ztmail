@@ -37,10 +37,7 @@ func mailboxSpec(address string) (string, error) {
 		return "", errors.New("unsupported envelope address")
 	}
 	// ParseAddress decodes local-part quotes; String restores required quoting and escaping.
-	formatted := (&mail.Address{
-		Name:    "",
-		Address: address,
-	}).String()
+	formatted := (&mail.Address{Address: address}).String()
 	return formatted[1 : len(formatted)-1], nil
 }
 
@@ -87,7 +84,7 @@ func validHeaderName(name string) bool {
 		return false
 	}
 	for i := 0; i < len(name); i++ {
-		if name[i] < 33 || name[i] > 126 || name[i] == ':' {
+		if name[i] < '!' || name[i] > '~' || name[i] == ':' {
 			return false
 		}
 	}
@@ -109,6 +106,7 @@ func invalidMessage(err error) error {
 // PrepareMessage validates RFC 5322 input, removes blind-recipient headers, and
 // returns message bytes and envelope recipients. A solitary dot terminates input
 // unless ignoreDots is set; fromHeaders enables recipient extraction from headers.
+// Callers reading untrusted streams must bound in (e.g. with io.LimitReader).
 func PrepareMessage(
 	in io.Reader,
 	args []string,
@@ -203,6 +201,7 @@ func prepareMessageBytes(data []byte, args []string, domain string, fromHeaders,
 // Preserve header bytes and MIME body exactly, removing blind-recipient fields and their folds.
 func cleanMessageHeaders(data []byte) ([]byte, []headerField, error) {
 	var clean bytes.Buffer
+	clean.Grow(len(data))
 	var headers messageHeaders
 	offset := 0
 	lineNumber := 0
@@ -321,8 +320,11 @@ func appendHeaderRecipients(recipients []string, fields []headerField, prefix st
 }
 
 func normalizeRecipients(recipients []string, domain string, local bool) ([]string, error) {
-	seen := make(map[string]bool)
-	var envelope []string
+	if len(recipients) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(recipients))
+	envelope := make([]string, 0, len(recipients))
 	for _, s := range recipients {
 		var a string
 		var err error
@@ -334,9 +336,9 @@ func normalizeRecipients(recipients []string, domain string, local bool) ([]stri
 		if err != nil {
 			return nil, fmt.Errorf("recipient: %w", err)
 		}
-		if !seen[a] {
+		if _, exists := seen[a]; !exists {
 			envelope = append(envelope, a)
-			seen[a] = true
+			seen[a] = struct{}{}
 		}
 	}
 	return envelope, nil
@@ -396,7 +398,11 @@ func RewriteSender(message []byte, sender string) ([]byte, error) {
 		}
 	}
 	var out bytes.Buffer
-	out.WriteString("From: <" + spec + ">" + newline)
+	out.Grow(len(message) + len(spec) + 16)
+	out.WriteString("From: <")
+	out.WriteString(spec)
+	out.WriteByte('>')
+	out.WriteString(newline)
 	state := senderRewrite{spec: spec, newline: newline}
 	for offset := 0; offset < len(message); {
 		end := bytes.IndexByte(message[offset:], '\n')
@@ -441,7 +447,10 @@ func (s *senderRewrite) header(text string, out *bytes.Buffer) error {
 	s.fieldSeen = true
 	s.skip = strings.EqualFold(name, "from") || strings.EqualFold(name, "sender")
 	if strings.EqualFold(name, "sender") && !s.senderWritten {
-		out.WriteString("Sender: <" + s.spec + ">" + s.newline)
+		out.WriteString("Sender: <")
+		out.WriteString(s.spec)
+		out.WriteByte('>')
+		out.WriteString(s.newline)
 		s.senderWritten = true
 	}
 	return nil

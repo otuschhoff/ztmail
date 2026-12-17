@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const contentTypeHeader = "Content-Type"
+
 // EnableTestMail selects testmail reporting; call it before reporting starts.
 // It does not submit a message or enable SMTP submission by itself.
 func (r *TestReport) EnableTestMail() {

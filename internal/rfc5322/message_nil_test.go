@@ -1,4 +1,4 @@
-package mail
+package rfc5322
 
 import (
 	"bytes"

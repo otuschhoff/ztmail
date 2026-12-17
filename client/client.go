@@ -219,10 +219,18 @@ func New(o Options) (*Client, error) {
 	if _, err := o.AD.DNS(); err != nil {
 		return nil, fmt.Errorf("AD client must support AD-aware DNS (use adclient.NewAD): %w", err)
 	}
-	o, err := normalizeLibraryNames(o)
+	resolved, err := ResolveTarget(Target{
+		Auth:     o.Auth,
+		Domain:   o.Domain,
+		Realm:    o.Realm,
+		Relay:    o.Relay,
+		Hostname: o.Hostname,
+		SPN:      o.SPN,
+	})
 	if err != nil {
 		return nil, err
 	}
+	o.Domain, o.Realm, o.Relay, o.Hostname, o.SPN = resolved.Domain, resolved.Realm, resolved.Relay, resolved.Hostname, resolved.SPN
 	o, err = normalizeLibraryTransport(o)
 	if err != nil {
 		return nil, err
@@ -259,26 +267,6 @@ func New(o Options) (*Client, error) {
 		}
 	}
 	return c, nil
-}
-
-func normalizeLibraryNames(o Options) (Options, error) {
-	resolved, err := ResolveTarget(Target{
-		Auth:     o.Auth,
-		Domain:   o.Domain,
-		Realm:    o.Realm,
-		Relay:    o.Relay,
-		Hostname: o.Hostname,
-		SPN:      o.SPN,
-	})
-	if err != nil {
-		return o, err
-	}
-	o.Domain = resolved.Domain
-	o.Realm = resolved.Realm
-	o.Relay = resolved.Relay
-	o.Hostname = resolved.Hostname
-	o.SPN = resolved.SPN
-	return o, nil
 }
 
 func normalizeLibraryTransport(o Options) (Options, error) {
@@ -320,12 +308,7 @@ func (c *Client) Test(ctx context.Context, report io.Writer) (Result, error) {
 	if report == nil {
 		return Result{}, errors.New("test report writer is required")
 	}
-	return c.send(ctx, Message{
-		Recipients:     nil,
-		Data:           nil,
-		From:           "",
-		ReadRecipients: false,
-	}, report, true)
+	return c.send(ctx, Message{}, report, true)
 }
 
 //nolint:nonamedreturns // Deferred report.Finish must update the returned error; both result fields must remain named together.
@@ -597,7 +580,6 @@ func (c *Client) submit(
 		Authentication: func(authentication AuthenticationResult) { result.Authentication = authentication },
 		Warning:        func(warning error) { result.Warnings = append(result.Warnings, warning) },
 		Logger:         c.options.Logger,
-		TestMail:       false,
 	}.WithPreparedTrust(c.preparedTrust),
 		result.Recipients,
 		data,

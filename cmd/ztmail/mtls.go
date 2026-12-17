@@ -10,6 +10,7 @@ import (
 
 	"github.com/otuschhoff/ztmail/client"
 	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/internal/rfc5322"
 )
 
 func (o operationOptions) tlsFiles() client.TLSFiles {
@@ -74,6 +75,9 @@ func validateExplicitFlagConflicts(cmd *cobra.Command, o operationOptions, mode 
 }
 
 func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
+	if o.authMethod == "" {
+		o.authMethod = authGSSAPI
+	}
 	cert, trust, err := client.LoadAuthConfig(o.tlsFiles())
 	if err != nil {
 		return o, err //nolint:wrapcheck // Preserve client.LoadAuthConfig file and selector diagnostics.
@@ -92,6 +96,9 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 	}
 	o.clientCertificate, o.tlsTrust = prepared.ClientCertificate, prepared.ServerTrust
 	o.preparedTrust = prepared
+	if o.authMethod != authGSSAPI {
+		o.noSendmailFallback = true
+	}
 	return o, nil
 }
 
@@ -147,7 +154,7 @@ func prepareCertificateMessage(o operationOptions, recipients []string, message 
 	}
 	if !o.testMail {
 		var err error
-		message, o.from, err = mail.ApplySender(message, o.from, "", o.domain)
+		message, o.from, err = rfc5322.ApplySender(message, o.from, "", o.domain)
 		if err != nil {
 			return o, message, err //nolint:wrapcheck // Preserve sender-validation diagnostics at the command boundary.
 		}

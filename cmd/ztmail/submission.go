@@ -186,11 +186,11 @@ func prepareADSubmission(submission preparedSubmission, session *adSession) (pre
 			"host account has no canonical AD mailbox; specify a sender with -f or save a default sender")
 	}
 	var err error
-	submission.recipients, err = mail.RecipientFallback(submission.recipients, session.mail, o.domain)
+	submission.recipients, err = rfc5322.RecipientFallback(submission.recipients, session.mail, o.domain)
 	if err != nil {
 		return preparedSubmission{}, err //nolint:wrapcheck // Preserve recipient-validation diagnostics at the command boundary.
 	}
-	submission.message, submission.options.from, err = mail.ApplySender(submission.message, o.from, session.mail, o.domain)
+	submission.message, submission.options.from, err = rfc5322.ApplySender(submission.message, o.from, session.mail, o.domain)
 	if err != nil {
 		return preparedSubmission{}, err //nolint:wrapcheck // Preserve sender-validation diagnostics at the command boundary.
 	}
