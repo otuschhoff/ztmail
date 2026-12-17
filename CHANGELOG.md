@@ -5,6 +5,33 @@ Versions use Semantic Versioning; dates are in UTC.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-17
+
+### Added
+
+- Promote `internal/rfc5322` to the public stdlib-only package
+  `github.com/otuschhoff/ztmail/rfc5322` for shared RFC 5322 message/envelope
+  preparation and sender rewriting.
+- Export `client.Reporter`, `client.OutputWriter`, `client.TrackOutput`,
+  `client.CheckOutput`, `client.JoinOutput`, `client.ErrOutputFailed`, and
+  `client.ErrAcceptedOutput` so external callers and the CLI can plug in custom
+  diagnostic reporters without importing `internal/mail`.
+
+### Changed
+
+- Split the `cmd/ztmail` CLI and its rich terminal/HTML/JSON/testmail report
+  renderer (`cmd/ztmail/internal/report`) into a nested Go module
+  (`cmd/ztmail/go.mod`), removing `github.com/spf13/cobra`,
+  `github.com/otuschhoff/tblx`, `github.com/jedib0t/go-pretty/v6`, and
+  `golang.org/x/term` from the root `github.com/otuschhoff/ztmail` library
+  module.
+- Introduce a lightweight, zero-dependency `PlainReport` in `internal/mail` for
+  `(*client.Client).Test` probes so library consumers only pull
+  `github.com/otuschhoff/adbind/ad` and Go stdlib.
+- Update `Makefile`, `.github/scripts/lint.sh`, `.golangci.yml`, and GitHub
+  Actions workflows to build, lint, vet, fuzz, and test both the root library
+  module and the nested `cmd/ztmail` module.
+
 ## [0.6.6] - 2026-12-17
 
 ### Changed

@@ -9,7 +9,7 @@ import (
 func TestCheckOutputSharedWriterCauseOnce(t *testing.T) {
 	cause := errors.New("unique shared output failure")
 	writer := TrackOutput(outputFailureWriter{cause: cause})
-	report := NewTestReport(writer, true)
+	report := NewPlainReport(writer, true)
 	report.Line("INFO", "Synthetic output", "required")
 	err := CheckOutput(writer, report, false)
 	if err == nil {
@@ -37,7 +37,7 @@ func TestJoinOutputPreservesDistinctCausesWithoutRepeating(t *testing.T) {
 						t.Fatalf("seed writer failure: %v", err)
 					}
 				}
-				report := NewTestReport(reportWriter, true)
+				report := NewPlainReport(reportWriter, true)
 				report.Line("INFO", "Synthetic output", "required")
 				operation := errors.New("unique operation cause")
 				cleanup := errors.New("unique cleanup cause")
@@ -63,7 +63,7 @@ func TestJoinOutputPreservesDistinctCausesWithoutRepeating(t *testing.T) {
 func TestJoinOutputAlreadyRetainedWriterCause(t *testing.T) {
 	cause := errors.New("unique already retained cause")
 	writer := TrackOutput(outputFailureWriter{cause: cause})
-	report := NewTestReport(writer, true)
+	report := NewPlainReport(writer, true)
 	report.Line("INFO", "Synthetic output", "required")
 	got := JoinOutput(cause, writer, report, true)
 	if !errors.Is(got, ErrAcceptedOutput) || !errors.Is(got, cause) || strings.Count(got.Error(), cause.Error()) != 1 {

@@ -22,12 +22,12 @@ build-one:
 	@test -n "$(BUILD_TIME)" && test -n "$(COMMIT_SHA)" || { echo "Build time and commit SHA are required" >&2; exit 1; }
 	mkdir -p "$(dir $(OUTPUT))"
 	CGO_ENABLED=0 GOOS=$(TARGET_OS) GOARCH=$(TARGET_ARCH) go build ./...
-	CGO_ENABLED=0 GOOS=$(TARGET_OS) GOARCH=$(TARGET_ARCH) go build -trimpath -ldflags "$(LDFLAGS)" -o "$(OUTPUT)" ./cmd/ztmail
+	cd cmd/ztmail && CGO_ENABLED=0 GOOS=$(TARGET_OS) GOARCH=$(TARGET_ARCH) go build -trimpath -ldflags "$(LDFLAGS)" -o "$(abspath $(OUTPUT))" .
 
 fmt-check:
 	bash .github/scripts/check-format.sh
 
-dist/lint/golangci-lint: .custom-gcl.yml .github/scripts/lint.sh Makefile go.mod
+dist/lint/golangci-lint: .custom-gcl.yml .github/scripts/lint.sh Makefile go.mod cmd/ztmail/go.mod
 	mkdir -p dist/lint
 	GOOS= GOARCH= GOTOOLCHAIN=$$(go env GOVERSION) go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 custom
 
@@ -40,9 +40,14 @@ lint-report: dist/lint/golangci-lint
 test: fmt-check lint
 	bash .github/scripts/release-notes-test.sh
 	go test -race -shuffle=$(TEST_SHUFFLE) ./...
+	cd cmd/ztmail && go test -race -shuffle=$(TEST_SHUFFLE) ./...
 	go vet ./...
+	cd cmd/ztmail && go vet ./...
 
 fuzz:
-	@set -eu; for target in FuzzMessagePreparation FuzzEnvelopeAddressRoundTrip FuzzDomainFormatting FuzzReportJSONSchema; do \
-		go test -run='^$$' -fuzz="^$$target$$" -fuzztime=$(FUZZ_TIME) -parallel=2 ./internal/mail; \
+	@set -eu; for target in FuzzMessagePreparation FuzzEnvelopeAddressRoundTrip; do \
+		go test -run='^$$' -fuzz="^$$target$$" -fuzztime=$(FUZZ_TIME) -parallel=2 ./rfc5322; \
+	done
+	@set -eu; for target in FuzzDomainFormatting FuzzReportJSONSchema; do \
+		(cd cmd/ztmail && go test -run='^$$' -fuzz="^$$target$$" -fuzztime=$(FUZZ_TIME) -parallel=2 ./internal/report); \
 	done

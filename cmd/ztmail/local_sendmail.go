@@ -15,8 +15,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/client"
-	"github.com/otuschhoff/ztmail/internal/mail"
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 const nativeFallbackEnvironment = "ZTMAIL_SENDMAIL_FALLBACK"
@@ -36,8 +35,8 @@ func hasFallbackBlocker(err error) bool {
 	for _, blocker := range [...]error{
 		context.Canceled,
 		client.ErrDeliveryUncertain,
-		mail.ErrOutputFailed,
-		mail.ErrAcceptedOutput,
+		client.ErrOutputFailed,
+		client.ErrAcceptedOutput,
 		errADCleanup,
 		kerberos.ErrClosed,
 		kerberos.ErrCapacity,
@@ -99,8 +98,8 @@ func localSendmailPath(override string) (string, error) {
 }
 
 func submitLocalSendmail(ctx context.Context, executable, from string, recipients []string, message []byte, log io.Writer) error {
-	log = mail.TrackOutput(log)
-	if err := mail.CheckOutput(log, nil, false); err != nil {
+	log = client.TrackOutput(log)
+	if err := client.CheckOutput(log, nil, false); err != nil {
 		return err //nolint:wrapcheck // Preserve required-output classification before starting a non-replayable subprocess.
 	}
 	if len(recipients) == 0 {
@@ -133,23 +132,23 @@ func submitLocalSendmail(ctx context.Context, executable, from string, recipient
 	}
 	waitErr := cmd.Wait()
 	if cmd.ProcessState != nil && cmd.ProcessState.Success() {
-		outputErr := mail.CheckOutput(log, nil, true)
+		outputErr := client.CheckOutput(log, nil, true)
 		if waitErr != nil && outputErr == nil {
-			return fmt.Errorf("%w: host sendmail status: %w", mail.ErrAcceptedOutput, waitErr)
+			return fmt.Errorf("%w: host sendmail status: %w", client.ErrAcceptedOutput, waitErr)
 		}
-		return mail.JoinOutput(waitErr, log, nil, true) //nolint:wrapcheck // Preserve accepted-output classification so local acceptance is never retried.
+		return client.JoinOutput(waitErr, log, nil, true) //nolint:wrapcheck // Preserve accepted-output classification so local acceptance is never retried.
 	}
 	if waitErr != nil {
-		return fmt.Errorf("%w: host sendmail failed; do not blindly retry: %w", mail.ErrDeliveryUncertain,
-			errors.Join(waitErr, ctx.Err(), mail.CheckOutput(log, nil, false)))
+		return fmt.Errorf("%w: host sendmail failed; do not blindly retry: %w", client.ErrDeliveryUncertain,
+			errors.Join(waitErr, ctx.Err(), client.CheckOutput(log, nil, false)))
 	}
 	return nil
 }
 
 func sendmailFallback(ctx context.Context, o operationOptions, recipients []string, message []byte, from string, cause error, log io.Writer) error {
-	log = mail.TrackOutput(log)
-	if err := mail.CheckOutput(log, o.report, false); err != nil {
-		return mail.JoinOutput(cause, log, o.report, false) //nolint:wrapcheck // Preserve both the primary failure and required-output classification before fallback.
+	log = client.TrackOutput(log)
+	if err := client.CheckOutput(log, o.report, false); err != nil {
+		return client.JoinOutput(cause, log, o.report, false) //nolint:wrapcheck // Preserve both the primary failure and required-output classification before fallback.
 	}
 	if !shouldFallbackToSendmail(ctx, o, cause) {
 		return fmt.Errorf("host sendmail fallback is not permitted: %w", cause)
@@ -166,12 +165,12 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 		return errors.Join(cause, err)
 	}
 	reason := "Kerberos credentials or host AD domain unavailable"
-	if errors.Is(cause, mail.ErrRelayUnavailable) {
+	if errors.Is(cause, client.ErrRelayUnavailable) {
 		reason = "Mail relay unreachable"
 	}
 	if _, err := fmt.Fprintf(log, "Warning: %s; using host sendmail %s.\n", reason, executable); err != nil {
 		//nolint:wrapcheck // JoinOutput preserves the contextual fallback error and output classification.
-		return mail.JoinOutput(
+		return client.JoinOutput(
 			errors.Join(cause, fmt.Errorf("report sendmail fallback: %w", err)),
 			log,
 			o.report,
@@ -181,8 +180,8 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 	if err := reportPrimaryFailure(log, o, cause); err != nil {
 		return err
 	}
-	if err := mail.CheckOutput(log, o.report, false); err != nil {
-		return mail.JoinOutput(cause, log, o.report, false) //nolint:wrapcheck // Preserve both primary/output causes without launching host sendmail after output failure.
+	if err := client.CheckOutput(log, o.report, false); err != nil {
+		return client.JoinOutput(cause, log, o.report, false) //nolint:wrapcheck // Preserve both primary/output causes without launching host sendmail after output failure.
 	}
 	work, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
@@ -192,10 +191,10 @@ func sendmailFallback(ctx context.Context, o operationOptions, recipients []stri
 	if o.verbose {
 		if _, err := fmt.Fprintln(log, "Message accepted by host sendmail "+
 			"(local acceptance, not mailbox delivery proof)."); err != nil {
-			return mail.CheckOutput(log, o.report, true) //nolint:wrapcheck // Preserve accepted-output classification after host sendmail success.
+			return client.CheckOutput(log, o.report, true) //nolint:wrapcheck // Preserve accepted-output classification after host sendmail success.
 		}
 	}
-	return mail.CheckOutput(log, o.report, true) //nolint:wrapcheck // Preserve accepted-output classification; delivery has already been accepted locally.
+	return client.CheckOutput(log, o.report, true) //nolint:wrapcheck // Preserve accepted-output classification; delivery has already been accepted locally.
 }
 
 func reportPrimaryFailure(log io.Writer, o operationOptions, cause error) error {
@@ -204,7 +203,7 @@ func reportPrimaryFailure(log io.Writer, o operationOptions, cause error) error 
 	}
 	if _, err := fmt.Fprintf(log, "Primary submission failed: %v\n", cause); err != nil {
 		//nolint:wrapcheck // JoinOutput preserves the contextual diagnostic error and output classification.
-		return mail.JoinOutput(errors.Join(cause, fmt.Errorf("report primary submission failure: %w", err)), log, o.report, false)
+		return client.JoinOutput(errors.Join(cause, fmt.Errorf("report primary submission failure: %w", err)), log, o.report, false)
 	}
 	return nil
 }

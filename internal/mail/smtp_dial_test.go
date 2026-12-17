@@ -192,7 +192,7 @@ func TestRelayRequiredOutputClosesConnectionAndStopsAttempts(t *testing.T) {
 			if connected {
 				client = relayCloseErrorConn{Conn: client, err: closeCause}
 			}
-			report := NewTestReport(outputFailureWriter{match: "SMTP TCP connection", cause: cause}, true)
+			report := NewPlainReport(outputFailureWriter{match: "SMTP TCP connection", cause: cause}, true)
 			addresses := relayFixtureAddresses{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.2")}
 			calls := 0
 			conn, err := dialRelayWithDialer(t.Context(), options{port: 25, report: report}, addresses,

@@ -59,17 +59,20 @@ func (w *OutputWriter) OutputError() error {
 }
 
 // CheckOutput is a stage boundary, never called from a writer callback.
-func CheckOutput(writer io.Writer, report *TestReport, accepted bool) error {
+func CheckOutput(writer io.Writer, report Reporter, accepted bool) error {
 	return JoinOutput(nil, writer, report, accepted)
 }
 
 // JoinOutput adds only output causes and classification missing from err.
-func JoinOutput(err error, writer io.Writer, report *TestReport, accepted bool) error {
+func JoinOutput(err error, writer io.Writer, report Reporter, accepted bool) error {
 	var writerCause error
 	if tracked, ok := writer.(interface{ OutputError() error }); ok {
 		writerCause = tracked.OutputError()
 	}
-	reportCause := report.OutputError()
+	var reportCause error
+	if report != nil {
+		reportCause = report.OutputError()
+	}
 	if writerCause == nil && reportCause == nil {
 		return err
 	}

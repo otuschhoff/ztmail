@@ -87,6 +87,9 @@ linters:
     interfacebloat:
       max: 5 # Enforces small, focused interfaces
 
+    gomoddirectives:
+      replace-local: true # Allow nested CLI module cmd/ztmail to replace the root library module locally.
+
     exhaustive:
       default-signifies-exhaustive: false # Forces every enum case to be listed
 

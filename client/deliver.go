@@ -18,7 +18,33 @@ type (
 	SecurityContext = mail.SecurityContext
 	// ADBackend borrows an AD client for DNS and a credential lease for GSSAPI.
 	ADBackend = mail.ADBackend
+	// Reporter receives diagnostic events, timings, and authentication evidence.
+	Reporter = mail.Reporter
+	// OutputWriter retains the first output write failure, including short writes.
+	OutputWriter = mail.OutputWriter
 )
+
+var (
+	// ErrOutputFailed marks failure to write required status or report output.
+	ErrOutputFailed = mail.ErrOutputFailed
+	// ErrAcceptedOutput means a message was accepted but required output failed; do not retry.
+	ErrAcceptedOutput = mail.ErrAcceptedOutput
+)
+
+// TrackOutput reuses an existing OutputWriter or wraps writer to retain write failures.
+func TrackOutput(writer io.Writer) *OutputWriter {
+	return mail.TrackOutput(writer)
+}
+
+// CheckOutput checks retained write failures on writer and report.
+func CheckOutput(writer io.Writer, report Reporter, accepted bool) error {
+	return mail.CheckOutput(writer, report, accepted) //nolint:wrapcheck // Preserve ErrOutputFailed and ErrAcceptedOutput classification unchanged.
+}
+
+// JoinOutput adds missing retained output failures and classification to err.
+func JoinOutput(err error, writer io.Writer, report Reporter, accepted bool) error {
+	return mail.JoinOutput(err, writer, report, accepted) //nolint:wrapcheck // Preserve ErrOutputFailed and ErrAcceptedOutput classification unchanged.
+}
 
 // PrepareAuthentication validates authentication and TLS trust settings and
 // returns a defensively copied Config with compiled server trust material.

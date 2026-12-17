@@ -17,8 +17,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/ztmail/client"
-	"github.com/otuschhoff/ztmail/internal/mail"
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 const (
@@ -452,10 +451,10 @@ func validatePKINITOptions(o operationOptions) error {
 }
 
 func (deps commandDependencies) run(ctx context.Context, o operationOptions, recipients []string, in io.Reader, log io.Writer) (err error) {
-	log = mail.TrackOutput(log)
+	log = client.TrackOutput(log)
 	accepted := false
 	defer func() {
-		err = mail.JoinOutput(err, log, o.report, accepted || errors.Is(err, mail.ErrAcceptedOutput))
+		err = client.JoinOutput(err, log, o.report, accepted || errors.Is(err, client.ErrAcceptedOutput))
 	}()
 	if dnsErr := validateDNSServers(o.dnsServers); dnsErr != nil {
 		return dnsErr
@@ -473,7 +472,7 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 		o = initializeSubmissionReport(o, log)
 		defer o.report.Finish(&err)
 	}
-	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
+	if outputErr := client.CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr //nolint:wrapcheck // Preserve required-output classification before discovery or submission.
 	}
 	hostDone := o.report.Measure("Host/domain discovery")
@@ -482,8 +481,8 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	o.report.Value("Hostname", host)
 	o.report.Value("AD domain", domain)
 	o.report.Step("Host/domain discovery", err, fmt.Sprintf("host=%q AD domain=%q", host, domain))
-	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
-		return mail.JoinOutput(err, log, o.report, false) //nolint:wrapcheck // Preserve discovery and output causes together to prohibit fallback after output failure.
+	if outputErr := client.CheckOutput(log, o.report, false); outputErr != nil {
+		return client.JoinOutput(err, log, o.report, false) //nolint:wrapcheck // Preserve discovery and output causes together to prohibit fallback after output failure.
 	}
 	if err != nil {
 		return deps.fallbackHostDiscovery(parentCtx, o, recipients, in, log, err)
@@ -504,13 +503,13 @@ func (deps commandDependencies) run(ctx context.Context, o operationOptions, rec
 	} else {
 		err = deps.runGSSAPISubmission(parentCtx, ctx, prepared, log)
 	}
-	accepted = !o.testMode && (err == nil || errors.Is(err, mail.ErrAcceptedOutput))
+	accepted = !o.testMode && (err == nil || errors.Is(err, client.ErrAcceptedOutput))
 	return err
 }
 
 func initializeSubmissionReport(o operationOptions, log io.Writer) operationOptions {
 	o.report = newTestReport(log, o.verbose)
-	o.report.AuthenticationMethod(mail.AuthMode(o.authMethod))
+	o.report.AuthenticationMethod(client.AuthMode(o.authMethod))
 	if o.testMail {
 		o.report.EnableTestMail()
 		o.report.Line("INFO", "Message submission", "generated diagnostic email; stdin is not read")

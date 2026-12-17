@@ -59,7 +59,7 @@ type gssAuth struct {
 	security     SecurityContext
 	stage        int
 	confirmed    bool
-	report       *TestReport
+	report       Reporter
 	localFailure bool
 }
 
@@ -95,6 +95,7 @@ func smtpIOCause(ctx context.Context, err error) error {
 }
 
 func (a *gssAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	report := reportOrNoop(a.report)
 	found := false
 	for _, mechanism := range server.Auth {
 		if strings.EqualFold(mechanism, "GSSAPI") {
@@ -102,16 +103,16 @@ func (a *gssAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
 		}
 	}
 	if !found {
-		a.report.Step("SMTP AUTH mechanism", errors.New("relay does not advertise AUTH GSSAPI"), "")
+		report.Step("SMTP AUTH mechanism", errors.New("relay does not advertise AUTH GSSAPI"), "")
 		return "", nil, errors.New("relay does not advertise AUTH GSSAPI")
 	}
-	a.report.Step("SMTP AUTH mechanism", nil, "GSSAPI advertised")
+	report.Step("SMTP AUTH mechanism", nil, "GSSAPI advertised")
 	if err := CheckOutput(nil, a.report, false); err != nil {
 		a.localFailure = true
 		return "", nil, err
 	}
 	token, err := a.security.Start()
-	a.report.Step("GSSAPI initial token", err, "initial security token created (not printed)")
+	report.Step("GSSAPI initial token", err, "initial security token created (not printed)")
 	err = JoinOutput(err, nil, a.report, false)
 	a.localFailure = err != nil
 	return "GSSAPI", token, err
@@ -136,15 +137,16 @@ func (a *gssAuth) Next(challenge []byte, more bool) ([]byte, error) {
 }
 
 func (a *gssAuth) nextMutualToken(challenge []byte) ([]byte, error) {
+	report := reportOrNoop(a.report)
 	token, done, err := a.security.Step(challenge)
 	if err != nil {
 		a.localFailure = true
-		a.report.Step("GSSAPI mutual authentication", err, "")
+		report.Step("GSSAPI mutual authentication", err, "")
 		return nil, fmt.Errorf("GSSAPI mutual authentication: %w", err)
 	}
 	if done {
 		a.stage = gssStageSASLNegotiation
-		a.report.Step("GSSAPI mutual authentication", nil, "server identity verified")
+		report.Step("GSSAPI mutual authentication", nil, "server identity verified")
 	}
 	if err := CheckOutput(nil, a.report, false); err != nil {
 		a.localFailure = true
@@ -158,11 +160,12 @@ func (a *gssAuth) nextMutualToken(challenge []byte) ([]byte, error) {
 }
 
 func (a *gssAuth) nextSASLToken(challenge []byte) ([]byte, error) {
+	report := reportOrNoop(a.report)
 	response, err := a.security.Negotiate(challenge)
 	if err == nil && len(response) == 0 {
 		err = errors.New("empty GSSAPI SASL negotiation response")
 	}
-	a.report.Step("GSSAPI SASL negotiation", err, "no-layer selection protected by GSSAPI")
+	report.Step("GSSAPI SASL negotiation", err, "no-layer selection protected by GSSAPI")
 	err = JoinOutput(err, nil, a.report, false)
 	if err != nil {
 		a.localFailure = true
@@ -173,6 +176,7 @@ func (a *gssAuth) nextSASLToken(challenge []byte) ([]byte, error) {
 }
 
 func deliver(ctx context.Context, o options, recipients []string, message []byte, backend Resolver, log io.Writer) (err error) {
+	o.report = reportOrNoop(o.report)
 	o.logger = smtpLogger(o)
 	started := time.Now()
 	o.logger.DebugContext(ctx, "SMTP operation started")
@@ -581,53 +585,6 @@ func sendSMTPData(ctx context.Context, c *smtp.Client, from string, recipients [
 	return nil
 }
 
-func tlsTransportSummary(state tls.ConnectionState, now time.Time) string {
-	strength, _ := overallTLSStrength(state)
-	return formatTLSTransportSummary(state, now, strength)
-}
-
-func formatTLSTransportSummary(state tls.ConnectionState, now time.Time, strength int) string {
-	cn, expiry := "CN unavailable", "expiry unavailable"
-	if len(state.PeerCertificates) > 0 {
-		cert := state.PeerCertificates[0]
-		if cert.Subject.CommonName != "" {
-			cn = "CN=" + cert.Subject.CommonName
-		}
-		expiry = certificateLifetime(cert.NotAfter, now)
-	}
-	rating := "strength unavailable"
-	if strength > 0 {
-		rating = fmt.Sprintf("~%dbit", strength)
-	}
-	version := strings.ReplaceAll(tls.VersionName(state.Version), "TLS ", "TLS")
-	if state.Version == 0 {
-		version = "TLS unavailable"
-	}
-	return "OK (" + cn + "; " + expiry + "; " + version + " " + rating + ")"
-}
-
-func certificateLifetime(notAfter, now time.Time) string {
-	remaining := notAfter.Sub(now)
-	if remaining <= 0 {
-		return "expired"
-	}
-	const day = 24 * time.Hour
-	for _, unit := range [...]struct {
-		duration time.Duration
-		name     string
-	}{{day, "day"}, {time.Hour, "hour"}, {time.Minute, "minute"}} {
-		if remaining >= unit.duration {
-			count := int64(remaining / unit.duration)
-			name := unit.name
-			if count != 1 {
-				name += "s"
-			}
-			return fmt.Sprintf("+%d %s", count, name)
-		}
-	}
-	return "+<1 minute"
-}
-
 const relayFallbackAttemptLimit = 750 * time.Millisecond
 
 func dialRelay(ctx context.Context, o options, backend Resolver) (net.Conn, error) {
@@ -640,6 +597,7 @@ func dialRelay(ctx context.Context, o options, backend Resolver) (net.Conn, erro
 }
 
 func dialRelayWithDialer(ctx context.Context, o options, backend Resolver, dial func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
+	o.report = reportOrNoop(o.report)
 	if outputErr := CheckOutput(nil, o.report, false); outputErr != nil {
 		return nil, outputErr
 	}

@@ -10,8 +10,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/otuschhoff/tblx"
 )
 
 type outputFailureWriter struct {
@@ -53,7 +51,7 @@ func TestSMTPRequiredOutputFailure(t *testing.T) {
 			writer := outputFailureWriter{match: stage, cause: cause}
 			o := options{
 				relay: "relay.example.test", hello: "host.example.test", port: smtpTCPPort(t, listener),
-				from: "from@example.test", timeout: time.Second, tlsMode: "off", testMail: true, report: NewTestReport(writer, true),
+				from: "from@example.test", timeout: time.Second, tlsMode: "off", testMail: true, report: NewPlainReport(writer, true),
 			}
 			err = deliver(context.Background(), o, []string{"to@example.test"}, nil, backend, writer)
 			closeMailTest(t, listener)
@@ -147,9 +145,8 @@ func TestSMTPOutputFailureDuringTestmailRendering(t *testing.T) {
 	})
 	cause := errors.New("output failed after snapshot capture")
 	writer := outputFailureWriter{match: "After snapshot capture", cause: cause}
-	report := NewTestReport(writer, true)
-	report.EnableDebug()
-	report.tlsDetails = []tblx.Row{{"Status", gate}}
+	baseReport := NewPlainReport(writer, true)
+	report := &blockingTestMessageReport{PlainReport: baseReport, gate: gate}
 	backend := &fakeBackend{security: &fakeSecurity{offer: []byte{1, 0, 0, 0}}, address: netip.MustParseAddr("127.0.0.1")}
 	o := options{
 		relay: "relay.example.test", hello: "host.example.test", port: smtpTCPPort(t, listener),
@@ -175,4 +172,30 @@ func TestSMTPOutputFailureDuringTestmailRendering(t *testing.T) {
 		strings.Count(err.Error(), cause.Error()) != 1 {
 		t.Fatalf("mid-render output failure lost or misclassified: %v", err)
 	}
+}
+
+type snapshotRenderGate struct {
+	entered chan struct{}
+	resume  chan struct{}
+	once    sync.Once
+}
+
+func (g *snapshotRenderGate) String() string {
+	close(g.entered)
+	<-g.resume
+	return "gate"
+}
+
+func (g *snapshotRenderGate) unblock() {
+	g.once.Do(func() { close(g.resume) })
+}
+
+type blockingTestMessageReport struct {
+	*PlainReport
+	gate *snapshotRenderGate
+}
+
+func (r *blockingTestMessageReport) TestMessage(from string, recipients []string) ([]byte, error) {
+	_ = r.gate.String()
+	return r.PlainReport.TestMessage(from, recipients)
 }

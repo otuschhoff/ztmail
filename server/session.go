@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 type deliveryOutcome string

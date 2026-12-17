@@ -269,7 +269,7 @@ func TestBenchmarkTLSCredentialsFixtures(t *testing.T) {
 				input := tlsBenchConfig(t, chain, bundle)
 				snapshot := tlsBenchConfig(t, chain, bundle)
 				out, err := PrepareAuthentication(input)
-				if err != nil || !reflect.DeepEqual(input, snapshot) { //nolint:govet // These synthetic configs have nil reports/callbacks and no error values; compare complete fixture ownership.
+				if err != nil || !reflect.DeepEqual(input, snapshot) {
 					t.Fatalf("authentication error or input mutation: %v", err)
 				}
 				if chain > 0 {
@@ -294,7 +294,7 @@ func TestBenchmarkTLSCredentialsFixtures(t *testing.T) {
 				expected, expectedErr := PrepareAuthentication(snapshot)
 				actualView, expectedView := out, expected
 				actualView.preparedTrust, expectedView.preparedTrust = nil, nil
-				if expectedErr != nil || !reflect.DeepEqual(actualView, expectedView) { //nolint:govet // Synthetic configs contain no reports or error values; full metadata equality detects aliasing.
+				if expectedErr != nil || !reflect.DeepEqual(actualView, expectedView) {
 					t.Fatalf("prepared output aliases mutable fixture input: %v", expectedErr)
 				}
 

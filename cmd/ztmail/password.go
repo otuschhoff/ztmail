@@ -6,13 +6,13 @@ import (
 	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/observe"
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 const passwordPromptNotice = "No usable existing credentials. Signing in with a password."
 
 func (deps commandDependencies) openADPassword(ctx context.Context, o operationOptions) (*adSession, error) {
-	if err := mail.CheckOutput(nil, o.report, false); err != nil {
+	if err := client.CheckOutput(nil, o.report, false); err != nil {
 		return nil, err //nolint:wrapcheck // Preserve required-output classification before configuring or requesting secrets.
 	}
 	// Build the common AD configuration before asking for a secret.

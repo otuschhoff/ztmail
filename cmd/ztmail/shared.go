@@ -8,28 +8,28 @@ import (
 	"net/netip"
 
 	"github.com/otuschhoff/ztmail/client"
-	"github.com/otuschhoff/ztmail/internal/mail"
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/cmd/ztmail/internal/report"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 type (
 	securityContext   = client.SecurityContext
 	submissionBackend = client.Resolver
-	testReport        = mail.TestReport
+	testReport        = report.TestReport
 )
 
 var (
-	newTestReport  = mail.NewTestReport     //nolint:gochecknoglobals // Tests inject output setup failures before external work.
+	newTestReport  = report.NewTestReport   //nolint:gochecknoglobals // Tests inject output setup failures before external work.
 	prepareMessage = rfc5322.PrepareMessage //nolint:gochecknoglobals // Tests inject blocked input and cancellation.
 )
 
-func reportAcceptedCleanup(log io.Writer, report *testReport, warning string, cause error) error {
-	log = mail.TrackOutput(log)
+func reportAcceptedCleanup(log io.Writer, rep *testReport, warning string, cause error) error {
+	log = client.TrackOutput(log)
 	if _, writeErr := fmt.Fprintf(log, "Warning: message accepted, but %s cleanup failed: %v\n", warning, cause); writeErr != nil {
-		return mail.JoinOutput(cause, log, report, true) //nolint:wrapcheck // Preserve accepted-output classification and both cleanup/output causes.
+		return client.JoinOutput(cause, log, rep, true) //nolint:wrapcheck // Preserve accepted-output classification and both cleanup/output causes.
 	}
-	if outputErr := mail.CheckOutput(log, report, true); outputErr != nil {
-		return mail.JoinOutput(cause, log, report, true) //nolint:wrapcheck // Preserve accepted-output classification and cleanup/output causes after acceptance.
+	if outputErr := client.CheckOutput(log, rep, true); outputErr != nil {
+		return client.JoinOutput(cause, log, rep, true) //nolint:wrapcheck // Preserve accepted-output classification and cleanup/output causes after acceptance.
 	}
 	return nil
 }

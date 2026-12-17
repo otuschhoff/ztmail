@@ -97,7 +97,7 @@ func TestUpgradeSMTPTransportNonSTARTTLSModes(t *testing.T) {
 	for _, mode := range []string{tlsOff, tlsImplicit, "unsupported"} {
 		t.Run(mode, func(t *testing.T) {
 			var output bytes.Buffer
-			o := options{tlsMode: mode, report: NewTestReport(&output, true)}
+			o := options{tlsMode: mode, report: NewPlainReport(&output, true)}
 			evidence := AuthenticationResult{TLSEstablished: true}
 			if err := upgradeSMTPTransport(t.Context(), nil, o, nil, &evidence); err != nil {
 				t.Fatal(err)

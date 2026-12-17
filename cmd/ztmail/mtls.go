@@ -9,8 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/otuschhoff/ztmail/client"
-	"github.com/otuschhoff/ztmail/internal/mail"
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 func (o operationOptions) tlsFiles() client.TLSFiles {
@@ -103,10 +102,10 @@ func loadAuthenticationOptions(o operationOptions) (operationOptions, error) {
 }
 
 func (deps commandDependencies) runCertificateSubmission(ctx context.Context, o operationOptions, recipients []string, message []byte, log io.Writer) (err error) {
-	log = mail.TrackOutput(log)
+	log = client.TrackOutput(log)
 	accepted := false
 	defer func() {
-		err = mail.JoinOutput(err, log, o.report, accepted || errors.Is(err, mail.ErrAcceptedOutput))
+		err = client.JoinOutput(err, log, o.report, accepted || errors.Is(err, client.ErrAcceptedOutput))
 	}()
 	o.report.Value("Authentication method", o.authMethod)
 	o.report.Value("Cred source", "TLS client certificate")
@@ -114,7 +113,7 @@ func (deps commandDependencies) runCertificateSubmission(ctx context.Context, o 
 	if err != nil {
 		return err
 	}
-	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
+	if outputErr := client.CheckOutput(log, o.report, false); outputErr != nil {
 		return outputErr //nolint:wrapcheck // Preserve required-output classification before DNS owner construction and submission.
 	}
 	settings, err := adOptionsForCredentials(o, client.DNSOnlyCredentials())
@@ -135,7 +134,7 @@ func (deps commandDependencies) runCertificateSubmission(ctx context.Context, o 
 		}
 	}()
 	err = deps.deliver(ctx, o, recipients, message, owner, log)
-	accepted = !o.testMode && (err == nil || errors.Is(err, mail.ErrAcceptedOutput))
+	accepted = !o.testMode && (err == nil || errors.Is(err, client.ErrAcceptedOutput))
 	return err
 }
 

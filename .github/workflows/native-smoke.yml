@@ -50,15 +50,19 @@ jobs:
           trap 'git config --global --unset credential.https://github.com.helper' EXIT
           git config --global credential.https://github.com.helper '!f() { printf "username=x-access-token\npassword=%s\n" "$ADBIND_READ_TOKEN"; }; f'
           go mod download
+          (cd cmd/ztmail && go mod download)
       - name: Exercise offline native adapters
-        run: go test -tags=native_smoke -shuffle=on -count=1 -timeout=3m -v -run='^TestNativeSmoke' ./cmd/ztmail ./internal/mail
+        run: |
+          go test -tags=native_smoke -shuffle=on -count=1 -timeout=3m -v -run='^TestNativeSmoke' ./internal/mail
+          (cd cmd/ztmail && go test -tags=native_smoke -shuffle=on -count=1 -timeout=3m -v -run='^TestNativeSmoke' .)
       - name: Vet and link native binary
         run: |
           go vet -tags=native_smoke ./...
+          (cd cmd/ztmail && go vet -tags=native_smoke ./...)
           suffix=
           if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           stamp=$(date -u +%Y%m%d-%H%M%S)
           sha=$(git rev-parse HEAD | cut -c1-7)
           version=$(sed -nE 's/^[[:space:]]*(const[[:space:]]+)?semver[[:space:]]*=[[:space:]]*"([^"]+)".*$/\2/p' cmd/ztmail/version.go)
-          go build -trimpath -ldflags "-X main.buildTime=$stamp -X main.commitSHA=$sha" -o "ztmail-smoke$suffix" ./cmd/ztmail
+          (cd cmd/ztmail && go build -trimpath -ldflags "-X main.buildTime=$stamp -X main.commitSHA=$sha" -o "../../ztmail-smoke$suffix" .)
           test "$("./ztmail-smoke$suffix" --version)" = "$version+$stamp.$sha"

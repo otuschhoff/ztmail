@@ -12,7 +12,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/adtls"
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 // DefaultRelay returns the conventional Zero-Trust mail gateway hostname

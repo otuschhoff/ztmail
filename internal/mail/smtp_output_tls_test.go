@@ -80,7 +80,7 @@ func TestCertificateRequiredOutputFailure(t *testing.T) {
 					config.ServerTrust = ServerTrust{InsecureAllowUnverifiableIssuer: true}
 				}
 				if stage == "TLS client certificate presentation" || stage == "SMTP AUTH EXTERNAL" {
-					config.Report = NewTestReport(writer, true)
+					config.Report = NewPlainReport(writer, true)
 				}
 				err = Deliver(context.Background(), config, []string{"to@example.test"}, []byte("Subject: test\r\n\r\nbody\r\n"),
 					certificateResolver{netip.MustParseAddr("127.0.0.1")}, writer)

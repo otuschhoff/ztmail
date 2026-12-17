@@ -184,7 +184,7 @@ func TestCertificateSMTPModesAndRejections(t *testing.T) {
 						Relay: "relay.example.test", Hello: "host.example.test", Port: smtpTCPPort(t, listener),
 						Timeout: 3 * time.Second, TLSMode: mode, Auth: method, ClientCertificate: fixture.client,
 						ServerTrust: ServerTrust{Mode: RootsReplace, Certificates: [][]byte{fixture.ca.Raw}},
-						Test:        true, Report: NewTestReport(&output, true), Authentication: func(result AuthenticationResult) { auth = result },
+						Test:        true, Report: NewPlainReport(&output, true), Authentication: func(result AuthenticationResult) { auth = result },
 					}
 					err = Deliver(context.Background(), config, nil, nil, certificateResolver{netip.MustParseAddr("127.0.0.1")}, &output)
 					if err != nil {

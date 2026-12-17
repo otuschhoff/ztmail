@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 func TestQuotedDefaultSenderRoundTripAndNativeWire(t *testing.T) {

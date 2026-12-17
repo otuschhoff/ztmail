@@ -24,11 +24,29 @@ dist/lint/golangci-lint run ./... \
   --issues-exit-code=0 \
   --output.text.path="$report_dir/full.txt" \
   --output.json.path="$report_dir/full.json"
-echo "Full lint backlog: $report_dir/full.json (readable report: $report_dir/full.txt)"
+echo "Full lint backlog (root): $report_dir/full.json (readable report: $report_dir/full.txt)"
+
+(
+  cd cmd/ztmail
+  ../../dist/lint/golangci-lint run ./... \
+    --config ../../.golangci.yml \
+    --issues-exit-code=0 \
+    --output.text.path="../../$report_dir/cmd-full.txt" \
+    --output.json.path="../../$report_dir/cmd-full.json"
+)
+echo "Full lint backlog (cmd/ztmail): $report_dir/cmd-full.json (readable report: $report_dir/cmd-full.txt)"
 
 if [[ "$mode" == gate ]]; then
   dist/lint/golangci-lint run ./... \
     --new-from-rev="$baseline" \
     --output.text.path=stdout \
     --output.json.path="$report_dir/new.json"
+  (
+    cd cmd/ztmail
+    ../../dist/lint/golangci-lint run ./... \
+      --config ../../.golangci.yml \
+      --new-from-rev="$baseline" \
+      --output.text.path=stdout \
+      --output.json.path="../../$report_dir/cmd-new.json"
+  )
 fi

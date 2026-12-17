@@ -67,7 +67,7 @@ func TestSMTPOutputFailurePreservesRealUncertainty(t *testing.T) {
 	}
 	o := options{
 		relay: "relay.example.test", hello: "host.example.test", port: smtpTCPPort(t, listener),
-		from: "from@example.test", timeout: time.Second, tlsMode: "off", report: NewTestReport(writer, true),
+		from: "from@example.test", timeout: time.Second, tlsMode: "off", report: NewPlainReport(writer, true),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

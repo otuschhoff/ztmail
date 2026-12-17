@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 func TestInitialDiagnosticOutputFailureBeforeDiscoveryAndCredentials(t *testing.T) {
@@ -25,7 +25,7 @@ func TestInitialDiagnosticOutputFailureBeforeDiscoveryAndCredentials(t *testing.
 				cmd.SetErr(writer)
 				cmd.SetIn(failingReader{})
 				err := cmd.Execute()
-				if !errors.Is(err, cause) || !errors.Is(err, mail.ErrOutputFailed) ||
+				if !errors.Is(err, cause) || !errors.Is(err, client.ErrOutputFailed) ||
 					errors.Is(err, errADCredentialsUnavailable) || strings.Contains(err.Error(), "invalid domain") {
 					t.Fatalf("discovery/acquisition happened after initial output failure: %v", err)
 				}
@@ -72,8 +72,8 @@ func TestCommandOutputFailureStopsAtOwnershipBoundary(t *testing.T) {
 			cmd.SetErr(credentialStageWriter{failAt: tc.failAt, err: cause})
 			err := cmd.ExecuteContext(t.Context())
 			if !reflect.DeepEqual(h.events, tc.want) || h.releases != h.closes || !errors.Is(err, cause) ||
-				errors.Is(err, mail.ErrOutputFailed) == tc.accepted || errors.Is(err, mail.ErrAcceptedOutput) != tc.accepted ||
-				errors.Is(err, mail.ErrDeliveryUncertain) {
+				errors.Is(err, client.ErrOutputFailed) == tc.accepted || errors.Is(err, client.ErrAcceptedOutput) != tc.accepted ||
+				errors.Is(err, client.ErrDeliveryUncertain) {
 				t.Fatalf("output failure lost ownership/classification: events=%v want=%v err=%v", h.events, tc.want, err)
 			}
 			if strings.Count(err.Error(), cause.Error()) != 1 {

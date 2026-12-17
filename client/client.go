@@ -18,7 +18,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/ztmail/internal/mail"
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 // ErrDeliveryUncertain means DATA was started but message acceptance could not
@@ -340,7 +340,7 @@ func (c *Client) send(ctx context.Context, message Message, output io.Writer, te
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.options.Timeout)
 	defer cancel()
-	var report *mail.TestReport
+	var report *mail.PlainReport
 	if test {
 		report = c.newOperationReport(output)
 		defer report.Finish(&err)
@@ -409,8 +409,8 @@ func (c *Client) send(ctx context.Context, message Message, output io.Writer, te
 	)
 }
 
-func (c *Client) newOperationReport(output io.Writer) *mail.TestReport {
-	report := mail.NewTestReport(output, false)
+func (c *Client) newOperationReport(output io.Writer) *mail.PlainReport {
+	report := mail.NewPlainReport(output, false)
 	report.AuthenticationMethod(c.options.Auth)
 	report.Value("Hostname", c.options.Hostname)
 	report.Value("AD domain", c.options.Domain)
@@ -424,7 +424,7 @@ func (c *Client) newOperationReport(output io.Writer) *mail.TestReport {
 	return report
 }
 
-func (c *Client) reportTarget(report *mail.TestReport) {
+func (c *Client) reportTarget(report *mail.PlainReport) {
 	targetDetail := fmt.Sprintf(
 		"AD domain=%q relay=%q port=%d EHLO=%q TLS=%q auth=%q",
 		c.options.Domain,
@@ -487,7 +487,7 @@ func (c *Client) prepareCertificateMessage(data []byte, from string, test bool, 
 func (c *Client) authenticateSession(
 	ctx context.Context,
 	credentials session,
-	report *mail.TestReport,
+	report *mail.PlainReport,
 	result *Result,
 ) error {
 	var err error
@@ -517,7 +517,7 @@ func (c *Client) authenticateSession(
 func (c *Client) prepareGSSAPIMessage(
 	ctx context.Context,
 	credentials session,
-	report *mail.TestReport,
+	report *mail.PlainReport,
 	result *Result,
 	data []byte,
 	from string,
@@ -557,7 +557,7 @@ func (c *Client) prepareGSSAPIMessage(
 func (c *Client) readCanonicalMailbox(
 	ctx context.Context,
 	credentials session,
-	report *mail.TestReport,
+	report *mail.PlainReport,
 	identity kerberos.Identity,
 	requireSender bool,
 ) (directory.CanonicalMailbox, error) {
@@ -641,15 +641,19 @@ func (c *Client) coalescedCanonical(
 func (c *Client) submit(
 	ctx context.Context,
 	data []byte,
-	report *mail.TestReport,
+	report *mail.PlainReport,
 	test bool,
 	result Result,
 	backend Resolver,
 ) (Result, error) {
+	var rep Reporter
+	if report != nil {
+		rep = report
+	}
 	err := mail.DeliverPrepared(ctx, Config{
 		Relay: c.options.Relay, Hello: c.options.Hostname, SPN: c.options.SPN,
 		Port: c.options.Port, TLSMode: string(c.options.TLS), Timeout: c.options.Timeout,
-		From: result.From, Test: test, Report: report,
+		From: result.From, Test: test, Report: rep,
 		Auth: c.options.Auth, ClientCertificate: c.options.ClientCertificate, ServerTrust: c.options.ServerTrust,
 		Authentication: func(authentication AuthenticationResult) { result.Authentication = authentication },
 		Warning:        func(warning error) { result.Warnings = append(result.Warnings, warning) },

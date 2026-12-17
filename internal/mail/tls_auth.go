@@ -126,8 +126,9 @@ func recordVerifiedServer(
 }
 
 func authenticationWarning(o options, log io.Writer, step, detail string) {
-	o.report.Line("WARN", step, detail)
-	if o.warning != nil || o.report == nil || !o.report.verbose {
+	report := reportOrNoop(o.report)
+	report.Line("WARN", step, detail)
+	if o.warning != nil || !report.Verbose() {
 		warn(o, log, fmt.Errorf("%s: %s", step, detail))
 	}
 }
@@ -170,72 +171,12 @@ func externalAuthentication(c *smtp.Client) error {
 }
 
 func reportAuthentication(o options, result AuthenticationResult) {
-	o.report.authenticationResult(result)
+	reportOrNoop(o.report).AuthenticationResult(result)
 	if o.authentication != nil {
 		if result.ClientCertificate != nil {
 			copyCertificate := *result.ClientCertificate
 			result.ClientCertificate = &copyCertificate
 		}
 		o.authentication(result)
-	}
-}
-
-func (r *TestReport) authenticationResult(result AuthenticationResult) {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if result.ClientCertificate != nil {
-		copyCertificate := *result.ClientCertificate
-		result.ClientCertificate = &copyCertificate
-	}
-	r.authentication = result
-	if result.Method != AuthGSSAPI {
-		previous := r.values["Authentication"]
-		r.values[reportAuthMethod] = string(result.Method)
-		switch {
-		case result.SMTPAuthConfirmed:
-			r.values["Authentication"] = "OK (SMTP AUTH EXTERNAL confirmed)"
-		case result.Method == AuthMTLS && result.ClientCertificatePresented:
-			r.values["Authentication"] = "Certificate presented; no SMTP AUTH; relay authorization not independently confirmed"
-		case result.ClientCertificatePresented:
-			r.values["Authentication"] = "Certificate presented; SMTP AUTH not confirmed"
-		default:
-			r.values["Authentication"] = "Client certificate not presented; SMTP AUTH not confirmed"
-		}
-		if strings.HasPrefix(previous, "FAILED:") {
-			r.values["Authentication"] = previous + "; " + r.values["Authentication"]
-		}
-		policy := result.ServerVerification
-		if result.TLSEstablished && (policy.ExpiryExceptionUsed || policy.IssuerExceptionUsed) {
-			r.values["Transport security"] = fmt.Sprintf(
-				"WARNING: TLS established under explicit exceptions (expired leaf=%t; untrusted "+
-					"issuer=%t); not strict verification",
-				policy.ExpiryExceptionUsed,
-				policy.IssuerExceptionUsed,
-			)
-		}
-	}
-}
-
-// AuthenticationMethod selects the reported method, defaulting to GSSAPI.
-// Certificate methods mark Kerberos identity and credential fields inapplicable.
-func (r *TestReport) AuthenticationMethod(method AuthMode) {
-	if r == nil {
-		return
-	}
-	if method == "" {
-		method = AuthGSSAPI
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.authentication.Method = method
-	r.values[reportAuthMethod] = strings.ToUpper(string(method))
-	if method != AuthGSSAPI {
-		r.values[reportAuthMethod] = string(method)
-		for _, key := range []string{reportUser, reportSPN, reportCredentialSource} {
-			r.values[key] = "Not applicable (certificate authentication; no Kerberos)"
-		}
 	}
 }

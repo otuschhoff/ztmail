@@ -23,7 +23,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/dns"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	adldap "github.com/otuschhoff/adbind/ad/ldap"
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 func TestSummarizeADFailure(t *testing.T) {
@@ -58,7 +58,7 @@ func TestSummarizeADFailure(t *testing.T) {
 	for _, unchanged := range []error{
 		nil, errors.New("password rejected"), dns.ErrUnavailable,
 		errors.Join(cause, errADCleanup), errors.Join(cause, context.Canceled),
-		errors.Join(cause, mail.ErrOutputFailed), errors.Join(cause, mail.ErrAcceptedOutput),
+		errors.Join(cause, client.ErrOutputFailed), errors.Join(cause, client.ErrAcceptedOutput),
 	} {
 		if got := summarizeADFailure(o, unchanged); got != unchanged { //nolint:errorlint // Safety-critical bypasses must return the original error object, not a wrapper.
 			t.Fatalf("unrelated or safety-critical error was summarized: %v", got)

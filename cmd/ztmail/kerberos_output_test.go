@@ -13,7 +13,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 type credentialStageWriter struct {
@@ -54,7 +54,7 @@ func TestCredentialOutputFailureStopsAcquisitionAndFallback(t *testing.T) {
 					t.Errorf("independent source cause lost: %v", err)
 				}
 			}
-			if sources != wantSources || passwords != 0 || !errors.Is(err, writeErr) || !errors.Is(err, mail.ErrOutputFailed) {
+			if sources != wantSources || passwords != 0 || !errors.Is(err, writeErr) || !errors.Is(err, client.ErrOutputFailed) {
 				t.Fatalf("output failure allowed credential work/fallback: sources=%d passwords=%d err=%v", sources, passwords, err)
 			}
 			if strings.Count(err.Error(), writeErr.Error()) != 1 {
@@ -68,14 +68,14 @@ func TestPrincipalOutputFailureStopsFallback(t *testing.T) {
 	writeErr := errors.New("required principal output failed")
 	report := newTestReport(credentialStageWriter{failAt: "Injected", err: writeErr}, true)
 	report.Line("FAIL", "Injected", "failed")
-	outputErr := mail.CheckOutput(nil, report, false)
+	outputErr := client.CheckOutput(nil, report, false)
 	attempts := 0
 	_, err := selectADSession(t.Context(), []string{"one@CORP.EXAMPLE", "two@CORP.EXAMPLE"},
 		func(context.Context, string) (*adSession, error) {
 			attempts++
 			return nil, outputErr
 		})
-	if attempts != 1 || !errors.Is(err, writeErr) || !errors.Is(err, mail.ErrOutputFailed) {
+	if attempts != 1 || !errors.Is(err, writeErr) || !errors.Is(err, client.ErrOutputFailed) {
 		t.Fatalf("output failure retried a principal: attempts=%d err=%v", attempts, err)
 	}
 }
@@ -103,7 +103,7 @@ func TestADAttemptOutputFailureBeforeCredentialAcquisition(t *testing.T) {
 				}
 				t.Fatal("returned an owned session after required output failure")
 			}
-			if !errors.Is(err, writeErr) || !errors.Is(err, mail.ErrOutputFailed) || errors.Is(err, errADCredentialsUnavailable) {
+			if !errors.Is(err, writeErr) || !errors.Is(err, client.ErrOutputFailed) || errors.Is(err, errADCredentialsUnavailable) {
 				t.Fatalf("credential acquisition ran after failed setup output: %v", err)
 			}
 			if strings.Count(err.Error(), writeErr.Error()) != 1 {
@@ -147,7 +147,7 @@ func TestFailedADAttemptPreservesCleanupAndOutputCauses(t *testing.T) {
 			causes := []error{primary}
 			wantCloses := 0
 			if owned {
-				causes = append(causes, closeErr, errADCleanup, writeErr, mail.ErrOutputFailed)
+				causes = append(causes, closeErr, errADCleanup, writeErr, client.ErrOutputFailed)
 				wantCloses = 1
 			}
 			for _, cause := range causes {

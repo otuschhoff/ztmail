@@ -28,7 +28,7 @@ type Config struct {
 	Timeout                          time.Duration
 	Test                             bool
 	TestMail                         bool
-	Report                           *TestReport
+	Report                           Reporter
 	Warning                          func(error)
 	Logger                           *slog.Logger
 	Auth                             AuthMode
@@ -51,7 +51,7 @@ type options struct {
 	timeout                          time.Duration
 	testMode                         bool
 	testMail                         bool
-	report                           *TestReport
+	report                           Reporter
 	warning                          func(error)
 	logger                           *slog.Logger
 	auth                             AuthMode

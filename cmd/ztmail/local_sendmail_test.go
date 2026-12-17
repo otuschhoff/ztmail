@@ -16,8 +16,8 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos"
-	"github.com/otuschhoff/ztmail/internal/mail"
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/client"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 func fakeLocalSendmail(t *testing.T) (string, string, string) {
@@ -51,13 +51,13 @@ func TestSendmailFallbackEligibility(t *testing.T) {
 	}{
 		{"credentials", operationOptions{}, fmt.Errorf("missing cache: %w", errADCredentialsUnavailable), eligible},
 		{"domain", operationOptions{}, hostinfo.ErrHostDomainUnavailable, eligible},
-		{"relay", operationOptions{}, mail.ErrRelayUnavailable, eligible},
+		{"relay", operationOptions{}, client.ErrRelayUnavailable, eligible},
 		{"stage deadline", operationOptions{}, errors.Join(errADCredentialsUnavailable, context.DeadlineExceeded), eligible},
 		{"opt out", operationOptions{commandFlags: commandFlags{noSendmailFallback: true}}, errADCredentialsUnavailable, false},
-		{"test", operationOptions{commandFlags: commandFlags{testMode: true}}, mail.ErrRelayUnavailable, false},
-		{"testmail", operationOptions{commandFlags: commandFlags{testMail: true}}, mail.ErrRelayUnavailable, false},
+		{"test", operationOptions{commandFlags: commandFlags{testMode: true}}, client.ErrRelayUnavailable, false},
+		{"testmail", operationOptions{commandFlags: commandFlags{testMail: true}}, client.ErrRelayUnavailable, false},
 		{"management", operationOptions{commandFlags: commandFlags{setDefaultFromAD: true}}, errADCredentialsUnavailable, false},
-		{"uncertain", operationOptions{}, errors.Join(mail.ErrRelayUnavailable, mail.ErrDeliveryUncertain), false},
+		{"uncertain", operationOptions{}, errors.Join(client.ErrRelayUnavailable, client.ErrDeliveryUncertain), false},
 		{"cleanup", operationOptions{}, errors.Join(errADCredentialsUnavailable, errADCleanup), false},
 		{"closed", operationOptions{}, errors.Join(errADCredentialsUnavailable, kerberos.ErrClosed), false},
 		{"capacity", operationOptions{}, errors.Join(errADCredentialsUnavailable, kerberos.ErrCapacity), false},
@@ -79,16 +79,16 @@ func TestSendmailFallbackEligibility(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if shouldFallbackToSendmail(canceled, operationOptions{}, mail.ErrRelayUnavailable) {
+	if shouldFallbackToSendmail(canceled, operationOptions{}, client.ErrRelayUnavailable) {
 		t.Fatal("caller cancellation must never fall back")
 	}
 	expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
 	defer cancel()
-	if shouldFallbackToSendmail(expired, operationOptions{}, mail.ErrRelayUnavailable) {
+	if shouldFallbackToSendmail(expired, operationOptions{}, client.ErrRelayUnavailable) {
 		t.Fatal("caller deadline must never fall back")
 	}
 	t.Setenv(nativeFallbackEnvironment, "1")
-	if shouldFallbackToSendmail(ctx, operationOptions{}, mail.ErrRelayUnavailable) {
+	if shouldFallbackToSendmail(ctx, operationOptions{}, client.ErrRelayUnavailable) {
 		t.Fatal("native child must not recursively fall back, even from another binary copy")
 	}
 }
@@ -235,7 +235,7 @@ func TestNativeSubmissionFailureSafety(t *testing.T) {
 	if _, err := os.Stat(argsPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("sendmail started for invalid recipients: %v", err)
 	}
-	if err := submitLocalSendmail(ctx, executable+"missing", "", []string{"root"}, nil, io.Discard); err == nil || errors.Is(err, mail.ErrDeliveryUncertain) {
+	if err := submitLocalSendmail(ctx, executable+"missing", "", []string{"root"}, nil, io.Discard); err == nil || errors.Is(err, client.ErrDeliveryUncertain) {
 		t.Fatalf("start failure must be definite: %v", err)
 	}
 	if err := os.WriteFile(executable, []byte("#!/bin/sh\nexit 75\n"), 0o700); err != nil { // #nosec G306 -- Owner-only executable failure fixture.
@@ -243,7 +243,7 @@ func TestNativeSubmissionFailureSafety(t *testing.T) {
 	}
 	o := operationOptions{commandFlags: commandFlags{sendmailPath: executable, timeout: time.Second}}
 	err := sendmailFallback(ctx, o, []string{"root"}, []byte("Subject: test\n\nbody\n"), "", errADCredentialsUnavailable, io.Discard)
-	if !errors.Is(err, errADCredentialsUnavailable) || !errors.Is(err, mail.ErrDeliveryUncertain) {
+	if !errors.Is(err, errADCredentialsUnavailable) || !errors.Is(err, client.ErrDeliveryUncertain) {
 		t.Fatalf("native failure must retain original error and uncertainty: %v", err)
 	}
 	if writeErr := os.WriteFile(executable, []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0o700); writeErr != nil { // #nosec G306 -- Owner-only executable cancellation fixture.
@@ -253,7 +253,7 @@ func TestNativeSubmissionFailureSafety(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	err = submitLocalSendmail(expiring, executable, "", []string{"root"}, nil, io.Discard)
-	if !errors.Is(err, mail.ErrDeliveryUncertain) || !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
+	if !errors.Is(err, client.ErrDeliveryUncertain) || !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 2*time.Second {
 		t.Fatalf("native timeout not bounded/uncertain: %v (%s)", err, time.Since(start))
 	}
 }
@@ -278,12 +278,12 @@ func TestForbiddenFallbackNeverStartsFakeSendmail(t *testing.T) {
 		cause error
 	}{
 		{operationOptions{commandFlags: commandFlags{noSendmailFallback: true}}, errADCredentialsUnavailable},
-		{operationOptions{commandFlags: commandFlags{testMode: true}}, mail.ErrRelayUnavailable},
-		{operationOptions{commandFlags: commandFlags{testMail: true}}, mail.ErrRelayUnavailable},
+		{operationOptions{commandFlags: commandFlags{testMode: true}}, client.ErrRelayUnavailable},
+		{operationOptions{commandFlags: commandFlags{testMail: true}}, client.ErrRelayUnavailable},
 		{operationOptions{}, errors.New("SMTP authentication rejected")},
-		{operationOptions{}, errors.Join(mail.ErrRelayUnavailable, mail.ErrDeliveryUncertain)},
+		{operationOptions{}, errors.Join(client.ErrRelayUnavailable, client.ErrDeliveryUncertain)},
 		{operationOptions{}, errors.Join(errADCredentialsUnavailable, errADNonCredentialFailure)},
-		{operationOptions{}, errors.Join(mail.ErrRelayUnavailable, errADCleanup)},
+		{operationOptions{}, errors.Join(client.ErrRelayUnavailable, errADCleanup)},
 	} {
 		tc.o.sendmailPath, tc.o.timeout = executable, time.Second
 		if err := sendmailFallback(context.Background(), tc.o, []string{"root"}, nil, "", tc.cause, io.Discard); err == nil {
@@ -322,7 +322,7 @@ func TestNativeExitZeroOutputFailureIsNotUncertain(t *testing.T) {
 	if err == nil {
 		t.Fatal("native output failure was not returned")
 	}
-	if !errors.Is(err, cause) || errors.Is(err, mail.ErrDeliveryUncertain) {
+	if !errors.Is(err, cause) || errors.Is(err, client.ErrDeliveryUncertain) {
 		t.Fatalf("known exit zero must not be uncertain: %v", err)
 	}
 	if strings.Count(err.Error(), cause.Error()) != 1 {

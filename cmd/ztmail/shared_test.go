@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 func TestAcceptedCleanupOutputFailure(t *testing.T) {
@@ -20,8 +20,8 @@ func TestAcceptedCleanupOutputFailure(t *testing.T) {
 					writer, cause = shortOutputWriter{}, io.ErrShortWrite
 				}
 				err := reportAcceptedCleanup(writer, nil, owner, cleanup)
-				if !errors.Is(err, mail.ErrAcceptedOutput) || !errors.Is(err, cause) || !errors.Is(err, cleanup) ||
-					errors.Is(err, mail.ErrDeliveryUncertain) {
+				if !errors.Is(err, client.ErrAcceptedOutput) || !errors.Is(err, cause) || !errors.Is(err, cleanup) ||
+					errors.Is(err, client.ErrDeliveryUncertain) {
 					t.Fatalf("known accepted cleanup/output failures lost: %v", err)
 				}
 			})

@@ -15,7 +15,7 @@ import (
 
 	"github.com/otuschhoff/adbind/ad/adcli"
 	"github.com/otuschhoff/adbind/ad/adclient"
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 func TestCommandLoggerLevels(t *testing.T) {
@@ -193,7 +193,7 @@ func TestCommandLoggingRetainsRequiredOutputFailures(t *testing.T) {
 	cmd.SetOut(io.Discard)
 	cmd.SetErr(credentialStageWriter{failAt: "Message submission", err: cause})
 	err := cmd.ExecuteContext(t.Context())
-	if !errors.Is(err, cause) || !errors.Is(err, mail.ErrOutputFailed) || len(h.events) != 0 {
+	if !errors.Is(err, cause) || !errors.Is(err, client.ErrOutputFailed) || len(h.events) != 0 {
 		t.Fatalf("required output did not stop external work: err=%v events=%v", err, h.events)
 	}
 }

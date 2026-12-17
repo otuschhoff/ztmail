@@ -13,7 +13,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/keytab"
 	"github.com/otuschhoff/adbind/ad/observe"
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 type adSession struct {
@@ -46,7 +46,7 @@ var (
 
 func summarizeADFailure(o operationOptions, err error) error {
 	if o.verbose || errors.Is(err, errADCleanup) || errors.Is(err, context.Canceled) ||
-		errors.Is(err, mail.ErrOutputFailed) || errors.Is(err, mail.ErrAcceptedOutput) {
+		errors.Is(err, client.ErrOutputFailed) || errors.Is(err, client.ErrAcceptedOutput) {
 		return err
 	}
 	return adcli.SummarizeDNSFailure(err, o.domain, o.realm) //nolint:wrapcheck // Preserve adcli.DNSFailureSummary and original error identity.
@@ -122,7 +122,7 @@ func (deps commandDependencies) openAD(ctx context.Context, o operationOptions) 
 func chooseADCredentials(ctx context.Context, o operationOptions, trySource func(context.Context, operationOptions) (*adSession, error),
 	tryPassword func(context.Context, operationOptions) (*adSession, error),
 ) (*adSession, error) {
-	if err := mail.CheckOutput(nil, o.report, false); err != nil {
+	if err := client.CheckOutput(nil, o.report, false); err != nil {
 		return nil, err //nolint:wrapcheck // Preserve required-output classification so credential fallback stops before prompting.
 	}
 	if !o.passwordPrompt {
@@ -143,7 +143,7 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 			session.failures = append(failures, session.failures...)
 			return session, nil
 		}
-		err = mail.JoinOutput(err, nil, o.report, false)
+		err = client.JoinOutput(err, nil, o.report, false)
 		failures = append(failures, fmt.Errorf("%s: %w", cfg.Source, err))
 		if stopCredentialFallback(ctx, err) {
 			return nil, errors.Join(failures...)
@@ -163,8 +163,8 @@ func chooseADCredentials(ctx context.Context, o operationOptions, trySource func
 }
 
 func reportCredentialFailures(o operationOptions, session *adSession, log io.Writer) error {
-	log = mail.TrackOutput(log)
-	if err := mail.CheckOutput(log, o.report, false); err != nil {
+	log = client.TrackOutput(log)
+	if err := client.CheckOutput(log, o.report, false); err != nil {
 		return err //nolint:wrapcheck // Preserve the required-output cause before reporting any skipped credentials.
 	}
 	if o.passwordPrompt && session.identity.Source == kerberos.SourcePassword && !o.verbose {
@@ -175,10 +175,10 @@ func reportCredentialFailures(o operationOptions, session *adSession, log io.Wri
 			o.report.Line("WARN", "Skipped credential identity", failure.Error())
 		} else {
 			if _, writeErr := fmt.Fprintf(log, "Warning: skipped unusable AD identity: %v\n", failure); writeErr != nil {
-				return fmt.Errorf("report skipped credential identity: %w", mail.CheckOutput(log, o.report, false))
+				return fmt.Errorf("report skipped credential identity: %w", client.CheckOutput(log, o.report, false))
 			}
 		}
-		if err := mail.CheckOutput(log, o.report, false); err != nil {
+		if err := client.CheckOutput(log, o.report, false); err != nil {
 			return fmt.Errorf("report skipped credential identity: %w", err)
 		}
 	}
@@ -188,8 +188,8 @@ func reportCredentialFailures(o operationOptions, session *adSession, log io.Wri
 func stopCredentialFallback(ctx context.Context, err error) bool {
 	return adcli.IsFatalFallbackError(ctx, err) ||
 		errors.Is(err, errADCleanup) ||
-		errors.Is(err, mail.ErrOutputFailed) ||
-		errors.Is(err, mail.ErrAcceptedOutput)
+		errors.Is(err, client.ErrOutputFailed) ||
+		errors.Is(err, client.ErrAcceptedOutput)
 }
 
 func (deps commandDependencies) openADSource(ctx context.Context, o operationOptions) (*adSession, error) {
@@ -201,7 +201,7 @@ func (deps commandDependencies) openADSource(ctx context.Context, o operationOpt
 		err,
 		fmt.Sprintf("source=%q principal=%q", settings.Credentials.Source, settings.Credentials.Principal),
 	)
-	err = mail.JoinOutput(err, nil, o.report, false)
+	err = client.JoinOutput(err, nil, o.report, false)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errADNonCredentialFailure, err)
 	}
@@ -211,7 +211,7 @@ func (deps commandDependencies) openADSource(ctx context.Context, o operationOpt
 		principals, entryCount, inspectErr := keytab.InspectAccountPrincipals(settings.Credentials.Keytab, o.realm)
 		inspectDone()
 		o.report.Step("Keytab inspection", inspectErr, fmt.Sprintf("%d entries, candidates=%q", entryCount, principals))
-		inspectErr = mail.JoinOutput(inspectErr, nil, o.report, false)
+		inspectErr = client.JoinOutput(inspectErr, nil, o.report, false)
 		if inspectErr != nil {
 			return nil, fmt.Errorf("%w: %w", errADCredentialsUnavailable, inspectErr)
 		}
@@ -255,18 +255,18 @@ func openADAttempt(ctx context.Context, o operationOptions, settings adclient.AD
 		fmt.Sprintf("source=%q principal=%q realm=%q (empty principal means auto-selection)",
 			settings.Credentials.Source, settings.Credentials.Principal, settings.Credentials.Realm),
 	)
-	if outputErr := mail.CheckOutput(nil, o.report, false); outputErr != nil {
+	if outputErr := client.CheckOutput(nil, o.report, false); outputErr != nil {
 		return nil, outputErr //nolint:wrapcheck // Preserve required-output classification before acquiring credentials.
 	}
 	setupDone := o.report.Measure("AD client setup")
-	client, err := adclient.NewAD(settings)
+	adClient, err := adclient.NewAD(settings)
 	setupDone()
 	session := new(adSession)
-	session.client = client
+	session.client = adClient
 	session.report = o.report
 
-	if client != nil {
-		session.closeOwner = client.Close
+	if adClient != nil {
+		session.closeOwner = adClient.Close
 	}
 	defer func() {
 		if err != nil {
@@ -274,16 +274,16 @@ func openADAttempt(ctx context.Context, o operationOptions, settings adclient.AD
 		}
 	}()
 	o.report.Step("AD client configuration", err, "SDK DNS, KDC discovery and verified LDAP TLS configured")
-	err = mail.JoinOutput(err, nil, o.report, false)
+	err = client.JoinOutput(err, nil, o.report, false)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errADNonCredentialFailure, err)
 	}
-	session.lease, err = client.Credentials().Acquire(ctx)
+	session.lease, err = adClient.Credentials().Acquire(ctx)
 	if session.lease != nil {
 		session.releaseLease = session.lease.Release
 	}
 	o.report.Step("Acquire credential lease", err, "credentials acquired")
-	err = mail.JoinOutput(err, nil, o.report, false)
+	err = client.JoinOutput(err, nil, o.report, false)
 	if err != nil {
 		return nil, fmt.Errorf("acquire AD credentials: %w: %w", errADCredentialsUnavailable, err)
 	}
@@ -292,14 +292,14 @@ func openADAttempt(ctx context.Context, o operationOptions, settings adclient.AD
 	reportCredentialSource(o.report, session.identity.Source, settings.Credentials)
 	o.report.Step("Credential identity", err, fmt.Sprintf("principal=%q realm=%q krb/gssapi source=%q",
 		session.identity.Principal, session.identity.Realm, session.identity.Source))
-	err = mail.JoinOutput(err, nil, o.report, false)
+	err = client.JoinOutput(err, nil, o.report, false)
 	if err != nil {
 		return nil, fmt.Errorf("credential identity: %w: %w", errADNonCredentialFailure, err)
 	}
 	if !o.setDefaultFromAD {
 		_, err = session.lease.ServiceTicket(ctx, o.spn)
 		o.report.Step("SMTP service ticket", err, fmt.Sprintf("SPN=%q", o.spn))
-		err = mail.JoinOutput(err, nil, o.report, false)
+		err = client.JoinOutput(err, nil, o.report, false)
 		if err != nil {
 			return nil, fmt.Errorf("get SMTP service ticket: %w: %w", errADNonCredentialFailure, err)
 		}
@@ -307,7 +307,7 @@ func openADAttempt(ctx context.Context, o operationOptions, settings adclient.AD
 	if err = session.lookupCanonicalMail(ctx, o); err != nil {
 		return nil, err
 	}
-	if outputErr := mail.CheckOutput(nil, o.report, false); outputErr != nil {
+	if outputErr := client.CheckOutput(nil, o.report, false); outputErr != nil {
 		return nil, outputErr //nolint:wrapcheck // Preserve required-output classification after mailbox discovery.
 	}
 	return session, nil
@@ -339,7 +339,7 @@ func (s *adSession) recordCanonicalMail(o operationOptions, mailbox directory.Ca
 		o.report.Step("Canonical AD mail lookup", err,
 			fmt.Sprintf("principal=%q mail=%q", s.identity.Principal, s.mail))
 	}
-	err = mail.JoinOutput(err, nil, o.report, false)
+	err = client.JoinOutput(err, nil, o.report, false)
 	if err != nil {
 		return fmt.Errorf(
 			"canonical AD mail for %s (a sender override does not supply an authenticated own-recipient address): %w: %w",
@@ -380,9 +380,9 @@ func (s *adSession) diagnoseDNS(ctx context.Context, lookupErr error) {
 }
 
 func (s *adSession) closeFailedAttempt(ctx context.Context, err error) error {
-	err = mail.JoinOutput(err, nil, s.report, false)
+	err = client.JoinOutput(err, nil, s.report, false)
 	if s.client != nil {
-		if !errors.Is(err, mail.ErrOutputFailed) {
+		if !errors.Is(err, client.ErrOutputFailed) {
 			s.diagnoseDNS(ctx, err)
 		}
 		closeErr := s.Close()
@@ -391,5 +391,5 @@ func (s *adSession) closeFailedAttempt(ctx context.Context, err error) error {
 			err = errors.Join(err, fmt.Errorf("%w: %w", errADCleanup, closeErr))
 		}
 	}
-	return mail.JoinOutput(err, nil, s.report, false) //nolint:wrapcheck // JoinOutput already preserves causes and output classification.
+	return client.JoinOutput(err, nil, s.report, false) //nolint:wrapcheck // JoinOutput already preserves causes and output classification.
 }

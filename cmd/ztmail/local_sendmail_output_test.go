@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 type matchingOutputFailure struct {
@@ -30,10 +30,10 @@ func TestFallbackAcceptedStatusFailureNeverUncertainOrReplayed(t *testing.T) {
 	o := operationOptions{commandFlags: commandFlags{sendmailPath: executable, timeout: time.Second, verbose: true}}
 	err := sendmailFallback(context.Background(), o, []string{"root"}, nil, "", errADCredentialsUnavailable,
 		matchingOutputFailure{match: "Message accepted by host sendmail", cause: cause})
-	if !errors.Is(err, mail.ErrAcceptedOutput) || !errors.Is(err, cause) || errors.Is(err, mail.ErrDeliveryUncertain) {
+	if !errors.Is(err, client.ErrAcceptedOutput) || !errors.Is(err, cause) || errors.Is(err, client.ErrDeliveryUncertain) {
 		t.Fatalf("known local acceptance must not be uncertain: %v", err)
 	}
-	if shouldFallbackToSendmail(context.Background(), o, errors.Join(err, mail.ErrRelayUnavailable)) {
+	if shouldFallbackToSendmail(context.Background(), o, errors.Join(err, client.ErrRelayUnavailable)) {
 		t.Fatalf("accepted output failure allows fallback/replay: %v", err)
 	}
 	if data, readErr := os.ReadFile(argsPath); readErr != nil || strings.Count(string(data), "root\n") != 1 { // #nosec G304 -- argsPath is a test-created subprocess capture file in t.TempDir.
@@ -54,7 +54,7 @@ func TestNativeOutputFailureRetainsActualUncertainty(t *testing.T) {
 				writer, cause = shortOutputWriter{}, io.ErrShortWrite
 			}
 			err := submitLocalSendmail(context.Background(), executable, "", []string{"root"}, nil, writer)
-			if !errors.Is(err, cause) || !errors.Is(err, mail.ErrDeliveryUncertain) || errors.Is(err, mail.ErrAcceptedOutput) {
+			if !errors.Is(err, cause) || !errors.Is(err, client.ErrDeliveryUncertain) || errors.Is(err, client.ErrAcceptedOutput) {
 				t.Fatalf("actual native uncertainty/copy error lost: %v", err)
 			}
 		})

@@ -10,7 +10,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/directory"
 	"github.com/otuschhoff/adbind/ad/kerberos"
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 func TestCanonicalMailReport(t *testing.T) {
@@ -65,7 +65,7 @@ func assertCanonicalMailResult(t *testing.T, err, lookupErr, writeErr error, out
 	if lookupErr != nil && !errors.Is(err, lookupErr) {
 		t.Fatalf("canonical lookup cause lost: %v", err)
 	}
-	if errors.Is(err, writeErr) != outputError || errors.Is(err, mail.ErrOutputFailed) != outputError {
+	if errors.Is(err, writeErr) != outputError || errors.Is(err, client.ErrOutputFailed) != outputError {
 		t.Fatalf("wrong canonical output classification: %v", err)
 	}
 }

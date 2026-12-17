@@ -7,8 +7,7 @@ import (
 	"io"
 
 	"github.com/otuschhoff/ztmail/client"
-	"github.com/otuschhoff/ztmail/internal/mail"
-	"github.com/otuschhoff/ztmail/internal/rfc5322"
+	"github.com/otuschhoff/ztmail/rfc5322"
 )
 
 type preparedSubmission struct {
@@ -49,7 +48,7 @@ func prepareSubmission(ctx context.Context, o operationOptions, host, domain str
 	if o.tlsMode == tlsOff {
 		o.report.Value("Transport security", "Disabled; no confidentiality")
 	}
-	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
+	if outputErr := client.CheckOutput(log, o.report, false); outputErr != nil {
 		return preparedSubmission{}, outputErr //nolint:wrapcheck // Preserve required-output classification before consuming message input.
 	}
 	var message []byte
@@ -76,11 +75,11 @@ func (deps commandDependencies) runGSSAPISubmission(parentCtx, ctx context.Conte
 	session, err := deps.openAD(ctx, o)
 	adDone()
 	o.report.Step("AD identity selection", err, "credential source and identity selected")
-	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
+	if outputErr := client.CheckOutput(log, o.report, false); outputErr != nil {
 		if session != nil {
-			return mail.JoinOutput(errors.Join(err, session.Close()), log, o.report, false) //nolint:wrapcheck // Preserve acquisition, cleanup, and required-output causes without fallback.
+			return client.JoinOutput(errors.Join(err, session.Close()), log, o.report, false) //nolint:wrapcheck // Preserve acquisition, cleanup, and required-output causes without fallback.
 		}
-		return mail.JoinOutput(err, log, o.report, false) //nolint:wrapcheck // Preserve required-output classification so credential fallback cannot proceed.
+		return client.JoinOutput(err, log, o.report, false) //nolint:wrapcheck // Preserve required-output classification so credential fallback cannot proceed.
 	}
 	if err != nil {
 		if shouldFallbackToSendmail(parentCtx, o, err) {
@@ -136,10 +135,10 @@ func prepareAuthenticatedSubmission(submission preparedSubmission, session *adSe
 	if o.verbose && !o.testMode {
 		if _, writeErr := fmt.Fprintf(log, "Submitting to %s:%d; principal=%s; source=%s; SPN=%s; TLS=%s\n",
 			o.relay, o.port, session.identity.Principal, session.identity.Source, o.spn, o.tlsMode); writeErr != nil {
-			return submission, mail.CheckOutput(log, o.report, false) //nolint:wrapcheck // TrackOutput classifies the exact pre-submission writer failure.
+			return submission, client.CheckOutput(log, o.report, false) //nolint:wrapcheck // TrackOutput classifies the exact pre-submission writer failure.
 		}
 	}
-	if outputErr := mail.CheckOutput(log, o.report, false); outputErr != nil {
+	if outputErr := client.CheckOutput(log, o.report, false); outputErr != nil {
 		return submission, outputErr //nolint:wrapcheck // Preserve required-output classification before non-replayable delivery.
 	}
 	return submission, nil

@@ -26,7 +26,7 @@ import (
 	"github.com/otuschhoff/adbind/ad/hostinfo"
 	"github.com/otuschhoff/adbind/ad/kerberos"
 	"github.com/otuschhoff/adbind/ad/kerberos/prompt"
-	"github.com/otuschhoff/ztmail/internal/mail"
+	"github.com/otuschhoff/ztmail/client"
 )
 
 type commandHarness struct {
@@ -203,16 +203,16 @@ func TestCommandGSSAPIStageOrderAndOwnership(t *testing.T) {
 			case "delivery-error":
 				h.deliveryErr, wantErr = cause, true
 			case "uncertain":
-				h.deliveryErr, wantErr = errors.Join(cause, mail.ErrDeliveryUncertain), true
+				h.deliveryErr, wantErr = errors.Join(cause, client.ErrDeliveryUncertain), true
 			case "accepted-output":
-				h.deliveryErr, wantErr = errors.Join(cause, mail.ErrAcceptedOutput), true
+				h.deliveryErr, wantErr = errors.Join(cause, client.ErrAcceptedOutput), true
 			case "cleanup-warning":
 				h.closeErr = cause
 			case "relay-fallback", "fallback-cleanup-error":
 				if runtime.GOOS != "linux" {
 					t.Skip("native fallback is Linux-only")
 				}
-				h.deliveryErr = errors.Join(cause, mail.ErrRelayUnavailable)
+				h.deliveryErr = errors.Join(cause, client.ErrRelayUnavailable)
 				want = []string{"host", "stdin", "ad:ccache", "deliver", "release", "close-ad", "fallback"}
 				if mode == "fallback-cleanup-error" {
 					h.closeErr, wantErr = cause, true
@@ -411,7 +411,7 @@ func TestCommandPreservesDeliveryAndCleanupFailures(t *testing.T) {
 			isolatedSenderConfig(t)
 			h := newCommandHarness(t)
 			deliveryErr, cleanupErr := errors.New("delivery boundary failed"), errors.New("cleanup boundary failed")
-			h.deliveryErr, h.closeErr = errors.Join(deliveryErr, mail.ErrRelayUnavailable), cleanupErr
+			h.deliveryErr, h.closeErr = errors.Join(deliveryErr, client.ErrRelayUnavailable), cleanupErr
 			args := []string{"--auth=" + auth, "--domain=corp.example", "--from=sender@corp.example", "recipient@corp.example"}
 			want := []string{"host", "stdin", "ad:ccache", "deliver", "release", "close-ad"}
 			if auth != "gssapi" {
@@ -420,8 +420,8 @@ func TestCommandPreservesDeliveryAndCleanupFailures(t *testing.T) {
 				want = []string{"host", "stdin", "dns-owner", "deliver", "close-dns"}
 			}
 			err := h.execute(t, args...)
-			if !errors.Is(err, deliveryErr) || !errors.Is(err, cleanupErr) || !errors.Is(err, mail.ErrRelayUnavailable) ||
-				errors.Is(err, mail.ErrAcceptedOutput) || !reflect.DeepEqual(h.events, want) {
+			if !errors.Is(err, deliveryErr) || !errors.Is(err, cleanupErr) || !errors.Is(err, client.ErrRelayUnavailable) ||
+				errors.Is(err, client.ErrAcceptedOutput) || !reflect.DeepEqual(h.events, want) {
 				t.Fatalf("lost cause, leaked owner or replayed after cleanup failure: events=%v err=%v", h.events, err)
 			}
 		})
@@ -529,7 +529,7 @@ func TestCommandStateIsPerExecution(t *testing.T) {
 			var previous *testReport
 			h.inspect = func(_ context.Context, o operationOptions, _ []string, _ []byte) {
 				if o.realm != strings.ToUpper(domain) || o.relay != "mailgw."+domain || o.report == nil || o.report == previous ||
-					o.tlsTrust.Mode != mail.RootsReplace || len(o.tlsTrust.Certificates) != 1 || len(o.tlsTrust.Allow) != 1 ||
+					o.tlsTrust.Mode != client.RootsReplace || len(o.tlsTrust.Certificates) != 1 || len(o.tlsTrust.Allow) != 1 ||
 					o.tlsTrust.ExpiredServerCertificateGrace != time.Hour || !o.tlsTrust.InsecureAllowUnverifiableIssuer {
 					t.Errorf("execution state was lost or reused: domain=%q realm=%q relay=%q trust=%+v", domain, o.realm, o.relay, o.tlsTrust)
 				}
@@ -617,7 +617,7 @@ func TestCommandCertificateStageOrderAndOwnership(t *testing.T) {
 					h.dnsErr, wantErr = cause, true
 					want = want[:3]
 				case "delivery-error":
-					h.deliveryErr, wantErr = errors.Join(cause, mail.ErrRelayUnavailable), true
+					h.deliveryErr, wantErr = errors.Join(cause, client.ErrRelayUnavailable), true
 				case "cleanup-warning":
 					h.closeErr = cause
 				}

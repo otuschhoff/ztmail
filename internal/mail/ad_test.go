@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/otuschhoff/adbind/ad/adclient"
 	"github.com/otuschhoff/adbind/ad/directory"
@@ -203,7 +202,10 @@ func (f *fakeADContext) DeleteSecContext() error { f.closed = true; return f.fai
 func (f *fakeADContext) TicketMetadata() kerberos.TicketMetadata { return f.metadata }
 
 func TestADSecurityContextDelegatesToSDK(t *testing.T) {
-	fake := &fakeADContext{more: true, metadata: testTicketMetadata(time.Now())}
+	fake := &fakeADContext{more: true, metadata: kerberos.TicketMetadata{
+		Service: kerberos.MetadataField[string]{Available: true, Value: "smtp/mailgw.example.com"},
+		Realm:   kerberos.MetadataField[string]{Available: true, Value: "EXAMPLE.COM"},
+	}}
 	c := &adSecurityContext{context: fake, target: "smtp/mailgw.example.com"}
 	token, err := c.Start()
 	if err != nil || string(token) != "request" || fake.target != c.target || !reflect.DeepEqual(fake.options, []int{2}) {
